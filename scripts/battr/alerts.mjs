@@ -54,7 +54,9 @@ export function buildAgentDigests(
     // Three buckets, not two. A lead already moved tonight must never be listed
     // as "reach out today to keep this" — the agent would call a lead they no
     // longer own, and the next alert they get is one they don't read.
-    if (record.status === "at_risk") row.atRisk.push(record);
+    // A DNC-exempt lead (rules.dncSweepExemption) is never moved, so it is listed as at
+    // risk — "way overdue … will be moved to the pond" would be untrue.
+    if (record.status === "at_risk" || (record.dncExempt && !gone.has(record.id))) row.atRisk.push(record);
     else if (gone.has(record.id)) row.swept.push(record);
     else row.neglected.push(record);
   }
@@ -62,9 +64,16 @@ export function buildAgentDigests(
   // A lead who called and got no call back is compliant on the clock and still
   // the most urgent thing on the agent's board. It goes at the top of their
   // email, and it is enough on its own to earn them one.
+  //
+  // Each lead is listed ONCE. "Way overdue" and "moved tonight" win (they carry the
+  // pond warning / the record of the move); otherwise the call-back section wins over
+  // "at risk".
   for (const record of unanswered) {
     const row = admit(record);
-    if (row) row.unanswered.push(record);
+    if (!row) continue;
+    if (row.neglected.some((r) => r.id === record.id) || row.swept.some((r) => r.id === record.id)) continue;
+    row.atRisk = row.atRisk.filter((r) => r.id !== record.id);
+    row.unanswered.push(record);
   }
 
   const digests = [...byAgent.values()];
@@ -127,7 +136,7 @@ const HOW_IT_WORKS = [
   "How this works:",
   "  • \"At risk\" means it has been longer than the follow-up time for that lead since you last called, texted or emailed them.",
   "  • When a lead is flagged, we add a note to it in Follow Up Boss.",
-  "  • A call, text or email you log on the lead resets the clock and clears it from this list.",
+  "  • A call, text or hand-written email you log on the lead resets the clock and clears it from this list. Automatic emails (action plans, drips, bulk sends) do not count.",
   "  • A lead is only moved to the pond after it has been flagged and still has not been contacted.",
 ];
 
@@ -140,7 +149,7 @@ export function renderDigestText(digest) {
   // ones furthest behind, then the ones on the clock, then — last, as a record —
   // the ones already gone.
   if (digest.unanswered?.length) {
-    parts.push(`THEY CONTACTED YOU AND NOBODY HAS CALLED THEM BACK (${digest.unanswered.length}) — call these first:`);
+    parts.push(`THEY CONTACTED YOU AND NOBODY HAS CALLED THEM BACK (${digest.unanswered.length}) — call these first (a call, text or hand-written email back clears them):`);
     parts.push(...digest.unanswered.map(waitLine), "");
   }
   if (digest.neglected.length) {
@@ -179,7 +188,7 @@ export function renderDigestHtml(digest) {
     `<p><strong>${esc(ADMIN_MESSAGE)}</strong></p>`,
     sweepNotice(digest) ? `<p>${esc(sweepNotice(digest))}</p>` : "",
     digest.unanswered?.length
-      ? `<h3>They contacted you and nobody has called them back (${digest.unanswered.length})</h3><p style="color:#666">Call these first.</p>${waitList(digest.unanswered)}`
+      ? `<h3>They contacted you and nobody has called them back (${digest.unanswered.length})</h3><p style="color:#666">Call these first. A call, text or hand-written email back clears them.</p>${waitList(digest.unanswered)}`
       : "",
     digest.neglected.length
       ? `<h3>Way overdue (${digest.neglected.length})</h3><p>${esc(pondSentence(digest))}</p>${list(digest.neglected)}`
@@ -190,7 +199,7 @@ export function renderDigestHtml(digest) {
     digest.swept?.length
       ? `<h3>Moved to the pond tonight (${digest.swept.length})</h3><p style="color:#666">No longer assigned to you.</p>${list(digest.swept)}`
       : "",
-    `<p style="color:#666"><strong>How this works:</strong> &ldquo;At risk&rdquo; means it has been longer than the follow-up time for that lead since you last called, texted or emailed them. When a lead is flagged, we add a note to it in Follow Up Boss. A call, text or email you log on the lead resets the clock and clears it from this list. A lead is only moved to the pond after it has been flagged and still has not been contacted.</p>`,
+    `<p style="color:#666"><strong>How this works:</strong> &ldquo;At risk&rdquo; means it has been longer than the follow-up time for that lead since you last called, texted or emailed them. When a lead is flagged, we add a note to it in Follow Up Boss. A call, text or hand-written email you log on the lead resets the clock and clears it from this list. Automatic emails (action plans, drips, bulk sends) do not count. A lead is only moved to the pond after it has been flagged and still has not been contacted.</p>`,
   ].join("");
 }
 
@@ -240,7 +249,7 @@ export async function deliverDigests(digests, { channel = "report_only", fub, us
           [...digest.neglected, ...digest.atRisk].sort((a, b) => (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0))[0];
         if (!anchor) continue;
 
-        const total = digest.atRisk.length + digest.neglected.length + (digest.unanswered?.length ?? 0);
+        const total = new Set([...digest.atRisk, ...digest.neglected, ...(digest.unanswered ?? [])].map((r) => r.id ?? r)).size;
         const name =
           `Battr: ${total} of your leads need a call or text` +
           (digest.neglected.length ? ` (${digest.neglected.length} way overdue)` : "");
@@ -266,9 +275,13 @@ export async function deliverDigests(digests, { channel = "report_only", fub, us
 
 export function digestSubject(digest) {
   const waiting = digest.unanswered?.length ?? 0;
-  const total = digest.atRisk.length + digest.neglected.length + waiting;
-  if (waiting) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back, ${total} need a call or text`;
-  return `${total} of your leads need a call or text`;
+  // Count each lead once, and never count the waiting leads inside "need a call or text":
+  // they are a separate section, so the subject must add up to the body.
+  const waitingIds = new Set((digest.unanswered ?? []).map((r) => r.id ?? r));
+  const others = [...digest.atRisk, ...digest.neglected].filter((r) => !waitingIds.has(r.id ?? r)).length;
+  if (waiting && others) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back, ${others} more need a call or text`;
+  if (waiting) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back`;
+  return `${others} of your leads need a call or text`;
 }
 
 async function sendEmail(to, digest) {

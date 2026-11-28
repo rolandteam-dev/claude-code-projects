@@ -63,8 +63,16 @@ GitHub starts it at 1 AM.
 - **`my +plus leads` and `Steve Hawks`**: Battr excluded them; the team chose to audit them.
   This is the one deliberate difference and it is labelled in the report.
 
-DNC, Unsubscribed, NOCONTACT, NOTEXT and "Already has an Agent" tags are **not** exclusions in
+Unsubscribed, NOCONTACT, NOTEXT and "Already has an Agent" tags are **not** exclusions in
 Battr's list rules, and not here. (They only appear in the old "simple" mode, which does not run.)
+
+**DNC exemption (Mike, 28 Nov 2026 — ours, not Battr's).** A lead tagged as on a Do Not Call
+registry (`DNC REGISTERED`, `Y_DNC_REGISTRY_TRUE`, `DNC_Registered_Phone`, `DNC`) that has gone
+**more than 30 days** without an agent touch is **never swept** — one call a month is the fallback.
+It is still audited and still warned (the note is the reminder that the monthly call is due), it is
+listed to its agent as *at risk* rather than *way overdue*, and the nightly report lists it under
+"DNC-exempt". A DNC-tagged lead quiet 30 days or less follows the normal rules.
+`rules.dncSweepExemption` (tags, days, on/off).
 
 ## 3a. Where leads can move, and when
 
@@ -72,6 +80,13 @@ Battr's list rules, and not here. (They only appear in the old "simple" mode, wh
 - **Sweep**: Tuesday to Friday only, never Monday; at least 3 days after the stamp (2 for Hot Leads);
   to **Money Time** if the lead is 10 days old or newer, otherwise **Shark Tank**.
   *Confirmed* ("Pond Assignments" rule set, 23 Sep; sweep days from 33 nights of history).
+  The 3-day (2 for Hot Leads) gap is enforced in code from 28 Nov 2026
+  (`rules.minDaysWarnedBeforeSweep`); before that only the stamp's existence was checked.
+- **How many a night (ours, Mike, 28 Nov 2026)**: sweeps are a batch, not a breaker. When more
+  leads are sweepable than the nightly number (50), the most overdue go first and the rest wait
+  for the next sweep night; nothing is frozen. The other caps still apply: 10 per agent, 25 per
+  pond, 30 per run — so until `maxSweepsPerRun` is raised, at most **30** move in one run. Before
+  the sweep start date the report shows this as a *preview of the first sweep night*.
 
 ## 4. What counts as the agent touching a lead
 
@@ -82,6 +97,7 @@ This is the rule that decides at-risk, and it is the one the first live night go
 | Outbound call | Yes | Confirmed |
 | Outbound text | Yes | Confirmed |
 | A call or text **from the lead** (a reply) | Yes — it resets the clock | Inferred (inbound-counts, tested against Battr nights) |
+| A 0-second "inbound" call row from an AI calling system (Speculo/Remi failed live transfer) | **No** — not the lead calling | Ours, 28 Nov 2026 |
 | Email the agent wrote by hand | Yes | Confirmed (Battr's playbook) |
 | Automated / batch / action-plan email | **No** | Confirmed (Battr's playbook; Mike's decision, pinned) |
 | A reply email from the lead | Yes | Inferred |
@@ -94,6 +110,15 @@ Texts and emails cannot be read in bulk from Follow Up Boss, so the audit finds 
 candidate's **texts and emails person by person**. A lead with an agent text, email or call
 inside the window drops off. A lead whose history cannot be read is **held and listed as
 unverified** — never read as "no contact".
+
+### "Waiting on a call back" (report and agent email only, never swept)
+
+A lead whose last contact was **inbound** (it called, texted or emailed in) and got no call, text
+or hand-written email back within 2 days. Since 28 Nov 2026 each such lead's texts and emails are
+read person by person before it is listed (the bulk data has calls only), an inbound call someone
+on the team answered (longer than 0 seconds) counts as answered, and FUB email rows are read by
+their `status` ("Sent" / "Received"), since they carry no direction field. An email with a template,
+action plan, campaign, or a `campaignOrigin` other than `FUB/Beacon` is automated and never counts.
 
 ## 5. How to read the nightly count against Battr's
 

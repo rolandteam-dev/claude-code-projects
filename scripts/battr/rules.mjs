@@ -84,12 +84,26 @@ export const rules = {
    * already past their line. They are warned 50 a night (10 per agent), the most overdue
    * first, until the backlog is gone. Only a night over `maxNudgeBacklog` is treated as a
    * fault — nothing is done and Mike is emailed the list (1,063 on 18 Nov was that).
-   * Sweeps keep the original rule: over `maxSweepsPerNight`, nothing moves.
    */
   maxNudgesPerNight: 50,
   maxNudgeBacklog: 400,
   maxSweepsPerAgentPerNight: 10,
+  /**
+   * SWEEPS ARE A BATCH TOO, NOT A BREAKER (Mike, 28 Nov 2026). On 27 Nov the would-be
+   * sweep list was 94 leads, so the old rule ("over 50, nothing moves") would have frozen
+   * every sweep night while the agent emails kept promising the leads would move. Now:
+   * over `maxSweepsPerNight`, the most overdue 50 are eligible tonight (still at most
+   * `maxSweepsPerAgentPerNight` per agent) and the rest wait for the next sweep night.
+   *
+   * The other caps still apply on top and are NOT raised by this: `maxSweepsPerRun` (30)
+   * and `maxSweepsPerPond` (25). Because 30 < 50, at most 30 leads actually move in one
+   * run until `maxSweepsPerRun` is raised; the nightly batch is the smaller of the two.
+   *
+   * `maxSweepBacklog`: a night with MORE eligible sweeps than this is treated as a fault
+   * (nothing moves, Mike gets the list), like `maxNudgeBacklog`. null = no such ceiling.
+   */
   maxSweepsPerNight: 50,
+  maxSweepBacklog: null,
 
   /** Where the over-the-cap list and the nightly would-be email go. */
   alertEmail: "mike@therolandteam.com",
@@ -346,6 +360,37 @@ export const rules = {
    */
   requireWarningBeforeSweep: true,
 
+  /**
+   * The grace period between the warning and the sweep (docs/battr-rules.md §3a: "at
+   * least 3 days after the stamp, 2 for Hot Leads"). The warn-first interlock above only
+   * checks that a stamp EXISTS; without this a backlog lead already past its neglected
+   * line could be warned one night and swept the next. Added 28 Nov 2026. It can only
+   * hold a sweep back, never cause one. Set to 0 to switch off.
+   */
+  minDaysWarnedBeforeSweep: 3,
+  /** Lists whose grace is shorter (Hot Leads, 2/4: two days between warning and sweep). */
+  minDaysWarnedBeforeSweepByList: { 1144: 2 },
+
+  /**
+   * DNC EXEMPTION (Mike, 28 Nov 2026): "one call per month". A lead whose phone is on a
+   * Do Not Call registry can only fairly be held to about one call a month, so once it has
+   * gone MORE than `minDaysSinceTouch` days without an agent touch it is EXEMPT FROM SWEEPS.
+   * It is still nudged (the note is the reminder that the monthly call is due), it is listed
+   * to its agent as "at risk" rather than "way overdue" (it will not be moved), and the
+   * nightly report lists it under "DNC-exempt".
+   *
+   * Tags: the DNC-registry tags seen on the 94-lead would-be sweep list of 27 Nov 2026
+   * ("DNC REGISTERED" 30, "Y_DNC_REGISTRY_TRUE" 30, "DNC_Registered_Phone" 4, "DNC" 1).
+   * Deliberately NOT here: NOTEXT (text only), Unsubscribed / LISTING_ALERT_UNSUB (email
+   * only), NOCONTACT (its own rule below). Matched case-insensitively. Set `enabled: false`
+   * to switch the exemption off.
+   */
+  dncSweepExemption: {
+    enabled: true,
+    tags: ["DNC REGISTERED", "Y_DNC_REGISTRY_TRUE", "DNC_Registered_Phone", "DNC"],
+    minDaysSinceTouch: 30,
+  },
+
   // ------------------------------------------------------ inbound contact
   /**
    * A call or text FROM the lead counts as a touch and resets the clock.
@@ -458,6 +503,23 @@ export const rules = {
    * these leads are never swept for it.
    */
   unansweredInboundDays: 2,
+
+  /**
+   * Before a lead is listed as "waiting on a call back", its texts and emails are read
+   * person by person (FUB serves neither in bulk), so a text or a hand-written email the
+   * agent sent after the lead reached out clears it. Eric Graham, 24 Nov 2026: emailed
+   * two leads and was told again they had not been called back. Ceiling on lookups per
+   * night; a lead past it, or whose history cannot be read, stays listed (report only).
+   */
+  maxUnansweredLookups: 300,
+
+  /**
+   * Call rows from an AI calling system, logged on the lead under a team member's name.
+   * A 0-second INBOUND row from one of these (Speculo/Remi "Live Transfer ... Failed") is
+   * not the lead calling the team and is ignored as an inbound contact. Matched against
+   * the call's `systemName`, case-insensitively, and a note starting "Speculo AI".
+   */
+  aiCallSystems: ["Remi", "Speculo"],
 
   // ------------------------------------------------- the lead wrote back
   /**

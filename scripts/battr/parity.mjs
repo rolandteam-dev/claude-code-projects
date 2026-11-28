@@ -104,11 +104,26 @@ export function renderParitySections({
           ? `. **${nudgePlan.held.length} more are waiting their turn — about ${nudgePlan.nightsToClear ?? "?"} night(s) to clear at this pace.**`
           : ".")
   );
-  lines.push(
-    `- Would-be sweeps tonight: **${sweepPlan.tripped ? 0 : actions.swept.length}** ` +
-      `(limit ${rules.maxSweepsPerAgentPerNight} per agent, ${rules.maxSweepsPerNight} total)` +
-      (sweepPlan.tripped ? ` — **OVER THE LIMIT: nothing would move; ${sweepPlan.total} were eligible.**` : ".")
-  );
+  // Sweeps are a batch (Mike, 28 Nov 2026): over the nightly number the most overdue go and the
+  // rest wait. Before sweeping starts the line is a PREVIEW of the first sweep night, never "tonight".
+  const sweepBatch = sweepPlan.batch ?? Math.min(rules.maxSweepsPerNight, rules.maxSweepsPerRun ?? Infinity);
+  const sweepLimits = `${sweepBatch} a night, most overdue first, at most ${rules.maxSweepsPerAgentPerNight} per agent; per-run cap ${rules.maxSweepsPerRun}, per-pond cap ${rules.maxSweepsPerPond}`;
+  const waiting = !sweepPlan.tripped && sweepPlan.held.length
+    ? ` **${sweepPlan.held.length} more wait for later sweep nights — about ${sweepPlan.nightsToClear ?? "?"} night(s) to clear.**`
+    : "";
+  if (sweepPlan.onHold) {
+    lines.push(
+      `- Sweep preview for the first sweep night (${rules.sweepsStartOn}) — nothing is swept before then: ` +
+        (sweepPlan.tripped
+          ? `**OVER THE SANITY CEILING of ${rules.maxSweepBacklog}: nothing would move; ${sweepPlan.total} were eligible.**`
+          : `**up to ${sweepPlan.send.length}** of ${sweepPlan.total} sweepable leads would move (${sweepLimits}; the reply check and pond cap can hold a few more).${waiting}`)
+    );
+  } else {
+    lines.push(
+      `- Would-be sweeps tonight: **${sweepPlan.tripped ? 0 : actions.swept.length}** of ${sweepPlan.total} sweepable (${sweepLimits})` +
+        (sweepPlan.tripped ? ` — **OVER THE SANITY CEILING of ${rules.maxSweepBacklog}: nothing would move; ${sweepPlan.total} were eligible.**` : `.${waiting}`)
+    );
+  }
   lines.push("");
 
   // 3. would-be nudges
