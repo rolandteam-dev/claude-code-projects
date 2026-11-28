@@ -16,14 +16,15 @@
  */
 export function planCaps(
   items,
-  { perAgent, total, batch = null, ceiling = null, rank = (item) => item.daysSinceTouch ?? 0, agentOf = (item) => item.owner ?? "(unassigned)" }
+  { perAgent, total, batch = null, ceiling = null, batchVerb = "warned", rank = (item) => item.daysSinceTouch ?? 0, agentOf = (item) => item.owner ?? "(unassigned)" }
 ) {
   // Worst first, so a cap sheds the least urgent leads and never the most.
   const ordered = [...items].sort((a, b) => rank(b) - rank(a) || (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0));
 
-  // TRIP MODE (sweeps, and the default): over `total`, do nothing. BATCH MODE (nudges,
-  // since 22 Nov 2026): work the backlog down `batch` leads a night, most overdue first,
-  // and trip only past `ceiling` — a night so big it is a fault, not a backlog.
+  // TRIP MODE (the default): over `total`, do nothing. BATCH MODE (nudges since 22 Nov
+  // 2026, sweeps since 28 Nov 2026): work the backlog down `batch` leads a night, most
+  // overdue first, and trip only past `ceiling` — a night so big it is a fault, not a
+  // backlog. A null/undefined ceiling never trips.
   const tripAt = batch !== null ? ceiling ?? Infinity : total;
   const limit = batch !== null ? batch : total;
   const reason =
@@ -51,7 +52,7 @@ export function planCaps(
     if (n >= perAgent) {
       held.push({ ...item, holdReason: `${agent} already has ${perAgent} tonight (per-agent limit)` });
     } else if (send.length >= limit) {
-      held.push({ ...item, holdReason: batch !== null ? `waiting its turn: the backlog is warned ${batch} a night, most overdue first` : `over the nightly total of ${total}` });
+      held.push({ ...item, holdReason: batch !== null ? `waiting its turn: the backlog is ${batchVerb} ${batch} a night, most overdue first` : `over the nightly total of ${total}` });
     } else {
       send.push(item);
       perAgentCount.set(agent, n + 1);
