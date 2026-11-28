@@ -490,6 +490,28 @@ export const rules = {
   ylopoReactivatedTag: "Ylopo_Reactivated",
 
   /**
+   * A text an agent sends to a Zillow-connected lead does not go out as a normal text. Follow Up
+   * Boss relays it through Zillow, so it is never written to /v1/textMessages, /v1/calls, /v1/emails,
+   * /v1/notes or /v1/events. The ONLY trace is on the person record: `lastSentInboxAppMessage`
+   * (plus `lastInboxAppMessage`, `inboxAppMessagesSent`). Nothing counted it, so an agent could
+   * text a Zillow lead and be told the next morning they had not contacted it in 55 days
+   * (Patty Cierley, 27-28 Nov 2026, lead #100081: Zillow message 27 Nov 3:29 PM PT, still listed
+   * "way overdue — no contact in 56 days").
+   *
+   * Gated on the `Zillow Connected` tag, the mechanism that routes the text through Zillow, so it
+   * touches no other kind of lead. A message sent within `zillowInboxIgnoreFirstHours` of the lead
+   * being created is an instant reply to a new inquiry, not follow-up, and does not count.
+   *
+   * JUDGMENT CALL (Mike to confirm): the person record cannot say WHO sent the message. Patty's 6 Nov
+   * run of 30 such messages in 37 minutes sat beside her own text blast, so these look hand-driven,
+   * but an automated Zillow message would also count. Narrowing only: it can clear a flag, never
+   * raise one. The nightly Summary counts the leads it saves.
+   */
+  zillowInboxCountsAsTouch: true,
+  zillowConnectedTag: "Zillow Connected",
+  zillowInboxIgnoreFirstHours: 2,
+
+  /**
    * Ceiling on per-lead email lookups in the touch backfill. Same shape and
    * same reason as maxTextBackfill: FUB will not serve /v1/emails in bulk, so
    * the actionable shortlist is fetched one lead at a time, and a run that

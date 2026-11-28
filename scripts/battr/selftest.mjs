@@ -4562,6 +4562,63 @@ console.log(`\n${passed} checks passed${process.exitCode ? " — with failures a
   });
 }
 
+// ─── Zillow-connected leads: a Zillow text is a touch (Patty Cierley, 28 Nov 2026) ───
+{
+  const R4 = (await import("./rules.mjs")).rules;
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-11-28T09:42:00Z");
+  const ago = (d) => new Date(NOW - d * DAYMS).toISOString();
+  const monthly = lists.find((l) => l.name.includes("Monthly Nurture"));
+  // Lead #100081's shape: Zillow Preferred, tagged Zillow Connected, last real touch (a call) 57 days back,
+  // a Zillow message yesterday that FUB stored nowhere but `lastSentInboxAppMessage`.
+  const zillow = (extra = {}) => ({
+    id: 100081, name: "Z", assignedUserId: 93, assignedTo: "Patty", source: "Zillow Preferred", stage: "Nurture", timeframeId: 3,
+    created: ago(133), tags: ["Zillow Connected", "Buyer"], ...extra,
+  });
+  const touch = { lastOutbound: NOW - 57 * DAYMS, lastInbound: 0 };
+
+  check("zillow: a text sent through Zillow is a touch, and says why", () => {
+    assert.equal(R4.zillowInboxCountsAsTouch, true);
+    assert.equal(classifyForList(normalizeContact(zillow(), touch, {}), monthly, NOW), "at_risk", "no message: still at risk");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), touch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(c.touch_via, "zillow inbox");
+    assert.equal(c.custom_fields.fub.system_lastCommunication, ago(1));
+  });
+
+  check("zillow: only Zillow-connected leads — the same message on any other lead counts for nothing", () => {
+    const c = normalizeContact(zillow({ tags: ["Buyer"], lastSentInboxAppMessage: ago(1) }), touch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(c.touch_via, null);
+  });
+
+  check("zillow: an old message does not rescue a lead, and a newer call takes the credit", () => {
+    assert.equal(classifyForList(normalizeContact(zillow({ lastSentInboxAppMessage: ago(60) }), touch, {}), monthly, NOW), "at_risk");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(4) }), { lastOutbound: NOW - 1 * DAYMS, lastInbound: 0 }, {});
+    assert.equal(c.touch_via, null);
+  });
+
+  check("zillow: an instant reply to a brand-new inquiry is not follow-up", () => {
+    const created = ago(40);
+    const instant = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 30 * 60_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(instant.touch_via, null, "30 minutes after the lead arrived");
+    const later = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 3 * 3600_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(later.touch_via, "zillow inbox", "3 hours after is a person following up");
+  });
+
+  check("zillow: the rule is switchable, and the Summary reports how many leads it saves", () => {
+    R4.zillowInboxCountsAsTouch = false;
+    try {
+      const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), touch, {});
+      assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    } finally {
+      R4.zillowInboxCountsAsTouch = true;
+    }
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.match(src, /r\.status === "compliant" && r\.contact\?\.touch_via === "zillow inbox"/);
+  });
+}
+
 // ─── The single-lead live test (--only) ──────────────────────────────────────
 {
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");

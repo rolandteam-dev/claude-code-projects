@@ -116,16 +116,30 @@ export function normalizeContact(
       ? (profileTouchAt(person, ["lastSentInboxAppMessage"]) ?? 0)
       : 0;
 
+  // A text sent to a Zillow-connected lead goes out through Zillow, so FUB keeps no text row for it:
+  // the only trace is `lastSentInboxAppMessage` on the person. See rules.zillowInboxCountsAsTouch.
+  const zillowTag = String(rules.zillowConnectedTag ?? "").toLowerCase();
+  let zillowActivity = 0;
+  if (rules.zillowInboxCountsAsTouch && zillowTag && tags.some((t) => String(t).toLowerCase() === zillowTag)) {
+    const sentAt = profileTouchAt(person, ["lastSentInboxAppMessage"]) ?? 0;
+    const createdAt = Date.parse(person.created ?? "");
+    const instantReply =
+      Number.isFinite(createdAt) && sentAt - createdAt < (rules.zillowInboxIgnoreFirstHours ?? 0) * 3600 * 1000;
+    if (sentAt && !instantReply) zillowActivity = sentAt;
+  }
+
   const otherTouch = Math.max(touch?.lastOutbound ?? 0, inbound, profileTouch);
-  const lastTouchMs = Math.max(otherTouch, emailActivity, ylopoActivity);
+  const lastTouchMs = Math.max(otherTouch, emailActivity, ylopoActivity, zillowActivity);
   const lastCommunication = lastTouchMs ? new Date(lastTouchMs).toISOString() : null;
   // Reported, so a silent no-op here cannot hide: how many leads this field is what saves.
   const touchVia =
-    ylopoActivity && ylopoActivity > Math.max(otherTouch, emailActivity)
-      ? "ylopo inbox"
-      : emailActivity && emailActivity > otherTouch
-        ? "fub email"
-        : null;
+    zillowActivity && zillowActivity > Math.max(otherTouch, emailActivity, ylopoActivity)
+      ? "zillow inbox"
+      : ylopoActivity && ylopoActivity > Math.max(otherTouch, emailActivity)
+        ? "ylopo inbox"
+        : emailActivity && emailActivity > otherTouch
+          ? "fub email"
+          : null;
 
   const atRiskSinceKey = stamps.atRiskSince || "customBattrAtRiskSince";
   const lastNudgedKey = stamps.lastNudged || "customBattrLastNudged";

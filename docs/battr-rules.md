@@ -103,6 +103,7 @@ This is the rule that decides at-risk, and it is the one the first live night go
 | A reply email from the lead | Yes | Inferred |
 | FUB's own last-email date (`lastSentEmail`, `lastEmail`) | Yes | Inferred |
 | `Ylopo_Reactivated` lead with a recent Ylopo inbox message | Yes | Inferred (explained 6 of 9 unexplained leads) |
+| A text sent to a `Zillow Connected` lead (FUB relays it through Zillow: no text row exists, only `lastSentInboxAppMessage` on the person; ignored if sent within 2 hours of the lead arriving) | Yes | Ours, 28 Nov 2026 (Patty Cierley, lead #100081). **Judgment call:** the record cannot say who sent it |
 | A stage or timeframe change | Yes (any direction) | **Unknown in part**: Battr appears not to count backward moves or moves into Nurture; we count them all. Open decision. |
 
 Texts and emails cannot be read in bulk from Follow Up Boss, so the audit finds the at-risk
