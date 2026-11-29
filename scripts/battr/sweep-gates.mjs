@@ -9,6 +9,7 @@
  *      The interlock alone only checks that a stamp exists.
  */
 import { ptDate, lower } from "./classify.mjs";
+import { isDayAllowed } from "./schedule.mjs";
 
 /** True when the lead carries a DNC-family tag and has been quiet more than the configured days. */
 export function isDncSweepExempt(record, rules) {
@@ -48,4 +49,69 @@ export function warningGraceHold(record, stamp, rules, auditDay = new Date()) {
   const days = daysSinceWarned(stamp, auditDay);
   if (days === null) return null;
   return days < need ? `warned ${days} day${days === 1 ? "" : "s"} ago — sweeps wait at least ${need} days after the warning` : null;
+}
+
+/** YYYY-MM-DD plus N Pacific calendar days (N may be 0). */
+export function addCalendarDays(ymd, n) {
+  const s = String(ymd ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const t = Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)) + Number(n));
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+/**
+ * The first day on or after `ymd` that the sweep day filter allows (Tue–Fri
+ * under the live "Weekdays Excluding Monday" rule).
+ */
+export function nextAllowedSweepDay(ymd, rules) {
+  const start = addCalendarDays(ymd, 0);
+  if (!start) return null;
+  const filter = rules?.sweepDayFilter;
+  const tz = rules?.timezone || "America/Los_Angeles";
+  let day = start;
+  for (let i = 0; i < 14; i++) {
+    // Noon UTC is morning in Pacific time, so the weekday is the calendar date's.
+    if (isDayAllowed(filter, new Date(`${day}T12:00:00Z`), tz)) return day;
+    day = addCalendarDays(day, 1);
+  }
+  return day;
+}
+
+/**
+ * The first Pacific audit day this lead may actually be swept (YYYY-MM-DD).
+ *
+ * That is the later of: the warning stamp plus the grace (3 days, 2 for Hot
+ * Leads), the sweep start date, and the audit day — then rolled forward to the
+ * next allowed sweep day. December 1 is only named when it is genuinely that
+ * day, not because it is the launch date.
+ *
+ * Null when sweeping is paused (a start date out past this year), or when there
+ * is no stamp, no audit day and no start date to name a night from.
+ */
+export function earliestSweepDate(record, stamp, rules, { auditDay, sweepsStartOn } = {}) {
+  const asDay = (d) => {
+    if (!d) return null;
+    if (typeof d === "string") {
+      const s = d.slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+    }
+    if (d instanceof Date && !Number.isNaN(d.getTime())) return ptDate(d);
+    return null;
+  };
+
+  const startRaw = asDay(sweepsStartOn);
+  if (startRaw && startRaw > "2026-12-31") return null; // paused — do not name a date
+  const start = startRaw && startRaw <= "2026-12-31" ? startRaw : null;
+  const stampDay = asDay(stamp);
+  const audit = asDay(auditDay);
+  const need = graceDaysFor(record, rules);
+
+  // Eligible the first day daysSinceWarned >= grace, i.e. stamp + grace days.
+  // A neglected lead in tonight's email with no stamp was typically just
+  // flagged tonight, so the audit day stands in for the warning.
+  let day = stampDay ? addCalendarDays(stampDay, need) : audit ? addCalendarDays(audit, need) : null;
+  if (start && (!day || day < start)) day = start;
+  if (audit && (!day || day < audit)) day = audit;
+  if (!day) return null;
+  return nextAllowedSweepDay(day, rules);
 }

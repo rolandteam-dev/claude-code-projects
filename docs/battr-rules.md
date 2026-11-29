@@ -82,6 +82,9 @@ listed to its agent as *at risk* rather than *way overdue*, and the nightly repo
   *Confirmed* ("Pond Assignments" rule set, 23 Sep; sweep days from 33 nights of history).
   The 3-day (2 for Hot Leads) gap is enforced in code from 28 Nov 2026
   (`rules.minDaysWarnedBeforeSweep`); before that only the stamp's existence was checked.
+  The agent email names each *way overdue* lead's actual first sweep night — the later of
+  the warning-plus-grace date and the sweep start date, rolled forward to the next
+  Tuesday–Friday — not the launch date itself, unless that is genuinely when the lead can move.
 - **How many a night (ours, Mike, 28 Nov 2026)**: sweeps are a batch, not a breaker. When more
   leads are sweepable than the nightly number (50), the most overdue go first and the rest wait
   for the next sweep night; nothing is frozen. The other caps still apply: 10 per agent, 25 per

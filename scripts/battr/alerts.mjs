@@ -10,6 +10,8 @@
  */
 import { formatRate } from "./atbats.mjs";
 import { sendMail, mailConfigured } from "./email.mjs";
+import { ptDate } from "./classify.mjs";
+import { earliestSweepDate } from "./sweep-gates.mjs";
 
 export const ADMIN_MESSAGE =
   "These leads have gone too long without a call, text or email from you. Please reach out to each one today.";
@@ -22,7 +24,7 @@ export const ADMIN_MESSAGE =
  */
 export function buildAgentDigests(
   results,
-  { sendWhen = "any_non_compliant", excludeGroupIds = [], sweepDays, sweptIds = new Set(), unanswered = [], sweepsStartOn = null } = {}
+  { sendWhen = "any_non_compliant", excludeGroupIds = [], sweepDays, sweptIds = new Set(), unanswered = [], sweepsStartOn = null, auditDay = null, rules: digestRules = null } = {}
 ) {
   const byAgent = new Map();
   const excluded = new Set(excludeGroupIds.map(Number));
@@ -78,48 +80,83 @@ export function buildAgentDigests(
 
   const digests = [...byAgent.values()];
   const total = (d) => d.atRisk.length + d.neglected.length + d.swept.length + d.unanswered.length;
+  const finish = (d) => ({
+    ...d,
+    sweepDays,
+    sweepsStartOn,
+    auditDay: dayOf(auditDay),
+    neglected: d.neglected.map((r) => {
+      const sweepOn = earliestSweepDate(r, stampOf(r), digestRules, { auditDay, sweepsStartOn });
+      return sweepOn ? { ...r, sweepOn } : r;
+    }),
+  });
   if (sendWhen === "any_non_compliant") {
-    return digests.filter((d) => total(d) > 0).map((d) => ({ ...d, sweepDays, sweepsStartOn }));
+    return digests.filter((d) => total(d) > 0).map(finish);
   }
-  return digests.map((d) => ({ ...d, sweepDays, sweepsStartOn }));
+  return digests.map(finish);
 }
+
+const stampOf = (r) =>
+  r?.atRiskSince ?? r?.contact?.custom_fields?.fub?.customBattrAtRiskSince ?? null;
+
+const dayOf = (d) => {
+  if (!d) return null;
+  if (typeof d === "string") {
+    const s = d.slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+  }
+  if (d instanceof Date && !Number.isNaN(d.getTime())) return ptDate(d);
+  return null;
+};
+
+/** A YYYY-MM-DD as "Tue, Dec 1" — the form agents already see in these emails. */
+export function formatNight(ymd) {
+  return new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short", month: "short", day: "numeric", timeZone: "UTC",
+  });
+}
+
+const sweepDatesOf = (digest) =>
+  [...new Set((digest.neglected ?? []).map((r) => r.sweepOn).filter(Boolean))];
+
+const mixedSweepDates = (digest) => sweepDatesOf(digest).length > 1;
 
 /**
  * When leads in the "way overdue" section actually leave the agent, in plain words.
- * Sweeping can be paused (rules.sweepsStartOn) or on; the agent must never be told
- * their leads go tonight when they do not, nor that nothing will ever happen.
+ * The night named is each lead's first sweep night (warning + grace, not before
+ * sweepsStartOn, Tue–Fri only) — never the launch date just because it is the
+ * launch date. Sweeping can be paused; the agent must never be told their leads
+ * go tonight when they do not, nor that nothing will ever happen.
  */
-const sweepWhen = (digest) => {
-  if (!digest.sweepsStartOn) return "next run";
-  // Sweeping is paused (a start date out past this year): say so, never "from Jan 1".
-  if (digest.sweepsStartOn > "2026-12-31") return "on a date to be announced";
-  const day = new Date(`${digest.sweepsStartOn}T12:00:00Z`).toLocaleDateString("en-US", {
-    weekday: "short", month: "short", day: "numeric", timeZone: "UTC",
-  });
-  return `from ${day}`;
-};
-
-/** One plain sentence on what happens to the "way overdue" leads. */
 export function pondSentence(digest) {
-  const when = sweepWhen(digest);
-  if (when === "next run") {
-    return "If you do not contact these, they will be moved out of your name to the team pond at the next nightly check.";
-  }
-  if (when === "on a date to be announced") {
+  if (digest.sweepsStartOn && digest.sweepsStartOn > "2026-12-31") {
     return "Nothing is being moved out of your name right now. These are the leads that will be moved to the team pond first once that starts, and you will be told the date before it does.";
   }
-  return `If you do not contact these, they will be moved out of your name to the team pond starting the night of ${when.replace(/^from /, "")}.`;
+  const dates = sweepDatesOf(digest);
+  if (dates.length === 1) {
+    return `If you do not contact these, they will be moved out of your name to the team pond on the night of ${formatNight(dates[0])}.`;
+  }
+  if (dates.length > 1) {
+    return "If you do not contact these, they will be moved out of your name to the team pond on the night shown next to each lead.";
+  }
+  if (!digest.sweepsStartOn) {
+    return "If you do not contact these, they will be moved out of your name to the team pond at the next nightly check.";
+  }
+  return `If you do not contact these, they will be moved out of your name to the team pond on the night of ${formatNight(digest.sweepsStartOn)}.`;
 }
 
 /**
- * The heads-up every agent gets until sweeping starts: the date, in plain words. Agents whose
- * email already has a "way overdue" section are told there, so they are not told twice.
- * Nothing when sweeping is already running, or when no date has been set.
+ * The heads-up every agent gets until sweeping starts: the launch date, in plain words.
+ * Agents whose email already has a "way overdue" section are told the night for those
+ * leads there, so they are not told twice. Nothing when sweeping is already running
+ * (audit day on or after the start date), or when no date has been set.
  */
 export function sweepNotice(digest) {
-  const when = sweepWhen(digest);
-  if (!when.startsWith("from ") || digest.neglected?.length) return "";
-  return `Heads up: starting the night of ${when.replace(/^from /, "")}, any lead that has been flagged and still has not been contacted will be moved out of your name to the team pond.`;
+  if (!digest.sweepsStartOn || digest.sweepsStartOn > "2026-12-31") return "";
+  const audit = dayOf(digest.auditDay);
+  if (audit && audit >= digest.sweepsStartOn) return "";
+  if (digest.neglected?.length) return "";
+  return `Heads up: starting the night of ${formatNight(digest.sweepsStartOn)}, any lead that has been flagged and still has not been contacted will be moved out of your name to the team pond.`;
 }
 
 const firstName = (digest) => String(digest.agent ?? "").trim().split(/\s+/)[0] || "there";
@@ -127,7 +164,10 @@ const firstName = (digest) => String(digest.agent ?? "").trim().split(/\s+/)[0] 
 const quiet = (r) =>
   r.daysSinceTouch !== undefined ? ` — no contact in ${r.daysSinceTouch} days` : "";
 
-const line = (r) => `  • ${r.name}${quiet(r)}${r.source ? ` (${r.source})` : ""}`;
+const moveNight = (r, digest) =>
+  mixedSweepDates(digest) && r.sweepOn ? ` — moves the night of ${formatNight(r.sweepOn)}` : "";
+
+const line = (r, digest) => `  • ${r.name}${quiet(r)}${r.source ? ` (${r.source})` : ""}${moveNight(r, digest)}`;
 
 const waitLine = (r) =>
   `  • ${r.name} — waiting ${r.waitingDays ?? "?"} days for a call back${r.source ? ` (${r.source})` : ""}`;
@@ -155,7 +195,7 @@ export function renderDigestText(digest) {
   if (digest.neglected.length) {
     parts.push(`WAY OVERDUE (${digest.neglected.length}) — reach out to these today:`);
     parts.push(pondSentence(digest), "");
-    parts.push(...digest.neglected.map(line), "");
+    parts.push(...digest.neglected.map((r) => line(r, digest)), "");
   }
   if (digest.atRisk.length) {
     parts.push(`AT RISK (${digest.atRisk.length}) — it has been too long since you contacted these:`);
@@ -173,9 +213,9 @@ export function renderDigestText(digest) {
 export function renderDigestHtml(digest) {
   const esc = (s) =>
     String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
-  const list = (rows) =>
+  const list = (rows, digest = null) =>
     `<ul>${rows
-      .map((r) => `<li><strong>${esc(r.name)}</strong>${quiet(r)}${r.source ? ` <em>(${esc(r.source)})</em>` : ""}</li>`)
+      .map((r) => `<li><strong>${esc(r.name)}</strong>${quiet(r)}${r.source ? ` <em>(${esc(r.source)})</em>` : ""}${digest ? moveNight(r, digest) : ""}</li>`)
       .join("")}</ul>`;
 
   const waitList = (rows) =>
@@ -191,7 +231,7 @@ export function renderDigestHtml(digest) {
       ? `<h3>They contacted you and nobody has called them back (${digest.unanswered.length})</h3><p style="color:#666">Call these first. A call, text or hand-written email back clears them.</p>${waitList(digest.unanswered)}`
       : "",
     digest.neglected.length
-      ? `<h3>Way overdue (${digest.neglected.length})</h3><p>${esc(pondSentence(digest))}</p>${list(digest.neglected)}`
+      ? `<h3>Way overdue (${digest.neglected.length})</h3><p>${esc(pondSentence(digest))}</p>${list(digest.neglected, digest)}`
       : "",
     digest.atRisk.length
       ? `<h3>At risk (${digest.atRisk.length})</h3><p style="color:#666">It has been too long since you contacted these.</p>${list(digest.atRisk)}`
