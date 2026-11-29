@@ -497,6 +497,50 @@ export const rules = {
   ylopoReactivatedTag: "Ylopo_Reactivated",
 
   /**
+   * A text sent to a Zillow-connected lead does not go out as a normal text. Follow Up
+   * Boss relays it through Zillow, so it is never written to /v1/textMessages, /v1/calls, /v1/emails,
+   * /v1/notes or /v1/events. The ONLY trace is on the person record: `lastSentInboxAppMessage`
+   * (plus `lastInboxAppMessage`, `inboxAppMessagesSent`). Nothing counted it, so an agent could
+   * text a Zillow lead and be told the next morning they had not contacted it in 55 days
+   * (an agent, 27-28 Nov 2026, lead #100081: Zillow message 27 Nov 3:29 PM PT, still listed
+   * "way overdue — no contact in 56 days").
+   *
+   * Mike, 29 Nov 2026: any Zillow text counts as its own contact attempt, equivalent to a
+   * phone call. It resets the clock for nudges and sweeps, and it clears "waiting on a
+   * call back". FUB does not record who sent the message, so an automated Zillow message
+   * also counts. Gated on the `Zillow Connected` tag, the mechanism that routes the text
+   * through Zillow, so lastSentInboxAppMessage on any other kind of lead is left alone
+   * (Ylopo reactivations have their own rule). A message sent within
+   * `zillowInboxIgnoreFirstHours` of the lead being created is an instant reply to a new
+   * inquiry, not follow-up, and does not count. Narrowing only: it can clear a flag, never
+   * raise one. The nightly Summary counts the leads it saves.
+   */
+  zillowInboxCountsAsTouch: true,
+  zillowConnectedTag: "Zillow Connected",
+  zillowInboxIgnoreFirstHours: 2,
+
+  /**
+   * Automated texts from the Grokbot texting mechanism do NOT count as a contact
+   * attempt (Mike, 29 Nov 2026). Those leads stay eligible for nudges and sweeps.
+   *
+   * The mechanism is the n8n + Twilio workflow (see the separate grok-fub-texting
+   * package). It is not live yet: APPROVAL_MODE is still on, and the Twilio send
+   * and "Log FUB textMessages" nodes are disabled. When it is turned on, each
+   * outbound text is logged with POST /v1/textMessages and:
+   *   - externalLabel: "Twilio / Grok"  (the byline on the person's timeline)
+   *   - X-System: RolandTeamGrokTexting  (returned as systemName on the row)
+   *
+   * Live FUB text rows (29 Nov 2026) already carry `externalLabel` and `systemName`;
+   * native agent texts have both empty, so this match will not ignore a hand-sent
+   * text. Inbound texts are never excluded. If the live rows use a slightly
+   * different spelling, edit the two lists below. Set
+   * `grokbotTextDoesNotCountAsTouch: false` to count them as touches after all.
+   */
+  grokbotTextDoesNotCountAsTouch: true,
+  grokbotTextExternalLabels: ["Twilio / Grok"],
+  grokbotTextSystemNames: ["RolandTeamGrokTexting"],
+
+  /**
    * Ceiling on per-lead email lookups in the touch backfill. Same shape and
    * same reason as maxTextBackfill: FUB will not serve /v1/emails in bulk, so
    * the actionable shortlist is fetched one lead at a time, and a run that

@@ -26,7 +26,7 @@ import { planCaps, renderCapList } from "./caps.mjs";
 import { overdueDays, renderParitySections } from "./parity.mjs";
 import { isDncSweepExempt, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
 import { confirmUnansweredInbound } from "./unanswered.mjs";
-import { emailOrigin, foldEmailTouches } from "./communication.mjs";
+import { emailOrigin, foldEmailTouches, isGrokbotAutomatedText } from "./communication.mjs";
 import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS, PROFILE_MEMBER_IDS } from "./lists.mjs";
 import { detectAtBats, summarizeAgents, formatRate } from "./atbats.mjs";
 import { buildAgentDigests, deliverDigests, renderDigestText, renderDigestHtml, digestSubject } from "./alerts.mjs";
@@ -4578,6 +4578,184 @@ console.log(`\n${passed} checks passed${process.exitCode ? " — with failures a
     assert.equal(c.touch_via, null);
   });
 }
+
+
+// ─── Zillow texts count as a phone-call-equivalent touch; Grokbot texts do not (Mike, 29 Nov 2026) ───
+{
+  const R4 = (await import("./rules.mjs")).rules;
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-11-29T16:49:00Z");
+  const ago = (d) => new Date(NOW - d * DAYMS).toISOString();
+  const monthly = lists.find((l) => l.name.includes("Monthly Nurture"));
+  // Synthetic stand-in for the Zillow Preferred / Zillow Connected shape (no real name).
+  const zillow = (extra = {}) => ({
+    id: 200001, name: "Z", assignedUserId: 93, assignedTo: "Agent A", source: "Zillow Preferred", stage: "Nurture", timeframeId: 3,
+    created: ago(133), tags: ["Zillow Connected", "Buyer"], ...extra,
+  });
+  const quietTouch = { lastOutbound: NOW - 57 * DAYMS, lastInbound: 0 };
+
+  check("zillow: a text sent through Zillow is a touch, equal to a phone call, and says why", () => {
+    assert.equal(R4.zillowInboxCountsAsTouch, true);
+    assert.equal(classifyForList(normalizeContact(zillow(), quietTouch, {}), monthly, NOW), "at_risk", "no message: still at risk (nudge)");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(c.touch_via, "zillow inbox");
+    assert.equal(c.custom_fields.fub.system_lastCommunication, ago(1));
+    assert.equal(c._touch.lastOutbound, Date.parse(ago(1)));
+    assert.equal(c._touch.outVia, "zillow inbox");
+  });
+
+  check("zillow: a recent Zillow text also prevents a sweep of a warned, overdue lead", () => {
+    const stamp = ago(20).slice(0, 10); // after the 57-day-old call, so the warning is still current
+    const overdue = normalizeContact(zillow({ customBattrAtRiskSince: stamp }), quietTouch, {});
+    assert.equal(classifyForList(overdue, monthly, NOW), "neglected", "no Zillow text: still sweepable");
+    const rescued = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1), customBattrAtRiskSince: stamp }), quietTouch, {});
+    assert.equal(classifyForList(rescued, monthly, NOW), "compliant");
+  });
+
+  check("zillow: only Zillow-connected leads — the same message on any other lead counts for nothing", () => {
+    const c = normalizeContact(zillow({ tags: ["Buyer"], lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(c.touch_via, null);
+  });
+
+  check("zillow: an old message does not rescue a lead, and a newer call takes the credit", () => {
+    assert.equal(classifyForList(normalizeContact(zillow({ lastSentInboxAppMessage: ago(60) }), quietTouch, {}), monthly, NOW), "at_risk");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(4) }), { lastOutbound: NOW - 1 * DAYMS, lastInbound: 0 }, {});
+    assert.equal(c.touch_via, null);
+    assert.notEqual(c._touch.outVia, "zillow inbox");
+  });
+
+  check("zillow: an instant reply to a brand-new inquiry is not follow-up", () => {
+    const created = ago(40);
+    const instant = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 30 * 60_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(instant.touch_via, null, "30 minutes after the lead arrived");
+    const later = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 3 * 3600_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(later.touch_via, "zillow inbox", "3 hours after is a person following up");
+  });
+
+  check("zillow: a Zillow text after an inbound call clears waiting-on-a-call-back, like a phone call", () => {
+    const inboundAt = NOW - 5 * DAYMS;
+    const c = normalizeContact(
+      zillow({ lastSentInboxAppMessage: ago(1) }),
+      { lastOutbound: 0, lastInbound: inboundAt },
+      {},
+    );
+    assert.equal(findUnansweredInbound([{ id: c.id, contact: c }], 2, NOW).length, 0);
+    const stillWaiting = normalizeContact(zillow(), { lastOutbound: 0, lastInbound: inboundAt }, {});
+    assert.equal(findUnansweredInbound([{ id: stillWaiting.id, contact: stillWaiting }], 2, NOW).length, 1);
+  });
+
+  check("zillow: the rule is switchable, and the Summary reports how many leads it saves", () => {
+    R4.zillowInboxCountsAsTouch = false;
+    try {
+      const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+      assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    } finally {
+      R4.zillowInboxCountsAsTouch = true;
+    }
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.match(src, /r\.status === "compliant" && r\.contact\?\.touch_via === "zillow inbox"/);
+  });
+
+  const person = (extra = {}) => ({
+    id: 200002, name: "G", assignedUserId: 11, assignedTo: "Agent B", source: "Realtor.com", stage: "Nurture", timeframeId: 3,
+    created: ago(200), tags: ["Buyer"], ...extra,
+  });
+
+  check("grokbot: an automated text is not a contact attempt — the lead stays at risk and still sweepable", () => {
+    assert.equal(R4.grokbotTextDoesNotCountAsTouch, true);
+    assert.deepEqual(R4.grokbotTextExternalLabels, ["Twilio / Grok"]);
+    assert.deepEqual(R4.grokbotTextSystemNames, ["RolandTeamGrokTexting"]);
+    const stamp = ago(20).slice(0, 10); // after the 57-day-old agent text, so the warning is still current
+    const grokbot = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok", isExternal: true },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person({ customBattrAtRiskSince: stamp }), grokbot.get(200002), {});
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 57 * DAYMS, "the Grokbot text does not move last communication");
+    assert.equal(classifyForList(c, monthly, NOW), "neglected", "still sweepable");
+    assert.equal(classifyForList(normalizeContact(person(), grokbot.get(200002), {}), monthly, NOW), "at_risk", "still nudged");
+  });
+
+  check("grokbot: a text marked with systemName RolandTeamGrokTexting is also ignored", () => {
+    const idx = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(1), isIncoming: false, systemName: "RolandTeamGrokTexting" },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person(), idx.get(200002), {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 57 * DAYMS);
+  });
+
+  check("grokbot: a normal agent text still counts, and a later agent text rescues a lead that also got a Grokbot text", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, userId: 11, externalLabel: null, systemName: null }, R4), false);
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, systemName: "Texting Betty" }, R4), false, "Texting Betty is a different system and is not this rule");
+    const idx = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(2), isIncoming: false, externalLabel: "Twilio / Grok" },
+        { personId: 200002, created: ago(1), isIncoming: false, userId: 11 },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person({ customBattrAtRiskSince: "2026-10-01" }), idx.get(200002), {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 1 * DAYMS);
+  });
+
+  check("grokbot: an inbound text from the lead still counts, even if it carried a Grokbot label", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: true, externalLabel: "Twilio / Grok" }, R4), false);
+    const idx = buildTouchIndex({
+      texts: [{ personId: 200002, created: ago(1), isIncoming: true, externalLabel: "Twilio / Grok" }],
+    }, { textRules: R4 });
+    const c = normalizeContact(person(), idx.get(200002) ?? { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant", "the lead writing back is a real conversation");
+    assert.equal(idx.get(200002).lastInbound, Date.parse(ago(1)));
+    assert.equal(idx.get(200002).lastOutbound ?? 0, 0);
+  });
+
+  check("grokbot: an automated text does not clear waiting-on-a-call-back; an agent text does", () => {
+    const inboundAt = NOW - 5 * DAYMS;
+    const baseCalls = [{ personId: 200002, created: new Date(inboundAt).toISOString(), isIncoming: true, duration: 0 }];
+    const withBot = buildTouchIndex({
+      calls: baseCalls,
+      texts: [{ personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok" }],
+    }, { textRules: R4 });
+    assert.equal(findUnansweredInbound([{ id: 200002, contact: { _touch: withBot.get(200002) } }], 2, NOW).length, 1);
+    const withAgent = buildTouchIndex({
+      calls: baseCalls,
+      texts: [{ personId: 200002, created: ago(1), isIncoming: false, userId: 11 }],
+    }, { textRules: R4 });
+    assert.equal(findUnansweredInbound([{ id: 200002, contact: { _touch: withAgent.get(200002) } }], 2, NOW).length, 0);
+  });
+
+  check("grokbot: the rule is switchable, and the detector is case-insensitive on the configured markers", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, externalLabel: "twilio / grok" }, R4), true);
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, systemName: "rolandteamgroktexting" }, R4), true);
+    R4.grokbotTextDoesNotCountAsTouch = false;
+    try {
+      assert.equal(isGrokbotAutomatedText({ isIncoming: false, externalLabel: "Twilio / Grok" }, R4), false);
+      const idx = buildTouchIndex({
+        texts: [
+          { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+          { personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok" },
+        ],
+      }, { textRules: R4 });
+      const c = normalizeContact(person(), idx.get(200002), {});
+      assert.equal(classifyForList(c, monthly, NOW), "compliant", "with the switch off, a Grokbot text would count");
+    } finally {
+      R4.grokbotTextDoesNotCountAsTouch = true;
+    }
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /Grokbot texting mechanism/);
+    assert.match(doc, /Twilio \/ Grok/);
+  });
+}
+
 
 // ─── The single-lead live test (--only) ──────────────────────────────────────
 {

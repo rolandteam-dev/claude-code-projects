@@ -106,6 +106,8 @@ This is the rule that decides at-risk, and it is the one the first live night go
 | A reply email from the lead | Yes | Inferred |
 | FUB's own last-email date (`lastSentEmail`, `lastEmail`) | Yes | Inferred |
 | `Ylopo_Reactivated` lead with a recent Ylopo inbox message | Yes | Inferred (explained 6 of 9 unexplained leads) |
+| A text sent to a `Zillow Connected` lead (FUB relays it through Zillow: no text row exists, only `lastSentInboxAppMessage` on the person; ignored if sent within 2 hours of the lead arriving). Equivalent to a phone call: resets nudges and sweeps, and clears a waiting-on-a-call-back listing. | Yes | Ours, 28–29 Nov 2026 (lead #100081). FUB cannot say who sent it, so an automated Zillow message also counts (Mike, 29 Nov 2026) |
+| Automated text from the Grokbot texting mechanism (`externalLabel` `Twilio / Grok` or `systemName` `RolandTeamGrokTexting`) | **No** — the lead stays eligible for nudges and sweeps | Ours, 29 Nov 2026. The n8n/Twilio workflow is not live yet; the rule is ready for when it is. Inbound texts are never excluded. |
 | A stage or timeframe change | Yes (any direction) | **Unknown in part**: Battr appears not to count backward moves or moves into Nurture; we count them all. Open decision. |
 
 Texts and emails cannot be read in bulk from Follow Up Boss, so the audit finds the at-risk
@@ -129,6 +131,7 @@ read person by person before it is listed (the bulk data has calls only), an inb
 on the team answered (longer than 0 seconds) counts as answered, and FUB email rows are read by
 their `status` ("Sent" / "Received"), since they carry no direction field. An email with a template,
 action plan, campaign, or a `campaignOrigin` other than `FUB/Beacon` is automated and never counts.
+A Zillow text (see above) counts as a reply, the same as a phone call. A Grokbot automated text does not.
 
 ## 5. How to read the nightly count against Battr's
 

@@ -336,6 +336,18 @@ function buildReport({ runId, dry, population, results, actions, ponds, agentSta
         (stamped ? ` — ⚠ **${stamped}** of them carry Battr's own stamp, so Battr DOES flag leads like these; the rule is wrong` : " — none of them carry Battr's stamp, as expected")
     );
   }
+  if (rules.zillowInboxCountsAsTouch) {
+    // Texts to Zillow-connected leads leave no text row in FUB, only `lastSentInboxAppMessage` on the person.
+    // Reported, so a silent no-op cannot hide: how many leads this is what saves.
+    const saved = results.filter((r) => r.status === "compliant" && r.contact?.touch_via === "zillow inbox");
+    lines.push(
+      "- Zillow-connected leads (`" + rules.zillowConnectedTag + "`) counted as worked on their last Zillow message: **" +
+        saved.length +
+        "** compliant lead(s) have it as their latest touch (FUB keeps no text row for these, only `lastSentInboxAppMessage`; a reply to a brand-new inquiry in its first " +
+        rules.zillowInboxIgnoreFirstHours +
+        "h does not count)"
+    );
+  }
   if (emailBackfill && emailBackfill.manual !== undefined) {
     // Reported, not logged. The point of this pass is to learn which field
     // Follow Up Boss uses to mark an email as machine-sent, and the answer
@@ -853,7 +865,7 @@ async function main() {
   }
   const since = new Date(Date.now() - lookbackDays * DAY_MS).toISOString();
   const activity = await fub.activity(since);
-  const touchIndex = buildTouchIndex(activity, { aiCallSystems: rules.aiCallSystems });
+  const touchIndex = buildTouchIndex(activity, { aiCallSystems: rules.aiCallSystems, textRules: rules });
   log(
     `  ${activity.calls.length} calls, ${activity.texts.length} texts, ${activity.emails.length} emails since ${since.slice(0, 10)}`
   );
@@ -1097,7 +1109,7 @@ async function main() {
         try {
           const texts = await fub.textsForPerson(cand.id, since);
           textRows += texts.length;
-          foldTouches(touchIndex, texts, "text");
+          foldTouches(touchIndex, texts, "text", { textRules: rules });
         } catch (err) {
           textFailed++;
           why.push(`texts could not be read (${err.message})`);
@@ -1747,6 +1759,7 @@ async function main() {
     maxLookups: rules.maxUnansweredLookups,
     paceMs: rules.verifyPaceMs,
     log,
+    textRules: rules,
   });
   if (unanswered.length) log(`  ${unanswered.length} leads reached out with no call, text or email back`);
 
