@@ -24,7 +24,7 @@ import { normalizeContact, warningIsCurrent } from "./contact.mjs";
 import { isDayAllowed } from "./schedule.mjs";
 import { planCaps, renderCapList } from "./caps.mjs";
 import { overdueDays, renderParitySections } from "./parity.mjs";
-import { isDncSweepExempt, daysSinceWarned, graceDaysFor, warningGraceHold } from "./sweep-gates.mjs";
+import { isDncSweepExempt, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
 import { confirmUnansweredInbound } from "./unanswered.mjs";
 import { emailOrigin, foldEmailTouches } from "./communication.mjs";
 import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS, PROFILE_MEMBER_IDS } from "./lists.mjs";
@@ -586,9 +586,9 @@ check("agent digests say plainly when leads will be moved: a date, the next nigh
   const base = { agent: "A", agentId: 1, atRisk: [], neglected: [{ id: 1, name: "X Lead", daysSinceTouch: 20 }], swept: [], unanswered: [] };
   const held = renderDigestText({ ...base, sweepsStartOn: "2026-11-20" });
   assert.match(held, /WAY OVERDUE \(1\)/);
-  assert.match(held, /moved out of your name to the team pond starting the night of Fri, Nov 20/);
+  assert.match(held, /moved out of your name to the team pond on the night of Fri, Nov 20/);
   assert.doesNotMatch(held, /next nightly check/);
-  assert.match(renderDigestHtml({ ...base, sweepsStartOn: "2026-11-20" }), /Way overdue \(1\)[\s\S]*starting the night of Fri, Nov 20/);
+  assert.match(renderDigestHtml({ ...base, sweepsStartOn: "2026-11-20" }), /Way overdue \(1\)[\s\S]*on the night of Fri, Nov 20/);
   assert.match(renderDigestText({ ...base, sweepsStartOn: null }), /at the next nightly check/);
   assert.doesNotMatch(held, /swept|sweeping/i, "no internal jargon in what an agent reads");
 });
@@ -604,7 +604,7 @@ check("every agent email carries the sweep start date until sweeping runs, and o
   // An agent with way-overdue leads is told in that section, not twice.
   const overdue = renderDigestText({ ...quiet, neglected: [{ id: 2, name: "Old Lead", daysSinceTouch: 90 }], sweepsStartOn: "2026-12-01" });
   assert.doesNotMatch(overdue, /Heads up/);
-  assert.match(overdue, /starting the night of Tue, Dec 1/);
+  assert.match(overdue, /on the night of Tue, Dec 1/);
 });
 
 check("Submitting Offers is nudge-only; Listing Agreement, Active Listing and Under Contract are not audited", () => {
@@ -4784,4 +4784,91 @@ check("warning grace: at least 3 days between the warning and the sweep (2 for H
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.match(src, /!warningGraceHold\(l, stampOf\(l\), rules, AUDIT_DAY\)/, "grace-held leads are not counted as sweepable");
   assert.match(src, /const graceHold = warningGraceHold\(lead, stampOf\(lead\), rules, AUDIT_DAY\);/);
+});
+
+check("earliest sweep date: warning plus grace, not before the start date, Tue–Fri only", () => {
+  const start = "2026-12-01";
+  const ordinary = { source_list_ids: [1106] };
+  const hot = { source_list_ids: [1144] };
+  // A lead warned 28 Nov (3-day grace) is genuinely eligible on the launch night.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-11-30", sweepsStartOn: start }), "2026-12-01");
+  // Warned the night before 1 Dec: grace runs to 2 Dec (Wednesday), not the launch date.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-29", rules, { auditDay: "2026-11-30", sweepsStartOn: start }), "2026-12-02");
+  // Hot Leads only need 2 days, so a 29 Nov warning is eligible on 1 Dec.
+  assert.equal(earliestSweepDate(hot, "2026-11-29", rules, { auditDay: "2026-11-29", sweepsStartOn: start }), "2026-12-01");
+  // After launch, a freshly warned lead is named on its own night, never 1 Dec.
+  assert.equal(earliestSweepDate(ordinary, "2026-12-08", rules, { auditDay: "2026-12-09", sweepsStartOn: start }), "2026-12-11");
+  // Eligible falling on Monday rolls forward to Tuesday.
+  assert.equal(addCalendarDays("2026-12-04", 3), "2026-12-07"); // Monday
+  assert.equal(nextAllowedSweepDay("2026-12-07", rules), "2026-12-08");
+  assert.equal(earliestSweepDate(ordinary, "2026-12-04", rules, { auditDay: "2026-12-04", sweepsStartOn: start }), "2026-12-08");
+  // Already eligible in the past: name the next upcoming sweep day, not 1 Dec.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-12-10", sweepsStartOn: start }), "2026-12-10");
+  // Paused: no date is named.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-11-30", sweepsStartOn: "2027-01-01" }), null);
+});
+
+check("the way-overdue email names the lead's actual first sweep night, not the December 1 launch date", () => {
+  const overdue = (over) => ({
+    id: over.id ?? 1,
+    name: over.name ?? "X Lead",
+    owner: "A",
+    ownerId: 1,
+    status: "neglected",
+    daysSinceTouch: 20,
+    source_list_ids: over.source_list_ids ?? [1106],
+    contact: { owner_group_ids: [], custom_fields: { fub: { customBattrAtRiskSince: over.stamp } } },
+  });
+  const digestOf = (lead, auditDay) =>
+    buildAgentDigests([lead], { sweepsStartOn: "2026-12-01", auditDay, rules })[0];
+
+  // True date after Dec 1: warned 29 Nov, 3-day grace → Wed, Dec 2.
+  const later = digestOf(overdue({ stamp: "2026-11-29", name: "Later Lead" }), "2026-11-30");
+  assert.equal(later.neglected[0].sweepOn, "2026-12-02");
+  const laterText = renderDigestText(later);
+  const laterHtml = renderDigestHtml(later);
+  assert.match(laterText, /WAY OVERDUE \(1\)[\s\S]*on the night of Wed, Dec 2/);
+  assert.match(laterHtml, /Way overdue \(1\)[\s\S]*on the night of Wed, Dec 2/);
+  assert.doesNotMatch(laterText, /\bDec 1\b/);
+  assert.doesNotMatch(laterHtml, /\bDec 1\b/);
+  assert.doesNotMatch(laterText, /swept|sweeping/i, "no internal jargon in what an agent reads");
+
+  // True date genuinely falls on Dec 1: warned 28 Nov, 3-day grace.
+  const onLaunch = digestOf(overdue({ stamp: "2026-11-28", name: "Launch Lead" }), "2026-11-30");
+  assert.equal(onLaunch.neglected[0].sweepOn, "2026-12-01");
+  assert.match(renderDigestText(onLaunch), /on the night of Tue, Dec 1/);
+  assert.match(renderDigestHtml(onLaunch), /on the night of Tue, Dec 1/);
+
+  // Live sweep (audit day after the launch): a lead warned 8 Dec moves 11 Dec, not 1 Dec.
+  const live = digestOf(overdue({ stamp: "2026-12-08", name: "Live Lead" }), "2026-12-09");
+  assert.equal(live.neglected[0].sweepOn, "2026-12-11");
+  const liveText = renderDigestText(live);
+  assert.match(liveText, /on the night of Fri, Dec 11/);
+  assert.doesNotMatch(liveText, /\bDec 1\b/);
+  assert.doesNotMatch(liveText, /Heads up/, "no launch heads-up once sweeping is running");
+
+  // Two leads, two nights: the date sits on each line, not a single Dec 1 sentence.
+  const mixed = buildAgentDigests(
+    [overdue({ id: 1, name: "Launch Lead", stamp: "2026-11-28" }), overdue({ id: 2, name: "Later Lead", stamp: "2026-11-29" })],
+    { sweepsStartOn: "2026-12-01", auditDay: "2026-11-30", rules }
+  )[0];
+  const mixedText = renderDigestText(mixed);
+  const mixedHtml = renderDigestHtml(mixed);
+  assert.match(mixedText, /on the night shown next to each lead/);
+  assert.match(mixedText, /Launch Lead — no contact in 20 days — moves the night of Tue, Dec 1/);
+  assert.match(mixedText, /Later Lead — no contact in 20 days — moves the night of Wed, Dec 2/);
+  assert.match(mixedHtml, /moves the night of Tue, Dec 1/);
+  assert.match(mixedHtml, /moves the night of Wed, Dec 2/);
+});
+
+check("the launch heads-up stays until sweeping starts, and the audit names each lead's own night", () => {
+  const quiet = { agent: "A", agentId: 1, atRisk: [{ id: 1, name: "A Lead", daysSinceTouch: 40 }], neglected: [], swept: [], unanswered: [], sweepsStartOn: "2026-12-01" };
+  assert.match(renderDigestText({ ...quiet, auditDay: "2026-11-30" }), /Heads up: starting the night of Tue, Dec 1/);
+  assert.doesNotMatch(renderDigestText({ ...quiet, auditDay: "2026-12-01" }), /Heads up/, "no heads-up on the first sweep night");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /sweepsStartOn: rules\.sweepsStartOn,/, "the start date is passed even after sweeping begins");
+  assert.match(src, /auditDay: today,/);
+  assert.match(src, /customBattrAtRiskSince = today/, "a lead flagged tonight has its stamp in memory for the email date");
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /actual first sweep night/);
 });

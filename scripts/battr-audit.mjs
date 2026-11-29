@@ -1343,6 +1343,13 @@ async function main() {
             [fields.atRiskSince]: today,
             ...(fields.lastNudged ? { [fields.lastNudged]: today } : {}),
           });
+          // Mirror the stamp onto the in-memory contact so tonight's agent
+          // email can name this lead's first sweep night (warning + grace).
+          if (lead.contact) {
+            lead.contact.custom_fields ??= {};
+            lead.contact.custom_fields.fub ??= {};
+            lead.contact.custom_fields.fub.customBattrAtRiskSince = today;
+          }
         }
         actions.nudged.push(lead);
       } catch (err) {
@@ -1760,7 +1767,14 @@ async function main() {
     ? buildAgentDigests(digestResults, {
         excludeGroupIds: rules.excludeOwnerGroupIds,
         sweepDays: rules.neglectedDays,
-        sweepsStartOn: sweepsOnHold ? rules.sweepsStartOn : null,
+        // Always pass the start date and the audit day so the agent email can
+        // name each way-overdue lead's actual first sweep night (grace + start
+        // date, Tue–Fri). Passing null once sweeping has started made every
+        // lead say "the next nightly check", and using the launch date alone
+        // named December 1 even when the lead could not move that night.
+        sweepsStartOn: rules.sweepsStartOn,
+        auditDay: today,
+        rules,
         unanswered,
         // Built AFTER the sweep loop, so the digest can tell an agent which
         // leads they can still save from the ones already gone.
