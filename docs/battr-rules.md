@@ -111,6 +111,13 @@ candidate's **texts and emails person by person**. A lead with an agent text, em
 inside the window drops off. A lead whose history cannot be read is **held and listed as
 unverified** — never read as "no contact".
 
+**How far back history is read (Mike, 29 Nov 2026).** Calls, and then texts and emails person
+by person, are pulled for the last **150 days** (`rules.activityLookbackDays`). That is longer
+than the longest list window (Quarterly Nurture / Sphere, 93/96 days) and leaves margin around
+a 90-day contact cadence — everyone in the database should be contacted every three to four
+months at minimum. A shorter window made older contacts invisible, so a lead last worked just
+outside it could be reported as never contacted, or with an inflated quiet stretch.
+
 ### "Waiting on a call back" (report and agent email only, never swept)
 
 A lead whose last contact was **inbound** (it called, texted or emailed in) and got no call, text

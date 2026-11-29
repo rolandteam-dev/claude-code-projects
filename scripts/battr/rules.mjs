@@ -140,11 +140,18 @@ export const rules = {
    * shape of our at-risk count running 4-8x Battr's and not draining, and of
    * Sphere reading 89 compliant against Battr's 356.
    *
+   * It was then 100, which cleared the 96-day window but was tight against a
+   * 90-day contact cadence: a call just outside 100 days was invisible, so a
+   * lead last worked ~99–149 days ago could be reported as never contacted
+   * (or with an inflated quiet stretch). Mike, 29 Nov 2026: everyone in the
+   * database should be contacted every three to four months, so the lookback
+   * is 150 days to leave margin around that cycle.
+   *
    * More history can only move a lead toward compliant (folding is monotonic),
    * so raising this narrows who can be flagged or swept; it never widens it.
    * The engine also refuses to run on less than longestCommWindowDays() + 4.
    */
-  activityLookbackDays: 100,
+  activityLookbackDays: 150,
 
   /**
    * Follow Up Boss refuses `/v1/textMessages` in bulk — the same 400 it gives
