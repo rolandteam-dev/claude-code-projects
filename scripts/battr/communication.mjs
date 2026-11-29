@@ -188,3 +188,44 @@ export function profileTouchAt(person, fields) {
   }
   return null;
 }
+
+/**
+ * Automated texts from the Grokbot / Twilio n8n texting mechanism do not count
+ * as an agent contact attempt (Mike, 29 Nov 2026). A lead that only received
+ * one of these stays eligible for nudges and sweeps.
+ *
+ * How those texts will be marked in Follow Up Boss (the workflow is not live
+ * yet — APPROVAL_MODE is still on, and the Twilio send / FUB log nodes are
+ * disabled). When it does go live, `Log FUB textMessages` POSTs to
+ * /v1/textMessages with:
+ *   - externalLabel: "Twilio / Grok"
+ *   - header X-System: RolandTeamGrokTexting (FUB returns this as systemName
+ *     on other integration-logged rows; confirmed field on GET /textMessages)
+ *
+ * Native agent texts observed 29 Nov 2026 have externalLabel null and
+ * isExternal false, so matching these labels will not ignore a hand-sent text.
+ * Inbound texts are never excluded: a lead writing back is a real conversation.
+ * Tune `rules.grokbotTextExternalLabels` / `grokbotTextSystemNames` if the live
+ * rows use a slightly different spelling, and set
+ * `grokbotTextDoesNotCountAsTouch: false` to turn the rule off.
+ */
+export const GROKBOT_TEXT_EXTERNAL_LABELS = ["Twilio / Grok"];
+export const GROKBOT_TEXT_SYSTEM_NAMES = ["RolandTeamGrokTexting"];
+
+const lowerText = (s) => String(s ?? "").trim().toLowerCase();
+
+export function isGrokbotAutomatedText(row, cfg = {}) {
+  if (cfg.grokbotTextDoesNotCountAsTouch === false) return false;
+  if (row?.isIncoming === true || lowerText(row?.direction) === "inbound") return false;
+
+  const labels = (cfg.grokbotTextExternalLabels ?? GROKBOT_TEXT_EXTERNAL_LABELS).map(lowerText);
+  const systems = (cfg.grokbotTextSystemNames ?? GROKBOT_TEXT_SYSTEM_NAMES).map(lowerText);
+
+  const label = lowerText(row?.externalLabel);
+  if (label && labels.includes(label)) return true;
+
+  const system = lowerText(row?.systemName);
+  if (system && systems.some((s) => s && (system === s || system.includes(s)))) return true;
+
+  return false;
+}

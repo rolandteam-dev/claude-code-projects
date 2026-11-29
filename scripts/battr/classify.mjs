@@ -15,6 +15,7 @@
  */
 import { evaluateSet } from "./filters.mjs";
 import { memberListsOf } from "./lists.mjs";
+import { isGrokbotAutomatedText } from "./communication.mjs";
 
 export const DAY_MS = 86_400_000;
 
@@ -44,11 +45,11 @@ export const hasAny = (list, values) => {
  * lead — but it matters for the unanswered-inbound rule, so both directions are
  * tracked separately.
  */
-export function buildTouchIndex({ calls = [], texts = [], emails = [] }, { aiCallSystems = DEFAULT_AI_CALL_SYSTEMS } = {}) {
+export function buildTouchIndex({ calls = [], texts = [], emails = [] }, { aiCallSystems = DEFAULT_AI_CALL_SYSTEMS, textRules } = {}) {
   const index = new Map();
-  foldTouches(index, calls, "call", { aiCallSystems });
-  foldTouches(index, texts, "text");
-  foldTouches(index, emails, "email");
+  foldTouches(index, calls, "call", { aiCallSystems, textRules });
+  foldTouches(index, texts, "text", { textRules });
+  foldTouches(index, emails, "email", { textRules });
   return index;
 }
 
@@ -62,7 +63,7 @@ export function buildTouchIndex({ calls = [], texts = [], emails = [] }, { aiCal
  * way. That property is what makes the backfill safe to run before the sweep
  * decision, and a test asserts it.
  */
-export function foldTouches(index, rows = [], via = null, { aiCallSystems = DEFAULT_AI_CALL_SYSTEMS } = {}) {
+export function foldTouches(index, rows = [], via = null, { aiCallSystems = DEFAULT_AI_CALL_SYSTEMS, textRules } = {}) {
   for (const row of rows) {
     const personId = row.personId ?? row.person?.id;
     const created = row.created ?? row.createdAt;
@@ -75,6 +76,9 @@ export function foldTouches(index, rows = [], via = null, { aiCallSystems = DEFA
     // A 0-second "inbound" row written by an AI calling system (Speculo/Remi's failed
     // live transfer, 30 Sep 2026 on one of Eric's leads) is not the lead calling the team.
     if (via === "call" && isAiZeroSecondInbound(row, aiCallSystems)) continue;
+
+    // Grokbot / Twilio automated texts are not an agent contact attempt (Mike, 29 Nov 2026).
+    if (via === "text" && isGrokbotAutomatedText(row, textRules ?? {})) continue;
 
     const entry = index.get(personId) ?? { lastOutbound: 0, lastInbound: 0 };
     // An inbound call someone on the team ANSWERED (it lasted > 0 seconds) is a

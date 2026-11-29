@@ -116,16 +116,40 @@ export function normalizeContact(
       ? (profileTouchAt(person, ["lastSentInboxAppMessage"]) ?? 0)
       : 0;
 
+  // A text sent to a Zillow-connected lead goes out through Zillow, so FUB keeps no text row for it:
+  // the only trace is `lastSentInboxAppMessage` on the person. See rules.zillowInboxCountsAsTouch.
+  // Counts as a contact attempt equivalent to a phone call (Mike, 29 Nov 2026): it resets the
+  // at-risk clock for nudges and sweeps, and it clears "waiting on a call back".
+  const zillowTag = String(rules.zillowConnectedTag ?? "").toLowerCase();
+  let zillowActivity = 0;
+  if (rules.zillowInboxCountsAsTouch && zillowTag && tags.some((t) => String(t).toLowerCase() === zillowTag)) {
+    const sentAt = profileTouchAt(person, ["lastSentInboxAppMessage"]) ?? 0;
+    const createdAt = Date.parse(person.created ?? "");
+    const instantReply =
+      Number.isFinite(createdAt) && sentAt - createdAt < (rules.zillowInboxIgnoreFirstHours ?? 0) * 3600 * 1000;
+    if (sentAt && !instantReply) zillowActivity = sentAt;
+  }
+
   const otherTouch = Math.max(touch?.lastOutbound ?? 0, inbound, profileTouch);
-  const lastTouchMs = Math.max(otherTouch, emailActivity, ylopoActivity);
+  const lastTouchMs = Math.max(otherTouch, emailActivity, ylopoActivity, zillowActivity);
   const lastCommunication = lastTouchMs ? new Date(lastTouchMs).toISOString() : null;
   // Reported, so a silent no-op here cannot hide: how many leads this field is what saves.
   const touchVia =
-    ylopoActivity && ylopoActivity > Math.max(otherTouch, emailActivity)
-      ? "ylopo inbox"
-      : emailActivity && emailActivity > otherTouch
-        ? "fub email"
-        : null;
+    zillowActivity && zillowActivity > Math.max(otherTouch, emailActivity, ylopoActivity)
+      ? "zillow inbox"
+      : ylopoActivity && ylopoActivity > Math.max(otherTouch, emailActivity)
+        ? "ylopo inbox"
+        : emailActivity && emailActivity > otherTouch
+          ? "fub email"
+          : null;
+
+  // Equivalent to a phone call: write a Zillow text onto the touch record so the
+  // unanswered-inbound check sees it as an outbound reply, same as a call or agent text.
+  const mergedTouch = { ...(touch ?? { lastOutbound: 0, lastInbound: 0 }) };
+  if (zillowActivity > (mergedTouch.lastOutbound ?? 0)) {
+    mergedTouch.lastOutbound = zillowActivity;
+    mergedTouch.outVia = "zillow inbox";
+  }
 
   const atRiskSinceKey = stamps.atRiskSince || "customBattrAtRiskSince";
   const lastNudgedKey = stamps.lastNudged || "customBattrLastNudged";
@@ -236,6 +260,6 @@ export function normalizeContact(
 
     // carried through for reporting and actions, not addressed by rules
     _raw: person,
-    _touch: touch ?? { lastOutbound: 0, lastInbound: 0 },
+    _touch: mergedTouch,
   };
 }
