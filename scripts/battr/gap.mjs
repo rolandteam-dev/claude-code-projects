@@ -26,6 +26,7 @@
  * Counts and agent names only. No lead name leaves this module.
  */
 import { listById, commWindowDays } from "./lists.mjs";
+import { rules } from "./rules.mjs";
 import { STAGE_UPDATED_FIELDS, TIMEFRAME_UPDATED_FIELDS, FUB_EMAIL_FIELDS, profileTouchAt, latestProfileTouchAt } from "./communication.mjs";
 
 /** The two sources swept on Mike's instruction that Battr excludes (sources.mjs). */
@@ -85,7 +86,7 @@ export function lastTouchOf(entry, person = {}) {
     [profileTouchAt(person, STAGE_UPDATED_FIELDS), "stage change"],
     [profileTouchAt(person, TIMEFRAME_UPDATED_FIELDS), "timeframe change"],
   ].filter(([at]) => Number.isFinite(at) && at > 0);
-  if (!candidates.length) return { at: null, via: "nothing in 100 days" };
+  if (!candidates.length) return { at: null, via: `nothing in ${rules.activityLookbackDays} days` };
   const [at, via] = candidates.reduce((best, c) => (c[0] > best[0] ? c : best));
   return { at, via };
 }

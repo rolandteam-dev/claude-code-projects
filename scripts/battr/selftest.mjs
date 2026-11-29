@@ -3911,6 +3911,7 @@ check("the state Battr owns is the state that went missing", () => {
 {
   const L = await import("./lists.mjs");
   const { rules: R } = await import("./rules.mjs");
+  const G = await import("./gap.mjs");
 
   check("history: the longest window any list judges on is read off the rule JSON", () => {
     assert.equal(L.longestCommWindowDays(), 96, "Quarterly Nurture / Sphere & Past Clients, 93/96");
@@ -3921,11 +3922,27 @@ check("the state Battr owns is the state that went missing", () => {
   check("history: the configured lookback covers every list window, with room to spare", () => {
     // 45 days of history against a 93-day list made every lead last called
     // 46-93 days ago read as never contacted: at risk on every run, unable to
-    // clear. Pinned so a later edit to either number cannot reopen it.
+    // clear. 100 days cleared that window but cut a 90-day contact cadence
+    // short (a call just outside 100 days was invisible). Mike, 29 Nov 2026:
+    // 150 days leaves margin around a three-to-four-month cycle. Pinned so a
+    // later edit to either number cannot reopen it.
+    assert.equal(
+      R.activityLookbackDays,
+      150,
+      "Mike, 29 Nov 2026: 150 days of history around a 90-day contact cadence"
+    );
     assert.ok(
       R.activityLookbackDays > L.longestCommWindowDays(),
       `lookback ${R.activityLookbackDays}d must exceed the longest list window ${L.longestCommWindowDays()}d`
     );
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /last \*\*150 days\*\*/);
+  });
+
+  check("history: a quiet lead is described with the configured lookback, not a stale number", () => {
+    const gapSrc = readFileSync(join(HERE, "gap.mjs"), "utf8");
+    assert.match(gapSrc, /nothing in \$\{rules\.activityLookbackDays\} days/);
+    assert.equal(G.lastTouchOf(undefined, {}).via, `nothing in ${R.activityLookbackDays} days`);
   });
 
   check("history: the engine will not read less than the longest window, whatever rules say", () => {
@@ -4006,7 +4023,7 @@ check("the state Battr owns is the state that went missing", () => {
     const g = G.explainAtRisk({ results, peopleById, touchIndex, now: NOW });
     assert.deepEqual(
       g.battrFlagged.map((r) => [r.id, r.status, r.via, r.daysAgo]),
-      [[10, "compliant", "email out", 1], [13, "not on our list", "nothing in 100 days", null], [11, "at_risk", "nothing in 100 days", null]]
+      [[10, "compliant", "email out", 1], [13, "not on our list", "nothing in 150 days", null], [11, "at_risk", "nothing in 150 days", null]]
     );
     const md = G.renderBattrFlagged(g).join("\n");
     assert.match(md, /Battr stamped \*\*3\*\* lead\(s\)\. We agree on \*\*1\*\*/);
