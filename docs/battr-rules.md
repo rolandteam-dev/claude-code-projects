@@ -92,6 +92,19 @@ a month, never swept" exemption. `rules.dncSweepsToPond` / `rules.dncSweepPond` 
   for the next sweep night; nothing is frozen. The other caps still apply: 10 per agent, 25 per
   pond, 30 per run — so until `maxSweepsPerRun` is raised, at most **30** move in one run. Before
   the sweep start date the report shows this as a *preview of the first sweep night*.
+- **SOI agents go first, only on the opening nights (ours, Mike, 30 Nov 2026).** Through
+  **4 Dec 2026** (`rules.prioritizeSoiSweepsUntil`, inclusive of that audit day), sweepable
+  leads owned by the ten SOI agents — Angel Angelov, Nicole Miller, Kate Frihse, Liza Rivera,
+  Lynda Hwang, Susette Hein, Karen Lakes, Jamie Zahorobsky, Tamika Rutledge, Tamyra Roberts —
+  are taken first, most overdue first within that group, then everyone else most overdue first.
+  The point is to clear the current SOI neglected backlog (most of those agents aren't logging
+  in). After 4 Dec the order reverts to most overdue first across everyone; set the date to
+  `null` to drop the override immediately. Nudges are not reordered. Caps, DNC routing to Missed Opportunities,
+  warning grace, and the sweep start date are unchanged. The nightly report's sweep preview
+  says that SOI leads go first and how many of tonight's batch are SOI-owned. Team Agents
+  (Nik Sharapov, Kenny Chung, Jason Shawver, Patty Cierley, Misty Sumner, Eric Graham,
+  Martine Goldberg, Sylvia Landa, Quetza Adame, Anthony Ma, Shantele Marcum) stay on ordinary
+  priority throughout.
 
 ## 4. What counts as the agent touching a lead
 

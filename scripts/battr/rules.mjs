@@ -105,6 +105,47 @@ export const rules = {
   maxSweepsPerNight: 50,
   maxSweepBacklog: null,
 
+  /**
+   * SOI (sphere-of-influence) agents. Mike, 30 Nov 2026. Their neglected
+   * company-provided leads are swept first on the opening nights, because most
+   * of these agents aren't logging in. Matched on the FUB "Assigned to" name,
+   * case-insensitively. Team Agents and any unlisted account keep ordinary
+   * priority (most overdue first) once the window below closes. Nudges are
+   * not reordered.
+   *
+   * Team Agents (ordinary priority): Nik Sharapov, Kenny Chung, Jason Shawver,
+   * Patty Cierley, Misty Sumner, Eric Graham, Martine Goldberg, Sylvia Landa,
+   * Quetza Adame, Anthony Ma, Shantele Marcum.
+   */
+  soiAgents: [
+    "Angel Angelov",
+    "Nicole Miller",
+    "Kate Frihse",
+    "Liza Rivera",
+    "Lynda Hwang",
+    "Susette Hein",
+    "Karen Lakes",
+    "Jamie Zahorobsky",
+    "Tamika Rutledge",
+    "Tamyra Roberts",
+  ],
+
+  /**
+   * Temporary sweep-order override (Mike, 30 Nov 2026). On audit days on or
+   * before this Pacific date (YYYY-MM-DD), sweepable leads owned by `soiAgents`
+   * go first, most overdue first within each group. After this date the order
+   * reverts to most overdue first across everyone. Nudges are not affected.
+   *
+   * 2026-12-04 is inclusive: the first sweep night is the 1 Dec audit (Tue),
+   * then 2–4 Dec (Wed–Fri). That's four sweep nights at 30 a night — enough
+   * to clear the opening SOI neglected backlog (~10 sweepable) and the ~58
+   * total sweepable backlog. Set to null to turn the override off immediately.
+   *
+   * Caps are unchanged: 30 per run, 10 per agent, 25 per pond, DNC routing
+   * to Missed Opportunities, warning grace, and sweepsStartOn still apply.
+   */
+  prioritizeSoiSweepsUntil: "2026-12-04",
+
   /** Where the over-the-cap list and the nightly would-be email go. */
   alertEmail: "mike@therolandteam.com",
 
