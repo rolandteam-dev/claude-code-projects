@@ -66,13 +66,15 @@ GitHub starts it at 1 AM.
 Unsubscribed, NOCONTACT, NOTEXT and "Already has an Agent" tags are **not** exclusions in
 Battr's list rules, and not here. (They only appear in the old "simple" mode, which does not run.)
 
-**DNC exemption (Mike, 28 Nov 2026 — ours, not Battr's).** A lead tagged as on a Do Not Call
-registry (`DNC REGISTERED`, `Y_DNC_REGISTRY_TRUE`, `DNC_Registered_Phone`, `DNC`) that has gone
-**more than 30 days** without an agent touch is **never swept** — one call a month is the fallback.
-It is still audited and still warned (the note is the reminder that the monthly call is due), it is
-listed to its agent as *at risk* rather than *way overdue*, and the nightly report lists it under
-"DNC-exempt". A DNC-tagged lead quiet 30 days or less follows the normal rules.
-`rules.dncSweepExemption` (tags, days, on/off).
+**DNC sweeps (Mike, 30 Nov 2026 — ours, not Battr's).** A lead tagged as on a Do Not Call
+registry (`DNC REGISTERED`, `Y_DNC_REGISTRY_TRUE`, `DNC_Registered_Phone`, `DNC`) is swept
+into **Missed Opportunities**, not Money Time or Shark Tank. The Grokbot does not call out
+of that pond. DNC tags stay on the lead. Same warning, grace, nightly caps (30 per run,
+10 per agent, 25 per pond) and most-overdue-first order as every other sweep. Warning
+emails name Missed Opportunities as the destination. This replaces the 28 Nov "one call
+a month, never swept" exemption. `rules.dncSweepsToPond` / `rules.dncSweepPond` (set
+`dncSweepsToPond` to false to restore the exemption). The tag list stays on
+`rules.dncSweepExemption`.
 
 ## 3a. Where leads can move, and when
 
@@ -97,7 +99,7 @@ listed to its agent as *at risk* rather than *way overdue*, and the nightly repo
   are taken first, most overdue first within that group, then everyone else most overdue first.
   The point is to clear the current SOI neglected backlog (most of those agents aren't logging
   in). After 4 Dec the order reverts to most overdue first across everyone; set the date to
-  `null` to drop the override immediately. Nudges are not reordered. Caps, DNC exemption,
+  `null` to drop the override immediately. Nudges are not reordered. Caps, DNC routing to Missed Opportunities,
   warning grace, and the sweep start date are unchanged. The nightly report's sweep preview
   says that SOI leads go first and how many of tonight's batch are SOI-owned. Team Agents
   (Nik Sharapov, Kenny Chung, Jason Shawver, Patty Cierley, Misty Sumner, Eric Graham,

@@ -24,16 +24,16 @@ import { normalizeContact, warningIsCurrent } from "./contact.mjs";
 import { isDayAllowed } from "./schedule.mjs";
 import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./caps.mjs";
 import { overdueDays, renderParitySections } from "./parity.mjs";
-import { isDncSweepExempt, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
+import { isDncSweepExempt, hasDncTag, dncSweepPondName, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
 import { confirmUnansweredInbound } from "./unanswered.mjs";
 import { emailOrigin, foldEmailTouches, isGrokbotAutomatedText } from "./communication.mjs";
 import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS, PROFILE_MEMBER_IDS } from "./lists.mjs";
 import { detectAtBats, summarizeAgents, formatRate } from "./atbats.mjs";
-import { buildAgentDigests, deliverDigests, renderDigestText, renderDigestHtml, digestSubject } from "./alerts.mjs";
+import { buildAgentDigests, deliverDigests, renderDigestText, renderDigestHtml, digestSubject, pondSentence } from "./alerts.mjs";
 import { describeError, fromAddress, mailConfigured, sendMail } from "./email.mjs";
 import { parseCsv, findColumn, mapRows } from "./import-atbats.mjs";
 import { bucketForSource, bucketName, isSourceAudited, leadBuckets, unmappedPolicy } from "./sources.mjs";
-import { pondForLead, ageInDays } from "./ponds.mjs";
+import { pondForLead, pondForSweep, matchPond, ageInDays } from "./ponds.mjs";
 import { FubClient } from "./fub.mjs";
 import { appendComparisons, readComparisons, drift } from "./compare.mjs";
 import { rules } from "./rules.mjs";
@@ -1646,7 +1646,7 @@ check("both inferred pond models are gone, not just annotated", () => {
 
   const engine = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.ok(!/usingOverflow/.test(engine), "and the engine must not still branch on it");
-  assert.match(engine, /pondForLead\(/, "routing goes through the one tested function");
+  assert.match(engine, /pondForSweep\(/, "routing goes through the one tested function");
 
   // The cap survives as a brake, but it may only HOLD a sweep, never redirect
   // it — redirecting was the overflow model.
@@ -4805,7 +4805,7 @@ console.log(`\n${passed} checks passed${process.exitCode ? " — with failures a
 
 
 // ─── 28 Nov 2026: Eric's call-back notices, the sweep batch, DNC, the warning grace ──
-console.log("\nUnit — 28 Nov 2026 fixes (Eric's notices, sweep batch, DNC exemption, warning grace)");
+console.log("\nUnit — 28 Nov 2026 fixes (Eric's notices, sweep batch, DNC, warning grace)");
 
 check("email origin: campaignOrigin on every sent row is not proof of automation; FUB/Beacon one-offs are hand-sent", () => {
   // Shapes as FUB returned them for two of Eric's leads on 27 Nov 2026.
@@ -4926,26 +4926,71 @@ check("the sweep line is a preview — never 'tonight' — until sweeping starts
   assert.match(src, /Battr preview: \$\{plan\.total\} sweeps would be eligible on the first sweep night/, "the ceiling email is a preview before the start date");
 });
 
-check("DNC exemption (Mike, 28 Nov 2026): a DNC-tagged lead quiet more than 30 days is never swept, still reported", () => {
+check("DNC-tagged leads are swept to Missed Opportunities (Mike, 30 Nov 2026), not skipped", () => {
   const r = (tags, days) => ({ tags, daysSinceTouch: days });
-  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 31), rules), true);
-  assert.equal(isDncSweepExempt(r(["y_dnc_registry_true"], 45), rules), true, "case-insensitive");
-  assert.equal(isDncSweepExempt(r(["DNC_Registered_Phone"], 100), rules), true);
-  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 30), rules), false, "more than 30 days, not 30");
-  assert.equal(isDncSweepExempt(r(["NOTEXT", "Unsubscribed"], 90), rules), false, "text/email opt-outs are not DNC");
-  assert.equal(isDncSweepExempt(r(["DNC"], 90), { dncSweepExemption: { ...rules.dncSweepExemption, enabled: false } }), false, "switchable");
+  assert.equal(rules.dncSweepsToPond, true);
+  assert.equal(rules.dncSweepPond, "Missed Opportunities");
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 31), rules), false, "exemption yields to pond routing");
+  assert.equal(hasDncTag(r(["y_dnc_registry_true"], 45), rules), true, "case-insensitive");
+  assert.equal(hasDncTag(r(["DNC_Registered_Phone"], 100), rules), true);
+  assert.equal(hasDncTag(r(["DNC"], 12), rules), true);
+  assert.equal(hasDncTag(r(["NOTEXT", "Unsubscribed"], 90), rules), false, "text/email opt-outs are not DNC");
   assert.deepEqual(rules.dncSweepExemption.tags, ["DNC REGISTERED", "Y_DNC_REGISTRY_TRUE", "DNC_Registered_Phone", "DNC"]);
   assert.equal(rules.dncSweepExemption.minDaysSinceTouch, 30);
-  // The agent is told it is at risk, never that it will be moved.
-  const [d] = buildAgentDigests([{ id: 9, name: "D", owner: "A", ownerId: 1, status: "neglected", dncExempt: true }], {});
-  assert.equal(d.neglected.length, 0);
-  assert.equal(d.atRisk.length, 1);
+
+  // The 28 Nov exemption still works when the pond flag is off.
+  const exemptRules = { ...rules, dncSweepsToPond: false };
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 31), exemptRules), true);
+  assert.equal(isDncSweepExempt(r(["y_dnc_registry_true"], 45), exemptRules), true, "case-insensitive");
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 30), exemptRules), false, "more than 30 days, not 30");
+  assert.equal(isDncSweepExempt(r(["NOTEXT", "Unsubscribed"], 90), exemptRules), false);
+  assert.equal(isDncSweepExempt(r(["DNC"], 90), { ...exemptRules, dncSweepExemption: { ...rules.dncSweepExemption, enabled: false } }), false, "switchable");
+
+  // Routing ignores age: a 3-day-old DNC lead still goes to Missed Opportunities, not Money Time.
+  const young = { tags: ["DNC REGISTERED"], created: new Date(Date.now() - 3 * 86400000).toISOString() };
+  assert.equal(pondForSweep(young, rules).pondName, "Missed Opportunities");
+  assert.equal(pondForSweep(young, rules).rule, "dncSweepPond");
+  assert.equal(pondForLead(young.created, rules).pondName, "Money Time", "age rule alone would have sent it to Money Time");
+  const ordinary = { created: new Date(Date.now() - 3 * 86400000).toISOString() };
+  assert.equal(pondForSweep(ordinary, rules).pondName, "Money Time", "non-DNC leads still follow age rules");
+  assert.equal(dncSweepPondName(r(["DNC"], 10), rules), "Missed Opportunities");
+  assert.equal(dncSweepPondName(r(["DNC"], 10), exemptRules), null);
+
+  // The live FUB pond is named with an emoji; the configured name still matches it uniquely.
+  assert.equal(matchPond([{ id: 11, name: "Missed Opportunities \u{1F62D}" }, { id: 20, name: "Shark Tank" }], "Missed Opportunities")?.id, 11);
+  assert.equal(matchPond([{ id: 20, name: "Shark Tank" }], "Shark Tank")?.id, 20);
+  assert.equal(matchPond([{ id: 1, name: "A" }, { id: 2, name: "AB" }], "A")?.id, 1, "exact match wins over a substring");
+  assert.equal(matchPond([{ id: 1, name: "Foo Bar" }, { id: 2, name: "Foo Baz" }], "Foo"), null, "ambiguous substring matches neither");
+
+  // The agent is told the lead will move to Missed Opportunities, in the way-overdue section.
+  const [d] = buildAgentDigests(
+    [{ id: 9, name: "D", owner: "A", ownerId: 1, status: "neglected", tags: ["DNC REGISTERED"], daysSinceTouch: 40 }],
+    { rules, sweepsStartOn: "2026-12-01", auditDay: "2026-11-30" }
+  );
+  assert.equal(d.neglected.length, 1);
+  assert.equal(d.atRisk.length, 0);
+  assert.equal(d.neglected[0].pondName, "Missed Opportunities");
+  assert.match(pondSentence(d), /Missed Opportunities/);
+  assert.match(renderDigestText(d), /Missed Opportunities/);
+  assert.doesNotMatch(renderDigestText(d), /the team pond/);
+
+  // The 28 Nov exemption listing still works when the flag is off.
+  const [exemptDigest] = buildAgentDigests([{ id: 9, name: "D", owner: "A", ownerId: 1, status: "neglected", dncExempt: true }], {});
+  assert.equal(exemptDigest.neglected.length, 0);
+  assert.equal(exemptDigest.atRisk.length, 1);
+
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
-  assert.match(src, /!l\.dncExempt &&/, "DNC-exempt leads are not counted as sweepable");
-  assert.match(src, /if \(lead\.dncExempt\) \{/, "and the sweep loop holds them");
-  assert.match(src, /## DNC-exempt — one call a month, never swept/, "and the report lists them");
+  assert.match(src, /dncToPond: true/, "DNC leads are marked for the Missed Opportunities pond");
+  assert.match(src, /pondForSweep\(/, "sweeps use the DNC-aware router");
+  assert.match(src, /## DNC — swept to \$\{rules\.dncSweepPond\}, tags kept/, "and the report lists them as going to that pond");
+  assert.match(src, /!l\.dncExempt &&/, "the exemption skip stays in the sweep filter for when the flag is off");
+  assert.match(src, /if \(lead\.dncExempt\) \{/, "and the sweep loop still holds exempt leads if the flag is off");
+  assert.match(src, /dncSweepNote/, "DNC sweeps leave a do-not-call note");
+  assert.match(rules.dncSweepNote({ pondName: "Missed Opportunities", previousOwner: "A", daysSinceTouch: 40, atRiskSince: "2026-11-25" }), /do not call/);
   const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
-  assert.match(doc, /DNC exemption/);
+  assert.match(doc, /DNC sweeps/);
+  assert.match(doc, /Missed Opportunities/);
+  assert.match(doc, /dncSweepsToPond/);
 });
 
 check("warning grace: at least 3 days between the warning and the sweep (2 for Hot Leads)", () => {

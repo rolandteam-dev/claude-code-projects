@@ -11,7 +11,7 @@
 import { formatRate } from "./atbats.mjs";
 import { sendMail, mailConfigured } from "./email.mjs";
 import { ptDate } from "./classify.mjs";
-import { earliestSweepDate } from "./sweep-gates.mjs";
+import { earliestSweepDate, dncSweepPondName } from "./sweep-gates.mjs";
 
 export const ADMIN_MESSAGE =
   "These leads have gone too long without a call, text or email from you. Please reach out to each one today.";
@@ -56,9 +56,10 @@ export function buildAgentDigests(
     // Three buckets, not two. A lead already moved tonight must never be listed
     // as "reach out today to keep this" — the agent would call a lead they no
     // longer own, and the next alert they get is one they don't read.
-    // A DNC-exempt lead (rules.dncSweepExemption) is never moved, so it is listed as at
-    // risk — "way overdue … will be moved to the pond" would be untrue.
-    if (record.status === "at_risk" || (record.dncExempt && !gone.has(record.id))) row.atRisk.push(record);
+    // A DNC-exempt lead (only when rules.dncSweepsToPond is off) is never moved,
+    // so it is listed as at risk — "way overdue … will be moved" would be untrue.
+    // DNC leads routed to Missed Opportunities (dncToPond) are listed as way overdue.
+    if (record.status === "at_risk" || (record.dncExempt && !record.dncToPond && !gone.has(record.id))) row.atRisk.push(record);
     else if (gone.has(record.id)) row.swept.push(record);
     else row.neglected.push(record);
   }
@@ -87,7 +88,12 @@ export function buildAgentDigests(
     auditDay: dayOf(auditDay),
     neglected: d.neglected.map((r) => {
       const sweepOn = earliestSweepDate(r, stampOf(r), digestRules, { auditDay, sweepsStartOn });
-      return sweepOn ? { ...r, sweepOn } : r;
+      const pondName = dncSweepPondName(r, digestRules);
+      return { ...r, ...(sweepOn ? { sweepOn } : {}), ...(pondName ? { pondName } : {}) };
+    }),
+    atRisk: d.atRisk.map((r) => {
+      const pondName = dncSweepPondName(r, digestRules);
+      return pondName ? { ...r, pondName } : r;
     }),
   });
   if (sendWhen === "any_non_compliant") {
@@ -128,21 +134,33 @@ const mixedSweepDates = (digest) => sweepDatesOf(digest).length > 1;
  * launch date. Sweeping can be paused; the agent must never be told their leads
  * go tonight when they do not, nor that nothing will ever happen.
  */
+const pondDestinationsOf = (digest) =>
+  [...new Set((digest.neglected ?? []).map((r) => r.pondName || "the team pond"))];
+
+const mixedPonds = (digest) => pondDestinationsOf(digest).length > 1;
+
+/** "Missed Opportunities" when every way-overdue lead in this email goes there; otherwise "the team pond". */
+export function pondDestination(digest) {
+  const ponds = pondDestinationsOf(digest);
+  return ponds.length === 1 ? ponds[0] : "the pond named next to each lead";
+}
+
 export function pondSentence(digest) {
+  const dest = pondDestination(digest);
   if (digest.sweepsStartOn && digest.sweepsStartOn > "2026-12-31") {
-    return "Nothing is being moved out of your name right now. These are the leads that will be moved to the team pond first once that starts, and you will be told the date before it does.";
+    return `Nothing is being moved out of your name right now. These are the leads that will be moved to ${dest} first once that starts, and you will be told the date before it does.`;
   }
   const dates = sweepDatesOf(digest);
   if (dates.length === 1) {
-    return `If you do not contact these, they will be moved out of your name to the team pond on the night of ${formatNight(dates[0])}.`;
+    return `If you do not contact these, they will be moved out of your name to ${dest} on the night of ${formatNight(dates[0])}.`;
   }
   if (dates.length > 1) {
-    return "If you do not contact these, they will be moved out of your name to the team pond on the night shown next to each lead.";
+    return `If you do not contact these, they will be moved out of your name to ${dest} on the night shown next to each lead.`;
   }
   if (!digest.sweepsStartOn) {
-    return "If you do not contact these, they will be moved out of your name to the team pond at the next nightly check.";
+    return `If you do not contact these, they will be moved out of your name to ${dest} at the next nightly check.`;
   }
-  return `If you do not contact these, they will be moved out of your name to the team pond on the night of ${formatNight(digest.sweepsStartOn)}.`;
+  return `If you do not contact these, they will be moved out of your name to ${dest} on the night of ${formatNight(digest.sweepsStartOn)}.`;
 }
 
 /**
@@ -156,7 +174,10 @@ export function sweepNotice(digest) {
   const audit = dayOf(digest.auditDay);
   if (audit && audit >= digest.sweepsStartOn) return "";
   if (digest.neglected?.length) return "";
-  return `Heads up: starting the night of ${formatNight(digest.sweepsStartOn)}, any lead that has been flagged and still has not been contacted will be moved out of your name to the team pond.`;
+  const flagged = [...(digest.atRisk ?? []), ...(digest.neglected ?? [])];
+  const dests = [...new Set(flagged.map((r) => r.pondName || "the team pond"))];
+  const dest = dests.length === 1 ? dests[0] : dests.length === 0 ? "the team pond" : "the team pond (DNC-tagged leads go to Missed Opportunities)";
+  return `Heads up: starting the night of ${formatNight(digest.sweepsStartOn)}, any lead that has been flagged and still has not been contacted will be moved out of your name to ${dest}.`;
 }
 
 const firstName = (digest) => String(digest.agent ?? "").trim().split(/\s+/)[0] || "there";
@@ -164,8 +185,11 @@ const firstName = (digest) => String(digest.agent ?? "").trim().split(/\s+/)[0] 
 const quiet = (r) =>
   r.daysSinceTouch !== undefined ? ` — no contact in ${r.daysSinceTouch} days` : "";
 
-const moveNight = (r, digest) =>
-  mixedSweepDates(digest) && r.sweepOn ? ` — moves the night of ${formatNight(r.sweepOn)}` : "";
+const moveNight = (r, digest) => {
+  const night = mixedSweepDates(digest) && r.sweepOn ? ` — moves the night of ${formatNight(r.sweepOn)}` : "";
+  const pond = mixedPonds(digest) && r.pondName ? ` — to ${r.pondName}` : "";
+  return `${night}${pond}`;
+};
 
 const line = (r, digest) => `  • ${r.name}${quiet(r)}${r.source ? ` (${r.source})` : ""}${moveNight(r, digest)}`;
 

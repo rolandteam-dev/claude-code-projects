@@ -141,8 +141,8 @@ export const rules = {
    * to clear the opening SOI neglected backlog (~10 sweepable) and the ~58
    * total sweepable backlog. Set to null to turn the override off immediately.
    *
-   * Caps are unchanged: 30 per run, 10 per agent, 25 per pond, DNC exemption,
-   * warning grace, and sweepsStartOn still apply.
+   * Caps are unchanged: 30 per run, 10 per agent, 25 per pond, DNC routing
+   * to Missed Opportunities, warning grace, and sweepsStartOn still apply.
    */
   prioritizeSoiSweepsUntil: "2026-12-04",
 
@@ -420,24 +420,25 @@ export const rules = {
   minDaysWarnedBeforeSweepByList: { 1144: 2 },
 
   /**
-   * DNC EXEMPTION (Mike, 28 Nov 2026): "one call per month". A lead whose phone is on a
-   * Do Not Call registry can only fairly be held to about one call a month, so once it has
-   * gone MORE than `minDaysSinceTouch` days without an agent touch it is EXEMPT FROM SWEEPS.
-   * It is still nudged (the note is the reminder that the monthly call is due), it is listed
-   * to its agent as "at risk" rather than "way overdue" (it will not be moved), and the
-   * nightly report lists it under "DNC-exempt".
+   * DNC SWEEPS (Mike, 30 Nov 2026): a lead whose phone is on a Do Not Call registry
+   * is swept into Missed Opportunities, not Money Time or Shark Tank, and is no
+   * longer skipped. DNC tags stay on the lead. Same warning, grace, nightly caps
+   * and most-overdue-first order as every other sweep. The Grokbot does not call
+   * out of Missed Opportunities (Mike, 30 Nov 2026). Set `dncSweepsToPond` to
+   * false to restore the 28 Nov exemption (never swept, still reported).
    *
    * Tags: the DNC-registry tags seen on the 94-lead would-be sweep list of 27 Nov 2026
    * ("DNC REGISTERED" 30, "Y_DNC_REGISTRY_TRUE" 30, "DNC_Registered_Phone" 4, "DNC" 1).
    * Deliberately NOT here: NOTEXT (text only), Unsubscribed / LISTING_ALERT_UNSUB (email
-   * only), NOCONTACT (its own rule below). Matched case-insensitively. Set `enabled: false`
-   * to switch the exemption off.
+   * only), NOCONTACT (its own rule below). Matched case-insensitively.
    */
   dncSweepExemption: {
     enabled: true,
     tags: ["DNC REGISTERED", "Y_DNC_REGISTRY_TRUE", "DNC_Registered_Phone", "DNC"],
     minDaysSinceTouch: 30,
   },
+  dncSweepsToPond: true,
+  dncSweepPond: "Missed Opportunities",
 
   // ------------------------------------------------------ inbound contact
   /**
@@ -694,6 +695,12 @@ export const rules = {
   sweepNote: (lead) =>
     `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
     `Previously assigned to ${lead.previousOwner || "unassigned"}. At Risk since ${lead.atRiskSince || "unknown"}.`,
+
+  /** Sweep note for a DNC-tagged lead. Tags are not removed; this is the reminder not to call. */
+  dncSweepNote: (lead) =>
+    `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
+    `This lead is tagged DNC — do not call. Previously assigned to ${lead.previousOwner || "unassigned"}. ` +
+    `At Risk since ${lead.atRiskSince || "unknown"}.`,
 };
 
 export default rules;
