@@ -29,7 +29,7 @@ import { rules } from "./battr/rules.mjs";
 import { DAY_MS, ptDate, buildTouchIndex, classifySimple, runCombinedList, isExemptAgent, lower, hasAny, daysBetween, readInboundEmails, runReportOnlyLists, foldTouches } from "./battr/classify.mjs";
 import { normalizeContact } from "./battr/contact.mjs";
 import { resolvePausedOwners } from "./battr/paused.mjs";
-import { pondForLead } from "./battr/ponds.mjs";
+import { pondForSweep, matchPond } from "./battr/ponds.mjs";
 import { foldEmailTouches, describeEmailOrigin } from "./battr/communication.mjs";
 import { confirmUnansweredInbound } from "./battr/unanswered.mjs";
 import { isDayAllowed, auditDate, auditInstant } from "./battr/schedule.mjs";
@@ -50,7 +50,7 @@ const AUDIT_DAY = auditDate();
 const AUDIT_NOW = auditInstant().getTime();
 import { lists, reportOnlyLists, longestCommWindowDays, NO_TIMEFRAME_LIST_ID, BATTR_PARITY } from "./battr/lists.mjs";
 import { planCaps, renderCapList } from "./battr/caps.mjs";
-import { isDncSweepExempt, warningGraceHold } from "./battr/sweep-gates.mjs";
+import { isDncSweepExempt, hasDncTag, warningGraceHold } from "./battr/sweep-gates.mjs";
 import { renderParitySections, overdueDays } from "./battr/parity.mjs";
 import { bucketName, isSourceAudited } from "./battr/sources.mjs";
 import { needsRules, unseenCount, OBSERVED_DATE } from "./battr/observed.mjs";
@@ -476,25 +476,36 @@ function buildReport({ runId, dry, population, results, actions, ponds, agentSta
     lines.push("");
   }
 
-  // DNC-exempt (rules.dncSweepExemption, Mike 28 Nov 2026): never swept, but never hidden.
-  const dncExemptRows = results.filter((r) => r.dncExempt);
-  if (dncExemptRows.length) {
+  // DNC leads (rules.dncSweepsToPond, Mike 30 Nov 2026): still listed, now routed to Missed Opportunities.
+  const dncRows = results.filter((r) => r.dncToPond || r.dncExempt);
+  if (dncRows.length) {
     const cfg = rules.dncSweepExemption;
-    lines.push(`## DNC-exempt — one call a month, never swept (${dncExemptRows.length})`);
-    lines.push("");
-    lines.push(
-      `These leads carry a Do Not Call tag (${cfg.tags.join(", ")}) and have gone more than ${cfg.minDaysSinceTouch} days without an agent touch. ` +
-        "They are still warned, and listed to their agent as at risk, but they are never moved to a pond. One call a month is the fallback."
-    );
+    if (rules.dncSweepsToPond && rules.dncSweepPond) {
+      lines.push(`## DNC — swept to ${rules.dncSweepPond}, tags kept (${dncRows.length})`);
+      lines.push("");
+      lines.push(
+        `These leads carry a Do Not Call tag (${cfg.tags.join(", ")}). ` +
+          `They follow the same warning, grace, and nightly caps as every other neglected lead, ` +
+          `but they are moved to the ${rules.dncSweepPond} pond (not Money Time or Shark Tank) so they are not called. ` +
+          "Their DNC tags stay on the record."
+      );
+    } else {
+      lines.push(`## DNC-exempt — one call a month, never swept (${dncRows.length})`);
+      lines.push("");
+      lines.push(
+        `These leads carry a Do Not Call tag (${cfg.tags.join(", ")}) and have gone more than ${cfg.minDaysSinceTouch} days without an agent touch. ` +
+          "They are still warned, and listed to their agent as at risk, but they are never moved to a pond. One call a month is the fallback."
+      );
+    }
     lines.push("");
     lines.push("| Lead | Owner | Status | Days quiet | DNC tag | Source |");
     lines.push("| --- | --- | --- | ---: | --- | --- |");
     const tagSet = new Set(cfg.tags.map(lower));
-    for (const r of [...dncExemptRows].sort((a, b) => (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0)).slice(0, 100)) {
+    for (const r of [...dncRows].sort((a, b) => (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0)).slice(0, 100)) {
       const tag = (r.tags ?? []).filter((t) => tagSet.has(lower(t))).join(", ");
       lines.push(`| ${r.name} (#${r.id}) | ${r.owner || "unassigned"} | ${r.status === "neglected" ? "past the sweep line" : "at risk"} | ${r.daysSinceTouch ?? "?"} | ${tag} | ${r.source || "—"} |`);
     }
-    if (dncExemptRows.length > 100) lines.push(`| …and ${dncExemptRows.length - 100} more | | | | | |`);
+    if (dncRows.length > 100) lines.push(`| …and ${dncRows.length - 100} more | | | | | |`);
     lines.push("");
   }
 
@@ -711,7 +722,7 @@ function buildStageEmails({ runId, dry, results, actions, stage, nudgesRan, swee
       neglected: actions.neglected,
       swept: actions.swept,
       heldBack: actions.heldBack,
-      pondOf: (lead) => pondForLead(lead.contact?.crm_created_at ?? lead.contact?._raw?.created, rules).pondName,
+      pondOf: (lead) => pondForSweep(lead, rules).pondName,
       stampOf,
       dry,
       held: sweepsHeld,
@@ -835,7 +846,7 @@ async function main() {
   const [users, ponds] = await Promise.all([fub.users(), fub.ponds()]);
   log(`  ${users.length} users, ${ponds.length} ponds`);
 
-  const pondByName = (name) => ponds.find((p) => lower(p.name) === lower(name));
+  const pondByName = (name) => matchPond(ponds, name);
   const primaryPond = pondByName(rules.sweepPond);
   if (!primaryPond && !dry) throw new Error(`Sweep pond "${rules.sweepPond}" not found in FUB.`);
 
@@ -1190,15 +1201,25 @@ async function main() {
     );
   }
 
-  // DNC exemption (rules.dncSweepExemption, Mike 28 Nov 2026): marked here so the sweep,
-  // the agent email and the report all read the same answer.
-  results = results.map((r) =>
-    (r.status === "at_risk" || r.status === "neglected") && isDncSweepExempt(r, rules) ? { ...r, dncExempt: true } : r
-  );
+  // DNC (rules.dncSweepsToPond, Mike 30 Nov 2026): marked here so the sweep,
+  // the agent email and the report all route them to Missed Opportunities.
+  // If the pond flag is off, the 28 Nov exemption (dncExempt, never swept) still applies.
+  results = results.map((r) => {
+    if (r.status !== "at_risk" && r.status !== "neglected") return r;
+    if (rules.dncSweepsToPond && rules.dncSweepPond && hasDncTag(r, rules)) return { ...r, dncToPond: true };
+    if (isDncSweepExempt(r, rules)) return { ...r, dncExempt: true };
+    return r;
+  });
   const atRisk = results.filter((r) => r.status === "at_risk");
   const neglected = results.filter((r) => r.status === "neglected");
+  const dncToPond = results.filter((r) => r.dncToPond);
   const dncExempt = results.filter((r) => r.dncExempt);
-  log(`  ${atRisk.length} at risk, ${neglected.length} neglected${dncExempt.length ? ` (${dncExempt.length} DNC-exempt from sweeps)` : ""}`);
+  const dncNote = dncToPond.length
+    ? ` (${dncToPond.length} DNC, routing to ${rules.dncSweepPond})`
+    : dncExempt.length
+      ? ` (${dncExempt.length} DNC-exempt from sweeps)`
+      : "";
+  log(`  ${atRisk.length} at risk, ${neglected.length} neglected${dncNote}`);
 
   const today = ptDate(AUDIT_DAY);
   const actions = { atRisk, neglected, nudged: [], alreadyFlagged: [], swept: [], heldBack: [], skipped: [] };
@@ -1488,7 +1509,7 @@ async function main() {
       // Battr's "Pond Assignments" rule set, read off the screen on 23 Sep:
       // 10 days old or newer to Money Time, older to Shark Tank. Lead age, and
       // nothing else.
-      const routed = pondForLead(lead.contact?.crm_created_at ?? lead.contact?._raw?.created, rules);
+      const routed = pondForSweep(lead, rules);
       const pond = pondByName(routed.pondName);
       if (!pond) {
         actions.heldBack.push({ ...lead, holdReason: `sweep pond "${routed.pondName}" not found in FUB` });
@@ -1523,7 +1544,7 @@ async function main() {
       };
 
       try {
-        await fub.note(lead.id, rules.sweepNote(record));
+        await fub.note(lead.id, lead.dncToPond && rules.dncSweepNote ? rules.dncSweepNote(record) : rules.sweepNote(record));
         await fub.assign(lead.id, {
           userId: null,
           pondId: pond.id,

@@ -1,3 +1,5 @@
+import { dncSweepPondName } from "./sweep-gates.mjs";
+
 /**
  * Which pond a neglected lead is swept to.
  *
@@ -56,4 +58,32 @@ export function pondForLead(createdAt, rules, now = Date.now()) {
   // It is here for the edit that leaves a gap: falling through to the pond most
   // leads already go to is recoverable, and holding every sweep is not.
   return { pondName: rules.sweepPond, ageDays, rule: null, fallback: `age ${ageDays}d matched no rule` };
+}
+
+const lower = (s) => String(s ?? "").toLowerCase();
+
+/**
+ * Find a FUB pond by configured name. Exact case-insensitive match first; if
+ * none, a unique substring match (so "Missed Opportunities" hits the live
+ * pond named "Missed Opportunities 😭"). Ambiguous or empty names return null.
+ */
+export function matchPond(ponds, name) {
+  const want = lower(name).trim();
+  if (!want || !Array.isArray(ponds)) return null;
+  const exact = ponds.find((p) => lower(p?.name) === want);
+  if (exact) return exact;
+  const hits = ponds.filter((p) => lower(p?.name).includes(want));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * Where a neglected lead is actually swept. DNC-tagged leads go to
+ * `rules.dncSweepPond` (Missed Opportunities) when that flag is on, regardless
+ * of age. Everyone else uses the age rules in `pondForLead`.
+ */
+export function pondForSweep(lead, rules, now = Date.now()) {
+  const dncPond = dncSweepPondName(lead, rules);
+  const createdAt = lead?.contact?.crm_created_at ?? lead?.contact?._raw?.created ?? lead?.created;
+  if (dncPond) return { pondName: dncPond, ageDays: ageInDays(createdAt, now), rule: "dncSweepPond", fallback: null };
+  return pondForLead(createdAt, rules, now);
 }

@@ -1,9 +1,12 @@
 /**
- * Two gates a sweep must pass on top of the warn-first interlock. Pure: no I/O.
+ * Two gates a sweep must pass on top of the warn-first interlock, plus the DNC
+ * pond override. Pure: no I/O.
  *
- *   1. DNC exemption (Mike, 28 Nov 2026, rules.dncSweepExemption): a lead tagged as on a
- *      Do Not Call registry that has gone more than N days (30) without an agent touch is
- *      never swept — "one call per month". It is still nudged and still reported.
+ *   1. DNC (Mike, 30 Nov 2026, rules.dncSweepsToPond / dncSweepPond): a lead tagged
+ *      as on a Do Not Call registry is swept to Missed Opportunities, not skipped
+ *      and not routed by age to Money Time or Shark Tank. Tags stay on the lead.
+ *      The earlier exemption (28 Nov, "one call a month, never swept") is still
+ *      available: isDncSweepExempt is true only when dncSweepsToPond is off.
  *   2. Warning grace (rules.minDaysWarnedBeforeSweep): at least 3 days (2 for Hot Leads)
  *      between the warning stamp and the sweep, as docs/battr-rules.md §3a has always said.
  *      The interlock alone only checks that a stamp exists.
@@ -11,15 +14,32 @@
 import { ptDate, lower } from "./classify.mjs";
 import { isDayAllowed } from "./schedule.mjs";
 
-/** True when the lead carries a DNC-family tag and has been quiet more than the configured days. */
+/** True when the lead carries one of the configured DNC-registry tags (case-insensitive). */
+export function hasDncTag(record, rules) {
+  const cfg = rules?.dncSweepExemption;
+  const tags = new Set((record?.tags ?? []).map(lower));
+  return (cfg?.tags ?? []).some((t) => tags.has(lower(t)));
+}
+
+/**
+ * True when the lead would have been skipped under the 28 Nov exemption.
+ * Returns false when `rules.dncSweepsToPond` is on — those leads go to
+ * `rules.dncSweepPond` instead of being held back.
+ */
 export function isDncSweepExempt(record, rules) {
+  if (rules?.dncSweepsToPond && rules?.dncSweepPond) return false;
   const cfg = rules?.dncSweepExemption;
   if (!cfg || cfg.enabled === false) return false;
-  const tags = new Set((record?.tags ?? []).map(lower));
-  if (!(cfg.tags ?? []).some((t) => tags.has(lower(t)))) return false;
+  if (!hasDncTag(record, rules)) return false;
   const days = record?.daysSinceTouch;
   // Never touched reads as infinitely quiet.
   return days === undefined || days === null || !Number.isFinite(days) ? true : days > (cfg.minDaysSinceTouch ?? 30);
+}
+
+/** Pond name a DNC-tagged lead is swept to, or null when the override is off or the lead is not DNC. */
+export function dncSweepPondName(record, rules) {
+  if (!rules?.dncSweepsToPond || !rules?.dncSweepPond) return null;
+  return hasDncTag(record, rules) ? rules.dncSweepPond : null;
 }
 
 /** Whole Pacific calendar days from the warning stamp to the audit day; null without a readable stamp. */
