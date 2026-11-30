@@ -22,7 +22,7 @@ import { classify, buildTouchIndex, classifyForList, runCombinedList, isExemptAg
 import { evaluateCondition, evaluateSet } from "./filters.mjs";
 import { normalizeContact, warningIsCurrent } from "./contact.mjs";
 import { isDayAllowed } from "./schedule.mjs";
-import { planCaps, renderCapList } from "./caps.mjs";
+import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./caps.mjs";
 import { overdueDays, renderParitySections } from "./parity.mjs";
 import { isDncSweepExempt, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
 import { confirmUnansweredInbound } from "./unanswered.mjs";
@@ -5049,4 +5049,108 @@ check("the launch heads-up stays until sweeping starts, and the audit names each
   assert.match(src, /customBattrAtRiskSince = today/, "a lead flagged tonight has its stamp in memory for the email date");
   const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
   assert.match(doc, /actual first sweep night/);
+});
+
+check("SOI sweep priority (Mike, 30 Nov 2026): SOI-owned leads go first only through the until date, then most overdue first; caps still bind", () => {
+  assert.deepEqual(rules.soiAgents, [
+    "Angel Angelov",
+    "Nicole Miller",
+    "Kate Frihse",
+    "Liza Rivera",
+    "Lynda Hwang",
+    "Susette Hein",
+    "Karen Lakes",
+    "Jamie Zahorobsky",
+    "Tamika Rutledge",
+    "Tamyra Roberts",
+  ]);
+  assert.equal(rules.prioritizeSoiSweepsUntil, "2026-12-04", "four opening sweep nights, then it turns itself off");
+  assert.equal(isSoiAgent("Nicole Miller", rules), true);
+  assert.equal(isSoiAgent("nicole miller", rules), true, "case-insensitive");
+  assert.equal(isSoiAgent("Patty Cierley", rules), false, "Team Agents are ordinary priority");
+  assert.equal(isSoiAgent("Adin Roland", rules), false, "unlisted accounts are ordinary priority");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-01"), true, "first sweep night is inside the window");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-04"), true, "the until date is inclusive");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-05"), false, "the next audit day reverts to most overdue first");
+  assert.equal(prioritizeSoiSweepsOn({ ...rules, prioritizeSoiSweepsUntil: null }, "2026-12-01"), false, "null turns it off immediately");
+  assert.equal(prioritizeSoiSweepsOn(rules, new Date("2026-12-05T07:59:59Z")), true, "still 4 Dec in Pacific time");
+  assert.equal(prioritizeSoiSweepsOn(rules, new Date("2026-12-05T08:00:00Z")), false, "5 Dec 00:00 PT is outside the window");
+
+  const lead = (id, owner, days) => ({ id, owner, daysSinceTouch: days, name: `L${id}`, stage: "Nurture", source: "Zillow" });
+  const optsFor = (day) => {
+    const soiFirst = prioritizeSoiSweepsOn(rules, day);
+    return {
+      perAgent: rules.maxSweepsPerAgentPerNight,
+      total: rules.maxSweepsPerNight,
+      batch: Math.min(rules.maxSweepsPerNight, rules.maxSweepsPerRun),
+      ceiling: rules.maxSweepBacklog ?? Infinity,
+      batchVerb: "swept",
+      rank: (l) => l.daysSinceTouch,
+      priority: soiFirst ? (l) => (isSoiAgent(l.owner, rules) ? 1 : 0) : () => 0,
+      orderNote: soiFirst ? "SOI agents first, then most overdue" : "most overdue first",
+    };
+  };
+
+  // A less-overdue SOI lead still goes before a more-overdue Team lead during the window.
+  const mixed = [
+    lead(1, "Patty Cierley", 200),
+    lead(2, "Nicole Miller", 40),
+    lead(3, "Eric Graham", 180),
+    lead(4, "Lynda Hwang", 35),
+    lead(5, "Nik Sharapov", 150),
+  ];
+  const firstNight = planCaps(mixed, optsFor("2026-12-01"));
+  assert.deepEqual(firstNight.send.map((l) => l.id), [2, 4, 1, 3, 5], "SOI first even when less overdue, then most overdue");
+  assert.equal(firstNight.send.filter((l) => isSoiAgent(l.owner, rules)).length, 2);
+
+  // After the window: the 200-day Team lead outranks the 40-day SOI lead.
+  const after = planCaps(mixed, optsFor("2026-12-05"));
+  assert.deepEqual(after.send.map((l) => l.id), [1, 3, 5, 2, 4], "most overdue first across everyone once the date passes");
+
+  // Caps still bind during the window: one SOI agent cannot exceed 10, and the nightly 30 still holds.
+  const oneSoi = Array.from({ length: 15 }, (_, i) => lead(100 + i, "Nicole Miller", 20 + i));
+  const patty = Array.from({ length: 15 }, (_, i) => lead(200 + i, "Patty Cierley", 100 + i));
+  const eric = Array.from({ length: 15 }, (_, i) => lead(300 + i, "Eric Graham", 80 + i));
+  const kenny = Array.from({ length: 15 }, (_, i) => lead(400 + i, "Kenny Chung", 60 + i));
+  const capped = planCaps([...oneSoi, ...patty, ...eric, ...kenny], optsFor("2026-12-04"));
+  assert.equal(capped.send.length, 30, "per-run / nightly batch cap of 30");
+  assert.equal(capped.send.filter((l) => l.owner === "Nicole Miller").length, 10, "per-agent cap of 10 still binds for SOI");
+  assert.equal(capped.send.filter((l) => l.owner === "Patty Cierley").length, 10, "per-agent cap of 10 still binds for Team Agents");
+  assert.equal(capped.send.filter((l) => l.owner === "Eric Graham").length, 10);
+  assert.equal(capped.send.filter((l) => l.owner === "Kenny Chung").length, 0, "Kenny is less overdue than Patty and Eric, so he waits");
+  assert.ok(capped.held.some((h) => /per-agent limit/.test(h.holdReason)));
+  assert.ok(capped.held.some((h) => /SOI agents first, then most overdue/.test(h.holdReason)));
+
+  // Nudges do not take the SOI priority: the audit only passes it on the sweep plan.
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /priority: soiFirst \? \(l\) => \(isSoiAgent\(l\.owner, rules\) \? 1 : 0\) : \(\) => 0/, "sweeps use the SOI priority while the window is on");
+  assert.doesNotMatch(src, /planCaps\(nudgeQueue, \{[^}]*priority/, "nudges are not reordered by SOI");
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /prioritizeSoiSweepsUntil/);
+  assert.match(doc, /After 4 Dec the order reverts/);
+
+  // The nightly report names the window and how many of the batch are SOI-owned.
+  const base = { results: [], dry: true, profile: "battr", rules, auditDay: new Date("2026-12-01T20:00:00Z") };
+  const plan = {
+    send: [lead(2, "Nicole Miller", 40), lead(1, "Patty Cierley", 200)],
+    held: [lead(3, "Eric Graham", 180)],
+    sendIds: new Set([2, 1]),
+    tripped: false,
+    total: 3,
+    nightsToClear: 2,
+    batch: 30,
+    onHold: true,
+    soiFirst: true,
+  };
+  const preview = renderParitySections({ ...base, actions: { swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: plan } }).join("\n");
+  assert.match(preview, /Sweep preview for the first sweep night/);
+  assert.match(preview, /SOI agents first through 2026-12-04/);
+  assert.match(preview, /1 of the 2 in tonight's batch are SOI-owned/);
+  const reverted = renderParitySections({
+    ...base,
+    auditDay: new Date("2026-12-05T20:00:00Z"),
+    actions: { swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: { ...plan, soiFirst: false, onHold: false } },
+  }).join("\n");
+  assert.doesNotMatch(reverted, /SOI agents first/);
+  assert.match(reverted, /most overdue first/);
 });

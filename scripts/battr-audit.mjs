@@ -49,7 +49,7 @@ const AUDIT_DAY = auditDate();
  */
 const AUDIT_NOW = auditInstant().getTime();
 import { lists, reportOnlyLists, longestCommWindowDays, NO_TIMEFRAME_LIST_ID, BATTR_PARITY } from "./battr/lists.mjs";
-import { planCaps, renderCapList } from "./battr/caps.mjs";
+import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./battr/caps.mjs";
 import { isDncSweepExempt, warningGraceHold } from "./battr/sweep-gates.mjs";
 import { renderParitySections, overdueDays } from "./battr/parity.mjs";
 import { bucketName, isSourceAudited } from "./battr/sources.mjs";
@@ -1391,6 +1391,10 @@ async function main() {
   // tonight and the rest wait for the next sweep night. The nightly batch is the smaller of
   // `maxSweepsPerNight` and the per-run cap, so the plan matches what can actually move.
   const sweepBatch = Math.min(rules.maxSweepsPerNight, args.maxSweeps ?? rules.maxSweepsPerRun);
+  // SOI-first is a temporary opening-night override (rules.prioritizeSoiSweepsUntil).
+  // After that date, and for nudges always, order stays most overdue first.
+  const soiFirst = prioritizeSoiSweepsOn(rules, AUDIT_DAY);
+  const sweepOrderNote = soiFirst ? "SOI agents first, then most overdue" : "most overdue first";
   const sweepPlan =
     only === null
       ? planCaps(sweepOnPaper, {
@@ -1400,18 +1404,32 @@ async function main() {
           ceiling: rules.maxSweepBacklog ?? Infinity,
           batchVerb: "swept",
           rank: overdueDays,
+          priority: soiFirst ? (l) => (isSoiAgent(l.owner, rules) ? 1 : 0) : () => 0,
+          orderNote: sweepOrderNote,
         })
       : { tripped: false, total: 0, send: [], sendIds: new Set(), held: [], heldIds: new Set() };
   sweepPlan.batch = sweepBatch;
   sweepPlan.onHold = sweepsOnHold;
+  sweepPlan.soiFirst = soiFirst;
   actions.sweepPlan = sweepPlan;
   const sweepWhen = sweepsOnHold ? `on the first sweep night (${rules.sweepsStartOn})` : "tonight";
+  const soiInBatch = sweepPlan.send.filter((l) => isSoiAgent(l.owner, rules)).length;
+  const soiLog = soiFirst && !sweepPlan.tripped && sweepPlan.send.length
+    ? `; ${soiInBatch} of tonight's ${sweepPlan.send.length} are SOI-owned (SOI agents go first through ${rules.prioritizeSoiSweepsUntil})`
+    : soiFirst
+      ? `; SOI-owned leads go first through ${rules.prioritizeSoiSweepsUntil}`
+      : "";
   if (sweepPlan.tripped) {
     log(`  SWEEP CEILING TRIPPED: ${sweepPlan.total} leads could be swept ${sweepWhen}, over the fault ceiling of ${rules.maxSweepBacklog} — NOTHING would be swept; the list goes to ${rules.alertEmail}`);
   } else if (sweepPlan.held.length) {
     log(
       `  ${sweepsOnHold ? "PREVIEW for the first sweep night: " : ""}${sweepPlan.send.length} of ${sweepPlan.total} sweepable leads are eligible ${sweepWhen} ` +
-        `(${sweepBatch} a night, ${rules.maxSweepsPerAgentPerNight} per agent, most overdue first); ${sweepPlan.held.length} wait for later nights, about ${sweepPlan.nightsToClear} night(s) to clear`
+        `(${sweepBatch} a night, ${rules.maxSweepsPerAgentPerNight} per agent, ${sweepOrderNote}); ${sweepPlan.held.length} wait for later nights, about ${sweepPlan.nightsToClear} night(s) to clear` +
+        soiLog
+    );
+  } else if (soiFirst && sweepPlan.total) {
+    log(
+      `  ${sweepsOnHold ? "PREVIEW for the first sweep night: " : ""}${sweepPlan.send.length} of ${sweepPlan.total} sweepable leads are eligible ${sweepWhen} (${sweepOrderNote}${soiLog})`
     );
   }
   const replyDiag = { checks: 0, undirected: 0, budgetSpent: 0, spared: 0, failures: [] };
