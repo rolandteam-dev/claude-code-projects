@@ -2406,13 +2406,17 @@ check("rows without a usable id or date are dropped, not guessed at", () => {
 // ------------------------------------------------------------------ end-to-end
 
 /** A stand-in FUB API serving fixtures, so the real client code is exercised. */
-function fixtureServer({ failTextsFor = [] } = {}) {
-  // Dates here are relative to the REAL clock, not the frozen NOW the unit tests
-  // use. The end-to-end run is a subprocess with its own Date.now(), so fixtures
-  // built from a fixed date drift a day further from their intended tier every
-  // day — this suite passed on the 3rd and failed on the 4th for no other
-  // reason. A test that rots on the calendar is worse than no test.
-  const ago = (n) => new Date(Date.now() - n * DAY_MS).toISOString();
+function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
+  // Dates here are relative to `now` (the wall clock, unless a test pins one),
+  // not the frozen NOW the unit tests use. The end-to-end run is a subprocess
+  // with its own Date.now(), so fixtures built from a fixed date drift a day
+  // further from their intended tier every day — this suite passed on the 3rd
+  // and failed on the 4th for no other reason. A test that rots on the
+  // calendar is worse than no test. Live paths that also depend on
+  // sweepsStartOn or the Tue–Fri sweep filter pass a pinned `now` and the
+  // same instant as BATTR_NOW so they stay on the evening they are testing.
+  const origin = new Date(now).getTime();
+  const ago = (n) => new Date(origin - n * DAY_MS).toISOString();
 
   // Early-stage leads older than 10 days land in Warm Back Up (at risk >10d,
   // neglected >13d), which is what these fixtures exercise.
@@ -2692,11 +2696,17 @@ try {
   // And the other half, which had never been tested end to end: with the switch OFF and
   // BATTR_LIVE=true the nightly run really writes — one note and one stamp on the
   // at-risk lead, nothing else (sweeping is on hold).
-  const wet = fixtureServer();
+  //
+  // Pin the clock to a Wednesday before sweepsStartOn. This test used the wall
+  // clock, so on 1 Dec 2026 (the first sweep day) it failed: lead 103 was also
+  // swept, and the run wrote two notes instead of one. (GitHub Actions run
+  // 46713635416.) The date is a daytime instant so auditDate stays on the 25th.
+  const HOLD_NOW = "2026-11-25T18:00:00.000Z"; // Wed 10:00 AM PT, before sweepsStartOn
+  const wet = fixtureServer({ now: HOLD_NOW });
   await new Promise((r) => wet.server.listen(0, "127.0.0.1", r));
   const wetPort = wet.server.address().port;
   try {
-    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetPort}`, BATTR_LIVE: "true" });
+    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetPort}`, BATTR_LIVE: "true", BATTR_NOW: HOLD_NOW });
     check("live: with the switch off and BATTR_LIVE=true the night really writes its nudge, and only its nudge", () => {
       assert.equal(rules.forceDryRun, false, "Mike turned it live on 22 Nov 2026");
       assert.match(stderr, /LIVE/);
@@ -2709,6 +2719,32 @@ try {
     });
   } finally {
     wet.server.close();
+  }
+
+  // The same live path on the first sweep day: the nudge still goes out, and
+  // the neglected lead that was already warned is actually swept.
+  const SWEEP_NOW = "2026-12-01T18:00:00.000Z"; // Tue 10:00 AM PT, first sweep day
+  const wetSweep = fixtureServer({ now: SWEEP_NOW });
+  await new Promise((r) => wetSweep.server.listen(0, "127.0.0.1", r));
+  const wetSweepPort = wetSweep.server.address().port;
+  try {
+    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetSweepPort}`, BATTR_LIVE: "true", BATTR_NOW: SWEEP_NOW });
+    check("live: on the first sweep day the night writes its nudge and sweeps the warned neglected lead", () => {
+      assert.match(stderr, /LIVE/);
+      assert.doesNotMatch(stdout, /DRY RUN — nothing was written/);
+      assert.doesNotMatch(stderr, /sweeps on hold until/);
+      const notes = wetSweep.writes.filter((w) => /^POST \/notes/.test(w));
+      assert.equal(notes.length, 2, "nudge on 102 and sweep note on 103");
+      assert.ok(wetSweep.writes.some((w) => /^PUT \/people\/102/.test(w)), "at-risk stamp on 102");
+      assert.ok(wetSweep.writes.some((w) => /^PUT \/people\/103/.test(w)), "103 is swept to a pond");
+      assert.ok(!wetSweep.writes.some((w) => /\/people\/10[4-6]/.test(w)), "unworkable and recently-texted leads are not touched");
+      // Live mode does not log [dry] POST bodies; the report is the record of what ran.
+      assert.match(stdout, /## Swept to pond \(1\)/);
+      assert.match(stdout, /\| Long Gone \| Brett Smith \| Shark Tank \| 40 \|/);
+      assert.match(stdout, /Going Quiet \(#102\)/);
+    });
+  } finally {
+    wetSweep.server.close();
   }
 }
 
@@ -4119,6 +4155,31 @@ check("the state Battr owns is the state that went missing", () => {
   check("audit day: an on-time 7 PM run and a daytime manual run keep their own day", () => {
     assert.equal(pt(S.auditDate(new Date("2026-09-29T02:00:00Z"))), "2026-09-28", "7 PM PDT Monday");
     assert.equal(pt(S.auditDate(new Date("2026-09-28T17:00:00Z"))), "2026-09-28", "10 AM PDT Monday");
+  });
+
+  check("audit day: a Monday-evening run that starts after 7 AM Tuesday belongs to Tuesday", () => {
+    // Run 46713635416: cron 02:00 UTC 1 Dec (6 PM PT Mon 30 Nov) started at
+    // 18:20 UTC (10:20 AM PT Tuesday). The 7-hour lookback lands after midnight,
+    // so the audit evening flips from Monday (no sweeps) to Tuesday (first
+    // sweep day). A start just before 7 AM PT would still have been Monday's.
+    const veryLate = new Date("2026-12-01T18:20:47Z");
+    assert.equal(pt(S.auditDate(veryLate)), "2026-12-01");
+    assert.equal(S.weekdayIn(S.auditDate(veryLate)), "Tuesday");
+    assert.equal(S.isDayAllowed("Weekdays Excluding Monday", S.auditDate(veryLate)), true);
+    assert.equal(pt(S.auditDate(new Date("2026-12-01T14:59:00Z"))), "2026-11-30", "6:59 AM PT Tuesday is still Monday evening");
+  });
+
+  check("audit day: BATTR_NOW pins the clock so tests do not depend on the wall calendar", () => {
+    const prev = process.env.BATTR_NOW;
+    process.env.BATTR_NOW = "2026-11-25T18:00:00.000Z"; // Wed 10:00 AM PT
+    try {
+      assert.equal(pt(S.auditDate()), "2026-11-25");
+      assert.equal(S.weekdayIn(S.auditDate()), "Wednesday");
+      assert.equal(S.auditInstant().toISOString(), "2026-11-25T18:00:00.000Z", "a 10 AM PT pin is a daytime run, judged at once");
+    } finally {
+      if (prev === undefined) delete process.env.BATTR_NOW;
+      else process.env.BATTR_NOW = prev;
+    }
   });
 
   check("audit day: the engine reads the audit evening for every date and day filter", () => {

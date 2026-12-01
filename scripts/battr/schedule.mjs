@@ -25,7 +25,23 @@
  */
 export const AUDIT_DAY_OFFSET_HOURS = 7;
 
-export function auditDate(now = new Date()) {
+/**
+ * The clock `auditDate` and `auditInstant` read when the caller does not pass
+ * one. Production uses the wall clock. Tests may set `BATTR_NOW` (an ISO
+ * timestamp) so a fixture run stays on a chosen evening and does not flip
+ * when the calendar crosses `sweepsStartOn` or a weekend.
+ */
+export function clockNow(now) {
+  if (now !== undefined && now !== null && now !== "") return new Date(now);
+  const raw = process.env.BATTR_NOW;
+  if (raw) {
+    const d = new Date(raw);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  return new Date();
+}
+
+export function auditDate(now = clockNow()) {
   return new Date(now.getTime() - AUDIT_DAY_OFFSET_HOURS * 3_600_000);
 }
 
@@ -53,7 +69,7 @@ function ptOffsetMs(at, timeZone = "America/Los_Angeles") {
  * compliant, never less). A daytime manual run, which has no 7 PM to align to,
  * is judged at the moment it starts.
  */
-export function auditInstant(now = new Date(), timeZone = "America/Los_Angeles") {
+export function auditInstant(now = clockNow(), timeZone = "America/Los_Angeles") {
   const evening = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
     .format(auditDate(now));
   const [y, m, d] = evening.split("-").map(Number);
