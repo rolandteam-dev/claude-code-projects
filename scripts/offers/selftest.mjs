@@ -36,6 +36,9 @@ import {
   questionText,
   joinNames,
   applyFormDefaults,
+  offerData,
+  offerDataText,
+  OFFER_DATA_VERSION,
 } from "../../src/lib/offers/terms.ts";
 
 let passed = 0;
@@ -700,6 +703,37 @@ test("the /offer form modal: unique block ids, readable back, standard contingen
   });
   assert.deepEqual(values.inclusions, ["refrigerator", "washer", "dryer", "window coverings"]);
   assert.equal(values.occupy, "yes");
+});
+
+test("the machine-readable copy: versioned, complete, parseable, never cut mid-JSON", () => {
+  const r = resolveTerms(MEGAN, { speakerName: "Mike Roland", today: "2026-11-19" });
+  const d = offerData(r.inputs, r.defaulted);
+  assert.equal(d.schema, "offer-machine/v1");
+  assert.equal(d.status, "confirmed");
+  assert.deepEqual(d.buyers, ["Megan Smith"]);
+  assert.equal(d.agent, "Mike Roland");
+  assert.deepEqual(d.price, { offer: 450000, list: 425000 });
+  assert.equal(d.financing, "fha");
+  assert.deepEqual(d.downPayment, { percent: 3.5, amount: 15750 });
+  assert.equal(d.loanAmount, 434250);
+  assert.equal(d.earnestMoney, 4500);
+  assert.equal(d.closeOfEscrow, "2026-12-15");
+  assert.deepEqual(d.contingencies, [{ type: "inspection", days: 10 }, { type: "appraisal", days: 21 }, { type: "loan", days: 30 }]);
+  assert.equal(d.sellerCredit, 10000);
+  assert.equal(d.homeWarranty, "seller");
+  assert.equal(d.buyersWillOccupy, true);
+  assert.deepEqual(d.defaultedFields, ["Earnest money", "Contingencies"]);
+  const text = offerDataText(r.inputs, r.defaulted);
+  assert.ok(text.startsWith(`${OFFER_DATA_VERSION}\n`));
+  assert.deepEqual(JSON.parse(text.slice(OFFER_DATA_VERSION.length + 1)), JSON.parse(JSON.stringify(d)));
+  // cash offers carry no down payment or loan amount; unstated fields are omitted, not guessed
+  const cash = offerData(resolveTerms({ ...MEGAN, financing: "cash", downPaymentPercent: undefined, homeWarranty: undefined, sellerCredit: undefined, inclusions: undefined }, { speakerName: "Mike Roland", today: "2026-11-19" }).inputs, []);
+  assert.ok(!("downPayment" in cash) && !("loanAmount" in cash) && !("homeWarranty" in cash) && !("sellerCredit" in cash) && !("inclusions" in cash));
+  // very long notes and inclusions still give parseable JSON that fits a Slack block
+  const long = { ...r.inputs, notes: "n".repeat(1000), inclusions: Array.from({ length: 20 }, (_, k) => `item number ${k} ${"x".repeat(40)}`) };
+  const longText = offerDataText(long, []);
+  assert.ok(longText.length < 2900);
+  assert.doesNotThrow(() => JSON.parse(longText.slice(OFFER_DATA_VERSION.length + 1)));
 });
 
 console.log(`offers selftest: ${passed} passed${process.exitCode ? " (with failures)" : ""}`);

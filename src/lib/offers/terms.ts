@@ -402,6 +402,59 @@ export function sheetText(i: BuyerOfferInputs, defaulted: string[]): string {
   return lines.join("\n");
 }
 
+/**
+ * The confirmed offer as plain data, posted in the thread under the sheet so another assistant (or a script)
+ * can read it without parsing prose. Versioned: change the shape only by bumping OFFER_DATA_VERSION.
+ * Money is whole dollars, dates are YYYY-MM-DD, and fields the agent never gave are omitted, never guessed.
+ */
+export const OFFER_DATA_VERSION = "OFFER_DATA_V1";
+
+export function offerData(i: BuyerOfferInputs, defaulted: string[]): Record<string, unknown> {
+  const buyers = i.buyerNames?.length ? i.buyerNames : i.clientName.split(/\s+(?:and|&)\s+|\s*,\s*/i).map((n) => n.trim()).filter(Boolean);
+  const down = i.financing !== "cash" && i.downPaymentPercent !== undefined ? Math.round((i.offerPrice * i.downPaymentPercent) / 100) : undefined;
+  const dayOf: Record<Contingency, number | undefined> = {
+    inspection: i.inspectionDays,
+    appraisal: i.appraisalDays,
+    loan: i.loanDays,
+    home_sale: undefined,
+  };
+  return {
+    schema: "offer-machine/v1",
+    status: "confirmed",
+    property: { address: i.address, ...(i.mlsNumber ? { mlsNumber: i.mlsNumber } : {}) },
+    buyers,
+    ...(i.agentName ? { agent: i.agentName } : {}),
+    price: { offer: i.offerPrice, list: i.listPrice },
+    financing: i.financing,
+    ...(i.downPaymentPercent !== undefined && i.financing !== "cash"
+      ? { downPayment: { percent: i.downPaymentPercent, amount: down }, loanAmount: i.offerPrice - (down ?? 0) }
+      : {}),
+    earnestMoney: i.earnestMoney,
+    closeOfEscrow: i.closeDate,
+    contingencies: i.contingencies.map((c) => ({ type: c, ...(dayOf[c] ? { days: dayOf[c] } : {}) })),
+    ...(i.sellerCredit !== undefined ? { sellerCredit: i.sellerCredit } : {}),
+    ...(i.homeWarranty ? { homeWarranty: i.homeWarranty } : {}),
+    ...(i.inclusions?.length ? { inclusions: i.inclusions } : {}),
+    ...(i.occupy !== undefined ? { buyersWillOccupy: i.occupy } : {}),
+    ...(i.notes ? { notes: i.notes } : {}),
+    defaultedFields: defaulted,
+  };
+}
+
+/**
+ * The Slack code-block text: marker line, then the JSON. A Slack section holds about 3,000 characters, and a cut
+ * in the middle would break the JSON, so a long one falls back to compact form, then to shorter notes.
+ */
+export function offerDataText(i: BuyerOfferInputs, defaulted: string[]): string {
+  const LIMIT = 2300;
+  let text = `${OFFER_DATA_VERSION}\n${JSON.stringify(offerData(i, defaulted), null, 2)}`;
+  if (text.length <= LIMIT) return text;
+  text = `${OFFER_DATA_VERSION}\n${JSON.stringify(offerData(i, defaulted))}`;
+  if (text.length <= LIMIT || !i.notes) return text;
+  const shorter = { ...offerData(i, defaulted), notes: `${i.notes.slice(0, 300)}...`, notesTruncated: true };
+  return `${OFFER_DATA_VERSION}\n${JSON.stringify(shorter)}`;
+}
+
 /** Cover email to the listing agent. Deterministic: it states only what the sheet states. */
 export function coverEmail(i: BuyerOfferInputs): { subject: string; body: string } {
   const bullets = [
