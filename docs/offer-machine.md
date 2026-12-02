@@ -120,6 +120,42 @@ filled offer is followed and the spot is marked in that file for her to confirm.
 Broker details and agent license numbers are **not** in the repo (it is public). They live in
 the private Blob store as `config/brokerage.json`; see "Forms packet" in CLAUDE.md.
 
+## The machine-readable copy (for whoever builds the offer in TransactionDesk)
+
+Under every confirmed terms sheet the bot posts one more block, always the LAST block of the message:
+a code block whose first line is `OFFER_DATA_V1`, followed by JSON. It is the confirmed offer exactly as the
+agent saw it (the stored snapshot), so a consumer never has to parse the sheet's prose.
+
+```
+OFFER_DATA_V1
+{
+  "schema": "offer-machine/v1",
+  "status": "confirmed",
+  "property": { "address": "...", "mlsNumber": "..." },     // mlsNumber only when the listing was found
+  "buyers": ["Mark Smith", "Megan Smith"],
+  "agent": "Mike Roland",
+  "price": { "offer": 450000, "list": 425000 },
+  "financing": "fha",                                        // cash | conventional | fha | va | other
+  "downPayment": { "percent": 3.5, "amount": 15750 },        // omitted for cash
+  "loanAmount": 434250,                                      // omitted for cash
+  "earnestMoney": 4500,
+  "closeOfEscrow": "2026-12-15",
+  "contingencies": [ { "type": "inspection", "days": 10 }, { "type": "appraisal", "days": 21 }, { "type": "loan", "days": 30 } ],
+  "sellerCredit": 10000,                                     // omitted if none
+  "homeWarranty": "seller",                                  // seller | buyer; omitted if not stated
+  "inclusions": ["refrigerator", "washer"],                  // omitted if none
+  "buyersWillOccupy": true,                                  // omitted only for /offer-form offers that skipped it (the form requires it)
+  "notes": "...",                                            // free text; never changes a term
+  "defaultedFields": ["Earnest money", "Contingencies"]      // labels that came from the team's standard, not the agent
+}
+```
+
+Rules for a consumer: take it only from a message whose text contains the `OFFER_DATA_V1` line and
+`"status": "confirmed"` (a card still being edited has none); Slack returns `&`, `<` and `>` in message text as
+`&amp;`, `&lt;` and `&gt;`, so unescape before parsing; money is whole dollars; dates are YYYY-MM-DD; an omitted field
+means "not given", never "zero". A very long `notes` is shortened and marked `"notesTruncated": true`.
+The block is versioned: its shape changes only with a new marker (`OFFER_DATA_V2`).
+
 ## What it doesn't do (yet)
 
 - **No buyer lookup in Follow Up Boss.** Buyer names are taken as typed.
