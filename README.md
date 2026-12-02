@@ -279,6 +279,12 @@ node scripts/battr/import-atbats.mjs ~/Downloads/at-bats.csv         # import
 
 > The report is always written to `battr-logs/` and to the GitHub Actions job
 > summary, so it survives even with no email or Slack configured.
+
+**Nightly start.** GitHub's scheduler is unreliable, so a Vercel cron
+(`/api/cron/battr-trigger`, 03:00 UTC) starts the workflow through the GitHub API and the
+GitHub schedule stays as a backup; a guard keeps it to one run per audit day. Needs
+`CRON_SECRET` and `GITHUB_DISPATCH_TOKEN` in Vercel — see
+[`docs/battr-nightly-trigger.md`](docs/battr-nightly-trigger.md).
 ## Client Portal & Agent Console
 
 An in-house version of what teams normally rent from Ruuster: a branded client
