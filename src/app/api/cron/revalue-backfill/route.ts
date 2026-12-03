@@ -22,7 +22,10 @@ export const maxDuration = 60;
  *     REVALUE_BACKFILL_ENABLED === "true".
  *   - Admin `?key=` runs DRY-RUN by default (count only — no lookups, no cost);
  *     add `&apply=1` to actually compute + store this run's batch.
- *   - Throttled by REVALUE_BACKFILL_PER_RUN (default 50) and a ~50s time budget.
+ *   - Throttled by REVALUE_BACKFILL_PER_RUN (default 25) and a ~50s time budget.
+ *   - A home we try and CAN'T value is marked (value_checked_at) and skipped for
+ *     REVALUE_RECHECK_DAYS (default 90), so the backfill TERMINATES instead of
+ *     re-looking-up unvaluable homes every run and burning provider quota.
  *
  * Auth: CRON_SECRET (Vercel Cron / `?secret=`) or ADMIN_TOKEN (`?key=`).
  * Preview (no cost): /api/cron/revalue-backfill?key=ADMIN_TOKEN&dryRun=1
@@ -40,8 +43,8 @@ function authorizedAs(req: Request): "cron" | "admin" | null {
 }
 
 function perRunCap(url: URL): number {
-  const raw = Number(url.searchParams.get("limit") ?? process.env.REVALUE_BACKFILL_PER_RUN ?? 50);
-  return Number.isFinite(raw) && raw > 0 ? Math.min(Math.trunc(raw), 500) : 50;
+  const raw = Number(url.searchParams.get("limit") ?? process.env.REVALUE_BACKFILL_PER_RUN ?? 25);
+  return Number.isFinite(raw) && raw > 0 ? Math.min(Math.trunc(raw), 500) : 25;
 }
 
 async function run(req: Request) {
@@ -57,21 +60,26 @@ async function run(req: Request) {
   // Dry-run by default for admin: count only, no provider lookups, no cost.
   const dryRun = url.searchParams.get("dryRun") === "1" || (via === "admin" && url.searchParams.get("apply") !== "1");
   const perRun = perRunCap(url);
+  // Cooldown: a home we tried and couldn't value is skipped for this many days, so
+  // unvaluable homes aren't re-looked-up (and re-paid for) every run.
+  const recheckDays = Math.max(1, Math.trunc(Number(process.env.REVALUE_RECHECK_DAYS ?? 90)) || 90);
+  const recheckCutoffIso = new Date(Date.now() - recheckDays * 86_400_000).toISOString();
   const store = homeownerStore();
 
-  const needingValue = await store.countNeedingValue();
+  const needingValue = await store.countNeedingValue(recheckCutoffIso);
   if (dryRun) {
     return NextResponse.json({
       ok: true,
       mode: "dry-run",
       needingValue,
       perRun,
-      note: "no lookups, no cost. Admin: add &apply=1 to value this run's batch; scheduled runs need REVALUE_BACKFILL_ENABLED=true. ~1 provider lookup per valued home.",
+      note: "no lookups, no cost. Admin: add &apply=1 to value this run's batch; scheduled runs need REVALUE_BACKFILL_ENABLED=true. ~1 provider lookup per home attempted. Excludes homes tried in the last REVALUE_RECHECK_DAYS.",
+      recheckDays,
       via,
     });
   }
 
-  const batch = await store.listNeedingValue(perRun);
+  const batch = await store.listNeedingValue(perRun, recheckCutoffIso);
   const startedAt = Date.now();
   const timeBudgetMs = 50_000;
   let attempted = 0;
@@ -88,7 +96,10 @@ async function run(req: Request) {
         await store.addEstimate(h.token, estimate);
         valued++;
       } else {
-        stillNone++; // still couldn't value (no MLS, no public record, no AVM)
+        // Couldn't value (no MLS, no public record, no AVM) — mark it so we skip it
+        // for REVALUE_RECHECK_DAYS instead of re-looking-it-up (and re-paying) next run.
+        await store.markValueChecked(h.token);
+        stillNone++;
       }
     } catch (e) {
       errors.push(`${h.token}: ${String(e)}`);
@@ -103,7 +114,8 @@ async function run(req: Request) {
     attempted,
     valued,
     stillNone,
-    remaining: Math.max(0, needingValue - valued),
+    recheckDays,
+    remaining: Math.max(0, needingValue - valued - stillNone),
     via,
     errors: errors.slice(0, 10),
   });
