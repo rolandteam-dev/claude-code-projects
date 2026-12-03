@@ -11,10 +11,12 @@ export const runtime = "nodejs";
  * scripts/battr/state-sync.mjs (the reports are also emailed to BATTR_REPORT_TO
  * each night). This endpoint lets you read them without git access.
  *
- *   /api/admin/battr-reports?key=ADMIN_TOKEN            → list recent reports
- *   /api/admin/battr-reports?key=ADMIN_TOKEN&path=<p>   → one report's markdown
+ *   curl -H "Authorization: Bearer $ADMIN_TOKEN" .../api/admin/battr-reports
+ *   curl -H "Authorization: Bearer $ADMIN_TOKEN" ".../api/admin/battr-reports?path=<p>"
  *
- * ADMIN_TOKEN-gated. Reads only; writes nothing.
+ * Auth is the Authorization header (Bearer <ADMIN_TOKEN>), NOT a ?key= query
+ * param — keeps the token out of URLs, server logs and Referer headers. Reads
+ * only; writes nothing.
  */
 function sqlClient() {
   const url =
@@ -24,10 +26,12 @@ function sqlClient() {
 }
 
 export async function GET(req: Request) {
-  const params = new URL(req.url).searchParams;
-  if (!process.env.ADMIN_TOKEN || params.get("key") !== process.env.ADMIN_TOKEN) {
+  // Admin auth via the Authorization header (Bearer <ADMIN_TOKEN>), not ?key=.
+  const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!process.env.ADMIN_TOKEN || bearer !== process.env.ADMIN_TOKEN) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  const params = new URL(req.url).searchParams;
   const sql = sqlClient();
   if (!sql) return NextResponse.json({ ok: false, error: "no database configured" }, { status: 503 });
   try {
