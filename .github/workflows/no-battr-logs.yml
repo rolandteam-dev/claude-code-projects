@@ -1,0 +1,31 @@
+name: Guard — no battr-logs in PRs
+
+# Fails any pull request that ADDS files under battr-logs/. Battr's audit output
+# (real lead names + FUB ids) must live in Neon, never in git history. The daily
+# audit persists its state via scripts/battr/state-sync.mjs; nothing under
+# battr-logs/ should ever be committed again.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-battr-logs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Reject added battr-logs/ files
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          added="$(git diff --name-only --diff-filter=A "$base" "$head" -- 'battr-logs/**' || true)"
+          if [ -n "$added" ]; then
+            echo "::error::This PR adds files under battr-logs/. Battr output must go to Neon, not git."
+            echo "$added"
+            exit 1
+          fi
+          echo "OK — no battr-logs/ files added."
