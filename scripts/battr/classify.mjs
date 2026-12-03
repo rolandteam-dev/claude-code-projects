@@ -15,6 +15,7 @@
  */
 import { evaluateSet } from "./filters.mjs";
 import { memberListsOf } from "./lists.mjs";
+import { isGrokbotAutomatedText } from "./communication.mjs";
 
 export const DAY_MS = 86_400_000;
 
@@ -44,11 +45,11 @@ export const hasAny = (list, values) => {
  * lead — but it matters for the unanswered-inbound rule, so both directions are
  * tracked separately.
  */
-export function buildTouchIndex({ calls = [], texts = [], emails = [] }) {
+export function buildTouchIndex({ calls = [], texts = [], emails = [] }, { aiCallSystems = DEFAULT_AI_CALL_SYSTEMS, textRules } = {}) {
   const index = new Map();
-  foldTouches(index, calls, "call");
-  foldTouches(index, texts, "text");
-  foldTouches(index, emails, "email");
+  foldTouches(index, calls, "call", { aiCallSystems, textRules });
+  foldTouches(index, texts, "text", { textRules });
+  foldTouches(index, emails, "email", { textRules });
   return index;
 }
 
@@ -62,7 +63,7 @@ export function buildTouchIndex({ calls = [], texts = [], emails = [] }) {
  * way. That property is what makes the backfill safe to run before the sweep
  * decision, and a test asserts it.
  */
-export function foldTouches(index, rows = [], via = null) {
+export function foldTouches(index, rows = [], via = null, { aiCallSystems = DEFAULT_AI_CALL_SYSTEMS, textRules } = {}) {
   for (const row of rows) {
     const personId = row.personId ?? row.person?.id;
     const created = row.created ?? row.createdAt;
@@ -72,7 +73,21 @@ export function foldTouches(index, rows = [], via = null) {
     const at = new Date(created).getTime();
     if (!Number.isFinite(at)) continue;
 
+    // A 0-second "inbound" row written by an AI calling system (Speculo/Remi's failed
+    // live transfer, 30 Sep 2026 on one of Eric's leads) is not the lead calling the team.
+    if (via === "call" && isAiZeroSecondInbound(row, aiCallSystems)) continue;
+
+    // Grokbot / Twilio automated texts are not an agent contact attempt (Mike, 29 Nov 2026).
+    if (via === "text" && isGrokbotAutomatedText(row, textRules ?? {})) continue;
+
     const entry = index.get(personId) ?? { lastOutbound: 0, lastInbound: 0 };
+    // An inbound call someone on the team ANSWERED (it lasted > 0 seconds) is a
+    // conversation, not a lead waiting on a call back (12 Nov 2026, one of Eric's leads: a
+    // 148-second call Eric took). Recorded apart from lastOutbound so the at-risk clock,
+    // which already counts inbound, is unchanged; only the call-back check reads it.
+    if (via === "call" && inbound && isAnsweredInboundCall(row, aiCallSystems)) {
+      entry.lastAnswered = Math.max(entry.lastAnswered ?? 0, at);
+    }
     // `via` records which channel set the latest touch — diagnostic only, read
     // by the report to say WHY a lead counts as worked. Nothing decides on it.
     if (inbound) {
@@ -85,6 +100,27 @@ export function foldTouches(index, rows = [], via = null) {
     index.set(personId, entry);
   }
   return index;
+}
+
+/** AI calling systems whose call rows are logged under a team member's name (rules.aiCallSystems). */
+export const DEFAULT_AI_CALL_SYSTEMS = ["Remi", "Speculo"];
+
+const isAiCallRow = (row, aiCallSystems = DEFAULT_AI_CALL_SYSTEMS) => {
+  const system = lower(row?.systemName);
+  if (system && aiCallSystems.some((s) => system.includes(lower(s)))) return true;
+  return /^speculo ai/i.test(String(row?.note ?? "").trim());
+};
+
+const isInboundRow = (row) => row?.isIncoming === true || row?.direction === "inbound";
+
+/** A 0-second inbound call row written by an AI system (a failed live transfer, not the lead calling). */
+export function isAiZeroSecondInbound(row, aiCallSystems = DEFAULT_AI_CALL_SYSTEMS) {
+  return isInboundRow(row) && !(Number(row?.duration) > 0) && isAiCallRow(row, aiCallSystems);
+}
+
+/** An inbound call a person on the team picked up: it lasted more than 0 seconds and no AI system logged it. */
+export function isAnsweredInboundCall(row, aiCallSystems = DEFAULT_AI_CALL_SYSTEMS) {
+  return isInboundRow(row) && Number(row?.duration) > 0 && !isAiCallRow(row, aiCallSystems);
 }
 
 /**
@@ -110,7 +146,12 @@ export function readInboundEmails(emails = []) {
     const at = new Date(row?.created ?? row?.createdAt ?? 0).getTime();
     if (!Number.isFinite(at) || at === 0) continue;
 
-    if (row?.isIncoming === undefined && row?.direction === undefined) {
+    const received = String(row?.status ?? "").toLowerCase() === "received";
+    if (received) {
+      latest = Math.max(latest, at);
+      continue;
+    }
+    if (row?.isIncoming === undefined && row?.direction === undefined && row?.status === undefined) {
       undirected++;
       continue;
     }
@@ -123,7 +164,7 @@ export function readInboundEmails(emails = []) {
 }
 
 /**
- * Leads who reached out and got no call or text back.
+ * Leads who reached out and got no call, text or hand-written email back.
  *
  * Counting inbound as a touch (Mike's rule) makes these leads read as compliant
  * everywhere else — correct, since there IS a live conversation, but it would
@@ -138,7 +179,8 @@ export function findUnansweredInbound(results, days, now = Date.now()) {
     .filter((r) => {
       const t = r.contact?._touch;
       if (!t?.lastInbound) return false;
-      if (t.lastInbound <= (t.lastOutbound ?? 0)) return false;
+      // Answered = a later outbound call, text or hand-written email, or the inbound call itself was picked up.
+      if (t.lastInbound <= Math.max(t.lastOutbound ?? 0, t.lastAnswered ?? 0)) return false;
       return now - t.lastInbound > cutoff;
     })
     .map((r) => ({ ...r, waitingDays: Math.floor((now - r.contact._touch.lastInbound) / DAY_MS) }))

@@ -4,7 +4,7 @@
  */
 import { OFFER_DEFAULTS_ARE_PLACEHOLDERS } from "../../content/offerDefaults";
 import { esc, slackApi } from "./slack";
-import { coverEmail, questionText, sheetText, type ResolvedTerms, type Source } from "./terms";
+import { coverEmail, offerDataText, questionText, sheetText, type ResolvedTerms, type Source } from "./terms";
 import { homeownerBrand } from "../homeowners/brand";
 import { buildPacket } from "./forms/packet";
 import { FORM_LABEL, draftLink, saveDraft } from "./rpa/store";
@@ -104,6 +104,8 @@ export function sheetMessage(inputs: BuyerOfferInputs, defaulted: string[]): Msg
       md("```" + esc(sheetText(inputs, defaulted)) + "```"),
       md("*Cover email draft* (fill in the listing agent's name and your contact details)"),
       md("```" + esc(`Subject: ${mail.subject}\n\n${mail.body}`) + "```"),
+      // Always the LAST block: sheetMessageWithRpa inserts the forms links before it.
+      md("*Machine-readable copy* (for whoever builds this offer in TransactionDesk; `&amp;`, `&lt;` and `&gt;` are Slack's escapes)\n```" + esc(offerDataText(inputs, defaulted)) + "```"),
     ],
   };
 }
@@ -130,13 +132,16 @@ export async function sheetMessageWithRpa(inputs: BuyerOfferInputs, defaulted: s
     if (!lines.length) return msg;
     const skipped = packet.skipped.length ? `\n_Not prepared: ${packet.skipped.map((s) => FORM_LABEL[s.kind]).join(", ")}._` : "";
     const placeholder = OFFER_DEFAULTS_ARE_PLACEHOLDERS && defaulted.length ? "\n:warning: Some terms are placeholder defaults, so check them." : "";
+    const blocks = msg.blocks ?? [];
+    const dataBlock = blocks[blocks.length - 1]; // the machine-readable copy stays last
     msg.blocks = [
-      ...(msg.blocks ?? []),
+      ...blocks.slice(0, -1),
       md(
         `*Filled forms (drafts, in signing order)*\n${lines.join("\n")}\n` +
           `Links work for 7 days. Review each one, finish the blanks below, then upload them to TransactionDesk to sign and send.${skipped}${placeholder}`,
       ),
       md(`*Still for you to complete:*\n${todo.join("\n")}`),
+      dataBlock,
     ];
   } catch (e) {
     console.error("[offers] forms packet failed", e);

@@ -63,8 +63,18 @@ GitHub starts it at 1 AM.
 - **`my +plus leads` and `Steve Hawks`**: Battr excluded them; the team chose to audit them.
   This is the one deliberate difference and it is labelled in the report.
 
-DNC, Unsubscribed, NOCONTACT, NOTEXT and "Already has an Agent" tags are **not** exclusions in
+Unsubscribed, NOCONTACT, NOTEXT and "Already has an Agent" tags are **not** exclusions in
 Battr's list rules, and not here. (They only appear in the old "simple" mode, which does not run.)
+
+**DNC sweeps (Mike, 30 Nov 2026 — ours, not Battr's).** A lead tagged as on a Do Not Call
+registry (`DNC REGISTERED`, `Y_DNC_REGISTRY_TRUE`, `DNC_Registered_Phone`, `DNC`) is swept
+into **Missed Opportunities**, not Money Time or Shark Tank. The Grokbot does not call out
+of that pond. DNC tags stay on the lead. Same warning, grace, nightly caps (30 per run,
+10 per agent, 25 per pond) and most-overdue-first order as every other sweep. Warning
+emails name Missed Opportunities as the destination. This replaces the 28 Nov "one call
+a month, never swept" exemption. `rules.dncSweepsToPond` / `rules.dncSweepPond` (set
+`dncSweepsToPond` to false to restore the exemption). The tag list stays on
+`rules.dncSweepExemption`.
 
 ## 3a. Where leads can move, and when
 
@@ -72,6 +82,29 @@ Battr's list rules, and not here. (They only appear in the old "simple" mode, wh
 - **Sweep**: Tuesday to Friday only, never Monday; at least 3 days after the stamp (2 for Hot Leads);
   to **Money Time** if the lead is 10 days old or newer, otherwise **Shark Tank**.
   *Confirmed* ("Pond Assignments" rule set, 23 Sep; sweep days from 33 nights of history).
+  The 3-day (2 for Hot Leads) gap is enforced in code from 28 Nov 2026
+  (`rules.minDaysWarnedBeforeSweep`); before that only the stamp's existence was checked.
+  The agent email names each *way overdue* lead's actual first sweep night — the later of
+  the warning-plus-grace date and the sweep start date, rolled forward to the next
+  Tuesday–Friday — not the launch date itself, unless that is genuinely when the lead can move.
+- **How many a night (ours, Mike, 28 Nov 2026)**: sweeps are a batch, not a breaker. When more
+  leads are sweepable than the nightly number (50), the most overdue go first and the rest wait
+  for the next sweep night; nothing is frozen. The other caps still apply: 10 per agent, 25 per
+  pond, 30 per run — so until `maxSweepsPerRun` is raised, at most **30** move in one run. Before
+  the sweep start date the report shows this as a *preview of the first sweep night*.
+- **SOI agents go first, only on the opening nights (ours, Mike, 30 Nov 2026).** Through
+  **4 Dec 2026** (`rules.prioritizeSoiSweepsUntil`, inclusive of that audit day), sweepable
+  leads owned by the ten SOI agents — Angel Angelov, Nicole Miller, Kate Frihse, Liza Rivera,
+  Lynda Hwang, Susette Hein, Karen Lakes, Jamie Zahorobsky, Tamika Rutledge, Tamyra Roberts —
+  are taken first, most overdue first within that group, then everyone else most overdue first.
+  The point is to clear the current SOI neglected backlog (most of those agents aren't logging
+  in). After 4 Dec the order reverts to most overdue first across everyone; set the date to
+  `null` to drop the override immediately. Nudges are not reordered. Caps, DNC routing to Missed Opportunities,
+  warning grace, and the sweep start date are unchanged. The nightly report's sweep preview
+  says that SOI leads go first and how many of tonight's batch are SOI-owned. Team Agents
+  (Nik Sharapov, Kenny Chung, Jason Shawver, Patty Cierley, Misty Sumner, Eric Graham,
+  Martine Goldberg, Sylvia Landa, Quetza Adame, Anthony Ma, Shantele Marcum) stay on ordinary
+  priority throughout.
 
 ## 4. What counts as the agent touching a lead
 
@@ -82,11 +115,14 @@ This is the rule that decides at-risk, and it is the one the first live night go
 | Outbound call | Yes | Confirmed |
 | Outbound text | Yes | Confirmed |
 | A call or text **from the lead** (a reply) | Yes — it resets the clock | Inferred (inbound-counts, tested against Battr nights) |
+| A 0-second "inbound" call row from an AI calling system (Speculo/Remi failed live transfer) | **No** — not the lead calling | Ours, 28 Nov 2026 |
 | Email the agent wrote by hand | Yes | Confirmed (Battr's playbook) |
 | Automated / batch / action-plan email | **No** | Confirmed (Battr's playbook; Mike's decision, pinned) |
 | A reply email from the lead | Yes | Inferred |
 | FUB's own last-email date (`lastSentEmail`, `lastEmail`) | Yes | Inferred |
 | `Ylopo_Reactivated` lead with a recent Ylopo inbox message | Yes | Inferred (explained 6 of 9 unexplained leads) |
+| A text sent to a `Zillow Connected` lead (FUB relays it through Zillow: no text row exists, only `lastSentInboxAppMessage` on the person; ignored if sent within 2 hours of the lead arriving). Equivalent to a phone call: resets nudges and sweeps, and clears a waiting-on-a-call-back listing. | Yes | Ours, 28–29 Nov 2026 (lead #100081). FUB cannot say who sent it, so an automated Zillow message also counts (Mike, 29 Nov 2026) |
+| Automated text from the Grokbot texting mechanism (`externalLabel` `Twilio / Grok` or `systemName` `RolandTeamGrokTexting`) | **No** — the lead stays eligible for nudges and sweeps | Ours, 29 Nov 2026. The n8n/Twilio workflow is not live yet; the rule is ready for when it is. Inbound texts are never excluded. |
 | A stage or timeframe change | Yes (any direction) | **Unknown in part**: Battr appears not to count backward moves or moves into Nurture; we count them all. Open decision. |
 
 Texts and emails cannot be read in bulk from Follow Up Boss, so the audit finds the at-risk
@@ -94,6 +130,23 @@ Texts and emails cannot be read in bulk from Follow Up Boss, so the audit finds 
 candidate's **texts and emails person by person**. A lead with an agent text, email or call
 inside the window drops off. A lead whose history cannot be read is **held and listed as
 unverified** — never read as "no contact".
+
+**How far back history is read (Mike, 29 Nov 2026).** Calls, and then texts and emails person
+by person, are pulled for the last **150 days** (`rules.activityLookbackDays`). That is longer
+than the longest list window (Quarterly Nurture / Sphere, 93/96 days) and leaves margin around
+a 90-day contact cadence — everyone in the database should be contacted every three to four
+months at minimum. A shorter window made older contacts invisible, so a lead last worked just
+outside it could be reported as never contacted, or with an inflated quiet stretch.
+
+### "Waiting on a call back" (report and agent email only, never swept)
+
+A lead whose last contact was **inbound** (it called, texted or emailed in) and got no call, text
+or hand-written email back within 2 days. Since 28 Nov 2026 each such lead's texts and emails are
+read person by person before it is listed (the bulk data has calls only), an inbound call someone
+on the team answered (longer than 0 seconds) counts as answered, and FUB email rows are read by
+their `status` ("Sent" / "Received"), since they carry no direction field. An email with a template,
+action plan, campaign, or a `campaignOrigin` other than `FUB/Beacon` is automated and never counts.
+A Zillow text (see above) counts as a reply, the same as a phone call. A Grokbot automated text does not.
 
 ## 5. How to read the nightly count against Battr's
 

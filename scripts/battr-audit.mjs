@@ -26,11 +26,12 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FubClient } from "./battr/fub.mjs";
 import { rules } from "./battr/rules.mjs";
-import { DAY_MS, ptDate, buildTouchIndex, classifySimple, runCombinedList, isExemptAgent, lower, hasAny, daysBetween, readInboundEmails, findUnansweredInbound, runReportOnlyLists, foldTouches } from "./battr/classify.mjs";
+import { DAY_MS, ptDate, buildTouchIndex, classifySimple, runCombinedList, isExemptAgent, lower, hasAny, daysBetween, readInboundEmails, runReportOnlyLists, foldTouches } from "./battr/classify.mjs";
 import { normalizeContact } from "./battr/contact.mjs";
 import { resolvePausedOwners } from "./battr/paused.mjs";
-import { pondForLead } from "./battr/ponds.mjs";
+import { pondForSweep, matchPond } from "./battr/ponds.mjs";
 import { foldEmailTouches, describeEmailOrigin } from "./battr/communication.mjs";
+import { confirmUnansweredInbound } from "./battr/unanswered.mjs";
 import { isDayAllowed, auditDate, auditInstant } from "./battr/schedule.mjs";
 
 /**
@@ -48,7 +49,8 @@ const AUDIT_DAY = auditDate();
  */
 const AUDIT_NOW = auditInstant().getTime();
 import { lists, reportOnlyLists, longestCommWindowDays, NO_TIMEFRAME_LIST_ID, BATTR_PARITY } from "./battr/lists.mjs";
-import { planCaps, renderCapList } from "./battr/caps.mjs";
+import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./battr/caps.mjs";
+import { isDncSweepExempt, hasDncTag, warningGraceHold } from "./battr/sweep-gates.mjs";
 import { renderParitySections, overdueDays } from "./battr/parity.mjs";
 import { bucketName, isSourceAudited } from "./battr/sources.mjs";
 import { needsRules, unseenCount, OBSERVED_DATE } from "./battr/observed.mjs";
@@ -334,6 +336,18 @@ function buildReport({ runId, dry, population, results, actions, ponds, agentSta
         (stamped ? ` — ⚠ **${stamped}** of them carry Battr's own stamp, so Battr DOES flag leads like these; the rule is wrong` : " — none of them carry Battr's stamp, as expected")
     );
   }
+  if (rules.zillowInboxCountsAsTouch) {
+    // Texts to Zillow-connected leads leave no text row in FUB, only `lastSentInboxAppMessage` on the person.
+    // Reported, so a silent no-op cannot hide: how many leads this is what saves.
+    const saved = results.filter((r) => r.status === "compliant" && r.contact?.touch_via === "zillow inbox");
+    lines.push(
+      "- Zillow-connected leads (`" + rules.zillowConnectedTag + "`) counted as worked on their last Zillow message: **" +
+        saved.length +
+        "** compliant lead(s) have it as their latest touch (FUB keeps no text row for these, only `lastSentInboxAppMessage`; a reply to a brand-new inquiry in its first " +
+        rules.zillowInboxIgnoreFirstHours +
+        "h does not count)"
+    );
+  }
   if (emailBackfill && emailBackfill.manual !== undefined) {
     // Reported, not logged. The point of this pass is to learn which field
     // Follow Up Boss uses to mark an email as machine-sent, and the answer
@@ -450,7 +464,7 @@ function buildReport({ runId, dry, population, results, actions, ponds, agentSta
   if (unanswered.length) {
     lines.push(`## Inbound, never answered (${unanswered.length})`);
     lines.push("");
-    lines.push("These leads called or texted us and nobody has called or texted back since.");
+    lines.push("These leads called, texted or emailed us and nobody has called, texted or sent a hand-written email back since (checked lead by lead).");
     lines.push("They are not swept for it — an inbound contact counts as a touch — but this is the list to work.");
     lines.push("");
     lines.push("| Lead | Owner | Days since they reached out | Source |");
@@ -459,6 +473,39 @@ function buildReport({ runId, dry, population, results, actions, ponds, agentSta
       lines.push(`| ${u.name} | ${u.owner || "unassigned"} | ${u.waitingDays} | ${u.source || "—"} |`);
     }
     if (unanswered.length > 50) lines.push(`| …and ${unanswered.length - 50} more | | | |`);
+    lines.push("");
+  }
+
+  // DNC leads (rules.dncSweepsToPond, Mike 30 Nov 2026): still listed, now routed to Missed Opportunities.
+  const dncRows = results.filter((r) => r.dncToPond || r.dncExempt);
+  if (dncRows.length) {
+    const cfg = rules.dncSweepExemption;
+    if (rules.dncSweepsToPond && rules.dncSweepPond) {
+      lines.push(`## DNC — swept to ${rules.dncSweepPond}, tags kept (${dncRows.length})`);
+      lines.push("");
+      lines.push(
+        `These leads carry a Do Not Call tag (${cfg.tags.join(", ")}). ` +
+          `They follow the same warning, grace, and nightly caps as every other neglected lead, ` +
+          `but they are moved to the ${rules.dncSweepPond} pond (not Money Time or Shark Tank) so they are not called. ` +
+          "Their DNC tags stay on the record."
+      );
+    } else {
+      lines.push(`## DNC-exempt — one call a month, never swept (${dncRows.length})`);
+      lines.push("");
+      lines.push(
+        `These leads carry a Do Not Call tag (${cfg.tags.join(", ")}) and have gone more than ${cfg.minDaysSinceTouch} days without an agent touch. ` +
+          "They are still warned, and listed to their agent as at risk, but they are never moved to a pond. One call a month is the fallback."
+      );
+    }
+    lines.push("");
+    lines.push("| Lead | Owner | Status | Days quiet | DNC tag | Source |");
+    lines.push("| --- | --- | --- | ---: | --- | --- |");
+    const tagSet = new Set(cfg.tags.map(lower));
+    for (const r of [...dncRows].sort((a, b) => (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0)).slice(0, 100)) {
+      const tag = (r.tags ?? []).filter((t) => tagSet.has(lower(t))).join(", ");
+      lines.push(`| ${r.name} (#${r.id}) | ${r.owner || "unassigned"} | ${r.status === "neglected" ? "past the sweep line" : "at risk"} | ${r.daysSinceTouch ?? "?"} | ${tag} | ${r.source || "—"} |`);
+    }
+    if (dncRows.length > 100) lines.push(`| …and ${dncRows.length - 100} more | | | | | |`);
     lines.push("");
   }
 
@@ -675,7 +722,7 @@ function buildStageEmails({ runId, dry, results, actions, stage, nudgesRan, swee
       neglected: actions.neglected,
       swept: actions.swept,
       heldBack: actions.heldBack,
-      pondOf: (lead) => pondForLead(lead.contact?.crm_created_at ?? lead.contact?._raw?.created, rules).pondName,
+      pondOf: (lead) => pondForSweep(lead, rules).pondName,
       stampOf,
       dry,
       held: sweepsHeld,
@@ -799,7 +846,7 @@ async function main() {
   const [users, ponds] = await Promise.all([fub.users(), fub.ponds()]);
   log(`  ${users.length} users, ${ponds.length} ponds`);
 
-  const pondByName = (name) => ponds.find((p) => lower(p.name) === lower(name));
+  const pondByName = (name) => matchPond(ponds, name);
   const primaryPond = pondByName(rules.sweepPond);
   if (!primaryPond && !dry) throw new Error(`Sweep pond "${rules.sweepPond}" not found in FUB.`);
 
@@ -829,7 +876,7 @@ async function main() {
   }
   const since = new Date(Date.now() - lookbackDays * DAY_MS).toISOString();
   const activity = await fub.activity(since);
-  const touchIndex = buildTouchIndex(activity);
+  const touchIndex = buildTouchIndex(activity, { aiCallSystems: rules.aiCallSystems, textRules: rules });
   log(
     `  ${activity.calls.length} calls, ${activity.texts.length} texts, ${activity.emails.length} emails since ${since.slice(0, 10)}`
   );
@@ -1073,7 +1120,7 @@ async function main() {
         try {
           const texts = await fub.textsForPerson(cand.id, since);
           textRows += texts.length;
-          foldTouches(touchIndex, texts, "text");
+          foldTouches(touchIndex, texts, "text", { textRules: rules });
         } catch (err) {
           textFailed++;
           why.push(`texts could not be read (${err.message})`);
@@ -1154,9 +1201,25 @@ async function main() {
     );
   }
 
+  // DNC (rules.dncSweepsToPond, Mike 30 Nov 2026): marked here so the sweep,
+  // the agent email and the report all route them to Missed Opportunities.
+  // If the pond flag is off, the 28 Nov exemption (dncExempt, never swept) still applies.
+  results = results.map((r) => {
+    if (r.status !== "at_risk" && r.status !== "neglected") return r;
+    if (rules.dncSweepsToPond && rules.dncSweepPond && hasDncTag(r, rules)) return { ...r, dncToPond: true };
+    if (isDncSweepExempt(r, rules)) return { ...r, dncExempt: true };
+    return r;
+  });
   const atRisk = results.filter((r) => r.status === "at_risk");
   const neglected = results.filter((r) => r.status === "neglected");
-  log(`  ${atRisk.length} at risk, ${neglected.length} neglected`);
+  const dncToPond = results.filter((r) => r.dncToPond);
+  const dncExempt = results.filter((r) => r.dncExempt);
+  const dncNote = dncToPond.length
+    ? ` (${dncToPond.length} DNC, routing to ${rules.dncSweepPond})`
+    : dncExempt.length
+      ? ` (${dncExempt.length} DNC-exempt from sweeps)`
+      : "";
+  log(`  ${atRisk.length} at risk, ${neglected.length} neglected${dncNote}`);
 
   const today = ptDate(AUDIT_DAY);
   const actions = { atRisk, neglected, nudged: [], alreadyFlagged: [], swept: [], heldBack: [], skipped: [] };
@@ -1313,6 +1376,13 @@ async function main() {
             [fields.atRiskSince]: today,
             ...(fields.lastNudged ? { [fields.lastNudged]: today } : {}),
           });
+          // Mirror the stamp onto the in-memory contact so tonight's agent
+          // email can name this lead's first sweep night (warning + grace).
+          if (lead.contact) {
+            lead.contact.custom_fields ??= {};
+            lead.contact.custom_fields.fub ??= {};
+            lead.contact.custom_fields.fub.customBattrAtRiskSince = today;
+          }
         }
         actions.nudged.push(lead);
       } catch (err) {
@@ -1328,20 +1398,60 @@ async function main() {
   // total the run sweeps NOTHING and the list goes to Mike; otherwise at most
   // `maxSweepsPerAgentPerNight` leave any one agent in a night. The existing per-run
   // and per-pond caps still apply on top.
+  const stampOf = (l) => l.contact?.custom_fields?.fub?.customBattrAtRiskSince ?? null;
   const sweepOnPaper = neglected.filter(
     (l) =>
       !isExemptAgent(l.owner, rules) &&
       isSourceAudited(l.source) &&
       !hasAny(l.tags, rules.reportOnlyTags) &&
-      (!rules.requireWarningBeforeSweep || (fields.atRiskSince ? Boolean(l.contact?.custom_fields?.fub?.customBattrAtRiskSince) : false))
+      !l.dncExempt &&
+      (!rules.requireWarningBeforeSweep || (fields.atRiskSince ? Boolean(stampOf(l)) : false)) &&
+      !warningGraceHold(l, stampOf(l), rules, AUDIT_DAY)
   );
+  // BATCH, NOT A BREAKER (Mike, 28 Nov 2026): over the nightly number the most overdue go
+  // tonight and the rest wait for the next sweep night. The nightly batch is the smaller of
+  // `maxSweepsPerNight` and the per-run cap, so the plan matches what can actually move.
+  const sweepBatch = Math.min(rules.maxSweepsPerNight, args.maxSweeps ?? rules.maxSweepsPerRun);
+  // SOI-first is a temporary opening-night override (rules.prioritizeSoiSweepsUntil).
+  // After that date, and for nudges always, order stays most overdue first.
+  const soiFirst = prioritizeSoiSweepsOn(rules, AUDIT_DAY);
+  const sweepOrderNote = soiFirst ? "SOI agents first, then most overdue" : "most overdue first";
   const sweepPlan =
     only === null
-      ? planCaps(sweepOnPaper, { perAgent: rules.maxSweepsPerAgentPerNight, total: rules.maxSweepsPerNight })
+      ? planCaps(sweepOnPaper, {
+          perAgent: rules.maxSweepsPerAgentPerNight,
+          total: rules.maxSweepsPerNight,
+          batch: sweepBatch,
+          ceiling: rules.maxSweepBacklog ?? Infinity,
+          batchVerb: "swept",
+          rank: overdueDays,
+          priority: soiFirst ? (l) => (isSoiAgent(l.owner, rules) ? 1 : 0) : () => 0,
+          orderNote: sweepOrderNote,
+        })
       : { tripped: false, total: 0, send: [], sendIds: new Set(), held: [], heldIds: new Set() };
+  sweepPlan.batch = sweepBatch;
+  sweepPlan.onHold = sweepsOnHold;
+  sweepPlan.soiFirst = soiFirst;
   actions.sweepPlan = sweepPlan;
+  const sweepWhen = sweepsOnHold ? `on the first sweep night (${rules.sweepsStartOn})` : "tonight";
+  const soiInBatch = sweepPlan.send.filter((l) => isSoiAgent(l.owner, rules)).length;
+  const soiLog = soiFirst && !sweepPlan.tripped && sweepPlan.send.length
+    ? `; ${soiInBatch} of tonight's ${sweepPlan.send.length} are SOI-owned (SOI agents go first through ${rules.prioritizeSoiSweepsUntil})`
+    : soiFirst
+      ? `; SOI-owned leads go first through ${rules.prioritizeSoiSweepsUntil}`
+      : "";
   if (sweepPlan.tripped) {
-    log(`  SWEEP CAP TRIPPED: ${sweepPlan.total} leads could be swept, over the ${rules.maxSweepsPerNight} a night limit — NOTHING is swept tonight; the list goes to ${rules.alertEmail}`);
+    log(`  SWEEP CEILING TRIPPED: ${sweepPlan.total} leads could be swept ${sweepWhen}, over the fault ceiling of ${rules.maxSweepBacklog} — NOTHING would be swept; the list goes to ${rules.alertEmail}`);
+  } else if (sweepPlan.held.length) {
+    log(
+      `  ${sweepsOnHold ? "PREVIEW for the first sweep night: " : ""}${sweepPlan.send.length} of ${sweepPlan.total} sweepable leads are eligible ${sweepWhen} ` +
+        `(${sweepBatch} a night, ${rules.maxSweepsPerAgentPerNight} per agent, ${sweepOrderNote}); ${sweepPlan.held.length} wait for later nights, about ${sweepPlan.nightsToClear} night(s) to clear` +
+        soiLog
+    );
+  } else if (soiFirst && sweepPlan.total) {
+    log(
+      `  ${sweepsOnHold ? "PREVIEW for the first sweep night: " : ""}${sweepPlan.send.length} of ${sweepPlan.total} sweepable leads are eligible ${sweepWhen} (${sweepOrderNote}${soiLog})`
+    );
   }
   const replyDiag = { checks: 0, undirected: 0, budgetSpent: 0, spared: 0, failures: [] };
   if ((args.stage === "both" || args.stage === "neglected") && !sweepsOnHold && sweepsAllowedToday && only === null) {
@@ -1350,14 +1460,20 @@ async function main() {
     /** Sweeps issued to each pond this run, for the cap below. */
     const sweptPerPond = new Map();
 
-    for (const lead of neglected) {
-      if (sweepPlan.tripped) break; // over the nightly total: nothing moves
+    // Most overdue first: tonight's batch in plan order, then everyone else (who is held with a reason).
+    const sweepOrder = [...sweepPlan.send, ...neglected.filter((l) => !sweepPlan.sendIds.has(l.id))];
+    for (const lead of sweepOrder) {
+      if (sweepPlan.tripped) break; // over the fault ceiling: nothing moves
       if (sweepPlan.heldIds.has(lead.id)) {
         actions.heldBack.push({ ...lead, holdReason: sweepPlan.held.find((h) => h.id === lead.id)?.holdReason ?? "per-agent sweep limit" });
         continue;
       }
       if (actions.swept.length >= cap) {
         actions.heldBack.push({ ...lead, holdReason: `per-run sweep cap (${cap}) reached` });
+        continue;
+      }
+      if (lead.dncExempt) {
+        actions.heldBack.push({ ...lead, holdReason: `DNC-exempt: DNC tag and more than ${rules.dncSweepExemption.minDaysSinceTouch} days quiet — one call a month, never swept` });
         continue;
       }
       if (hasAny(lead.tags, rules.reportOnlyTags)) {
@@ -1387,6 +1503,12 @@ async function main() {
           continue;
         }
       }
+      // The grace between warning and sweep (rules.minDaysWarnedBeforeSweep).
+      const graceHold = warningGraceHold(lead, stampOf(lead), rules, AUDIT_DAY);
+      if (graceHold) {
+        actions.heldBack.push({ ...lead, holdReason: graceHold });
+        continue;
+      }
 
       // Last gate before the lead moves: did the lead write back? An agent can
       // batch-email thirty people in one click, so outbound email never counts
@@ -1405,7 +1527,7 @@ async function main() {
       // Battr's "Pond Assignments" rule set, read off the screen on 23 Sep:
       // 10 days old or newer to Money Time, older to Shark Tank. Lead age, and
       // nothing else.
-      const routed = pondForLead(lead.contact?.crm_created_at ?? lead.contact?._raw?.created, rules);
+      const routed = pondForSweep(lead, rules);
       const pond = pondByName(routed.pondName);
       if (!pond) {
         actions.heldBack.push({ ...lead, holdReason: `sweep pond "${routed.pondName}" not found in FUB` });
@@ -1436,11 +1558,11 @@ async function main() {
         pondName: pond.name,
         daysSinceTouch: lead.daysSinceTouch,
         source: lead.source,
-        atRiskSince: fields.atRiskSince ? person?.[fields.atRiskSince] : null,
+        atRiskSince: lead.contact?.custom_fields?.fub?.customBattrAtRiskSince ?? (fields.atRiskSince ? person?.[fields.atRiskSince] : null),
       };
 
       try {
-        await fub.note(lead.id, rules.sweepNote(record));
+        await fub.note(lead.id, lead.dncToPond && rules.dncSweepNote ? rules.dncSweepNote(record) : rules.sweepNote(record));
         await fub.assign(lead.id, {
           userId: null,
           pondId: pond.id,
@@ -1504,14 +1626,21 @@ async function main() {
   // nightly report is already that email and carries the same list.)
   for (const [kind, plan, limit] of [
     ["nudges", nudgePlan, rules.maxNudgeBacklog],
-    ["sweeps", sweepPlan, rules.maxSweepsPerNight],
+    ["sweeps", sweepPlan, rules.maxSweepBacklog],
   ]) {
     if (!plan.tripped) continue;
-    actions.skipped.push({ what: kind, count: plan.total, reason: `over the ${limit} ${kind === "nudges" ? "sanity ceiling" : "a-night limit"} — nothing done, the list goes to ${rules.alertEmail}` });
-    const subject = `Battr: ${plan.total} ${kind} would go out tonight — over the ${limit} limit, so NOTHING was done`;
+    // Before sweeping starts, a sweep alarm is a PREVIEW of the first sweep night, not news about tonight.
+    const preview = kind === "sweeps" && sweepsOnHold;
+    const when = preview ? `on the first sweep night (${rules.sweepsStartOn})` : "tonight";
+    actions.skipped.push({ what: kind, count: plan.total, reason: `over the ${limit} sanity ceiling${preview ? " (preview for the first sweep night)" : ""} — nothing done, the list goes to ${rules.alertEmail}` });
+    const subject = preview
+      ? `Battr preview: ${plan.total} sweeps would be eligible on the first sweep night (${rules.sweepsStartOn}) — over the ${limit} ceiling, so nothing would move`
+      : `Battr: ${plan.total} ${kind} would go out tonight — over the ${limit} limit, so NOTHING was done`;
     const text =
-      `The audit found ${plan.total} ${kind} to do tonight. The limit is ${limit} a night (${kind === "nudges" ? rules.maxNudgesPerAgentPerNight : rules.maxSweepsPerAgentPerNight} per agent), ` +
-      `so it did none of them. A night this size usually means the evidence is wrong, not that ${plan.total} leads went quiet.\n\n` +
+      `The audit found ${plan.total} ${kind} to do ${when}. The sanity ceiling is ${limit} (${kind === "nudges" ? rules.maxNudgesPerAgentPerNight : rules.maxSweepsPerAgentPerNight} per agent), ` +
+      `so ${preview ? "none of them would be done" : "it did none of them"}. A night this size usually means the evidence is wrong, not that ${plan.total} leads went quiet.` +
+      (preview ? ` Nothing is swept before ${rules.sweepsStartOn}; this is a preview.` : "") +
+      `\n\n` +
       renderCapList(plan.held);
     if (dry) {
       log(`  (dry run) ${kind} over the limit — the nightly report carries the list`);
@@ -1659,8 +1788,19 @@ async function main() {
     log(`  could not explain the at-risk gap: ${err.message}`);
   }
 
-  const unanswered = findUnansweredInbound(results, rules.unansweredInboundDays);
-  if (unanswered.length) log(`  ${unanswered.length} leads reached out with no call or text back`);
+  // Calls are all the bulk data has; a text or hand-written email back also answers a lead,
+  // so every lead that looks unanswered on calls alone is read person by person first.
+  const { unanswered } = await confirmUnansweredInbound(results, {
+    fub,
+    touchIndex,
+    sinceIso: since,
+    days: rules.unansweredInboundDays,
+    maxLookups: rules.maxUnansweredLookups,
+    paceMs: rules.verifyPaceMs,
+    log,
+    textRules: rules,
+  });
+  if (unanswered.length) log(`  ${unanswered.length} leads reached out with no call, text or email back`);
 
   // Digests are withheld on an unusable touch signal, for the same reason the
   // actions are. Run 2026-09-04-e1vs would have emailed thirteen agents that
@@ -1679,7 +1819,14 @@ async function main() {
     ? buildAgentDigests(digestResults, {
         excludeGroupIds: rules.excludeOwnerGroupIds,
         sweepDays: rules.neglectedDays,
-        sweepsStartOn: sweepsOnHold ? rules.sweepsStartOn : null,
+        // Always pass the start date and the audit day so the agent email can
+        // name each way-overdue lead's actual first sweep night (grace + start
+        // date, Tue–Fri). Passing null once sweeping has started made every
+        // lead say "the next nightly check", and using the launch date alone
+        // named December 1 even when the lead could not move that night.
+        sweepsStartOn: rules.sweepsStartOn,
+        auditDay: today,
+        rules,
         unanswered,
         // Built AFTER the sweep loop, so the digest can tell an agent which
         // leads they can still save from the ones already gone.

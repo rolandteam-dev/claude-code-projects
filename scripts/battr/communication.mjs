@@ -44,7 +44,15 @@
  * were actually present so this list can be narrowed from a real run rather
  * than argued about.
  */
-export const AUTOMATION_FIELDS = ["actionPlanId", "campaignOrigin", "emailTemplateId", "automationId", "campaignId"];
+export const AUTOMATION_FIELDS = ["actionPlanId", "emailTemplateId", "automationId", "campaignId"];
+
+/**
+ * `campaignOrigin` is present on EVERY sent email row (observed 27 Nov 2026: "Follow Up Boss",
+ * "FUB Bulk", "FUB/Beacon"), so "field present" cannot mean automated. Any origin is automated
+ * EXCEPT these: "FUB/Beacon" with no template/plan/campaign is a one-off thread an agent typed.
+ * (Confirm in FUB's UI on a known manual email before relying on this.)
+ */
+export const MANUAL_CAMPAIGN_ORIGINS = ["fub/beacon"];
 
 /** Fields that mark an email as sent by a person. */
 export const MANUAL_FIELDS = ["userId", "sentByUserId", "createdById"];
@@ -62,6 +70,7 @@ const present = (row, field) => {
  */
 export function emailOrigin(row) {
   if (AUTOMATION_FIELDS.some((f) => present(row, f))) return "automated";
+  if (present(row, "campaignOrigin") && !MANUAL_CAMPAIGN_ORIGINS.includes(String(row.campaignOrigin).toLowerCase())) return "automated";
   if (MANUAL_FIELDS.some((f) => present(row, f))) return "manual";
   return "unknown";
 }
@@ -105,7 +114,8 @@ export function foldEmailTouches(index, rows = [], { personId: knownPersonId = n
     }
     if (origin !== "manual") continue;
 
-    const inbound = row.isIncoming === true || row.direction === "inbound";
+    // /v1/emails rows carry no isIncoming/direction; the direction is `status` ("Sent" | "Received").
+    const inbound = row.isIncoming === true || row.direction === "inbound" || String(row.status ?? "").toLowerCase() === "received";
     const entry = index.get(personId) ?? { lastOutbound: 0, lastInbound: 0 };
     if (inbound) {
       if (at > entry.lastInbound) entry.inVia = "email";
@@ -177,4 +187,45 @@ export function profileTouchAt(person, fields) {
     if (Number.isFinite(at)) return at;
   }
   return null;
+}
+
+/**
+ * Automated texts from the Grokbot / Twilio n8n texting mechanism do not count
+ * as an agent contact attempt (Mike, 29 Nov 2026). A lead that only received
+ * one of these stays eligible for nudges and sweeps.
+ *
+ * How those texts will be marked in Follow Up Boss (the workflow is not live
+ * yet — APPROVAL_MODE is still on, and the Twilio send / FUB log nodes are
+ * disabled). When it does go live, `Log FUB textMessages` POSTs to
+ * /v1/textMessages with:
+ *   - externalLabel: "Twilio / Grok"
+ *   - header X-System: RolandTeamGrokTexting (FUB returns this as systemName
+ *     on other integration-logged rows; confirmed field on GET /textMessages)
+ *
+ * Native agent texts observed 29 Nov 2026 have externalLabel null and
+ * isExternal false, so matching these labels will not ignore a hand-sent text.
+ * Inbound texts are never excluded: a lead writing back is a real conversation.
+ * Tune `rules.grokbotTextExternalLabels` / `grokbotTextSystemNames` if the live
+ * rows use a slightly different spelling, and set
+ * `grokbotTextDoesNotCountAsTouch: false` to turn the rule off.
+ */
+export const GROKBOT_TEXT_EXTERNAL_LABELS = ["Twilio / Grok"];
+export const GROKBOT_TEXT_SYSTEM_NAMES = ["RolandTeamGrokTexting"];
+
+const lowerText = (s) => String(s ?? "").trim().toLowerCase();
+
+export function isGrokbotAutomatedText(row, cfg = {}) {
+  if (cfg.grokbotTextDoesNotCountAsTouch === false) return false;
+  if (row?.isIncoming === true || lowerText(row?.direction) === "inbound") return false;
+
+  const labels = (cfg.grokbotTextExternalLabels ?? GROKBOT_TEXT_EXTERNAL_LABELS).map(lowerText);
+  const systems = (cfg.grokbotTextSystemNames ?? GROKBOT_TEXT_SYSTEM_NAMES).map(lowerText);
+
+  const label = lowerText(row?.externalLabel);
+  if (label && labels.includes(label)) return true;
+
+  const system = lowerText(row?.systemName);
+  if (system && systems.some((s) => s && (system === s || system.includes(s)))) return true;
+
+  return false;
 }

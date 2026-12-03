@@ -14,16 +14,67 @@
  *
  * Pure: no I/O, so the rule can be tested without a Follow Up Boss.
  */
+
+const lower = (s) => String(s ?? "").trim().toLowerCase();
+
+/** YYYY-MM-DD in Pacific time, matching `ptDate` — used only to decide the SOI window. */
+function pacificDate(d) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+/** True when the assigned-to name is one of `rules.soiAgents` (case-insensitive). */
+export function isSoiAgent(ownerName, rules) {
+  if (!ownerName) return false;
+  const set = new Set((rules?.soiAgents ?? []).map(lower));
+  return set.has(lower(ownerName));
+}
+
+/**
+ * Temporary SOI sweep-order window (Mike, 30 Nov 2026). True on audit days on or
+ * before `rules.prioritizeSoiSweepsUntil`. A missing or empty date turns it off.
+ * `auditDay` may be a YYYY-MM-DD string or a Date (read in Pacific time).
+ */
+export function prioritizeSoiSweepsOn(rules, auditDay) {
+  const until = rules?.prioritizeSoiSweepsUntil;
+  if (!until) return false;
+  const day =
+    typeof auditDay === "string"
+      ? auditDay.slice(0, 10)
+      : auditDay instanceof Date && !Number.isNaN(auditDay.getTime())
+        ? pacificDate(auditDay)
+        : null;
+  return Boolean(day) && day <= until;
+}
+
 export function planCaps(
   items,
-  { perAgent, total, batch = null, ceiling = null, rank = (item) => item.daysSinceTouch ?? 0, agentOf = (item) => item.owner ?? "(unassigned)" }
+  {
+    perAgent,
+    total,
+    batch = null,
+    ceiling = null,
+    batchVerb = "warned",
+    rank = (item) => item.daysSinceTouch ?? 0,
+    priority = () => 0,
+    orderNote = "most overdue first",
+    agentOf = (item) => item.owner ?? "(unassigned)",
+  }
 ) {
-  // Worst first, so a cap sheds the least urgent leads and never the most.
-  const ordered = [...items].sort((a, b) => rank(b) - rank(a) || (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0));
+  // Higher priority first, then most overdue. A default priority of 0 keeps the
+  // historical "most overdue first" order (nudges, and sweeps after the SOI window).
+  const ordered = [...items].sort(
+    (a, b) => priority(b) - priority(a) || rank(b) - rank(a) || (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0)
+  );
 
-  // TRIP MODE (sweeps, and the default): over `total`, do nothing. BATCH MODE (nudges,
-  // since 22 Nov 2026): work the backlog down `batch` leads a night, most overdue first,
-  // and trip only past `ceiling` — a night so big it is a fault, not a backlog.
+  // TRIP MODE (the default): over `total`, do nothing. BATCH MODE (nudges since 22 Nov
+  // 2026, sweeps since 28 Nov 2026): work the backlog down `batch` leads a night, most
+  // overdue first, and trip only past `ceiling` — a night so big it is a fault, not a
+  // backlog. A null/undefined ceiling never trips.
   const tripAt = batch !== null ? ceiling ?? Infinity : total;
   const limit = batch !== null ? batch : total;
   const reason =
@@ -51,7 +102,13 @@ export function planCaps(
     if (n >= perAgent) {
       held.push({ ...item, holdReason: `${agent} already has ${perAgent} tonight (per-agent limit)` });
     } else if (send.length >= limit) {
-      held.push({ ...item, holdReason: batch !== null ? `waiting its turn: the backlog is warned ${batch} a night, most overdue first` : `over the nightly total of ${total}` });
+      held.push({
+        ...item,
+        holdReason:
+          batch !== null
+            ? `waiting its turn: the backlog is ${batchVerb} ${batch} a night, ${orderNote}`
+            : `over the nightly total of ${total}`,
+      });
     } else {
       send.push(item);
       perAgentCount.set(agent, n + 1);

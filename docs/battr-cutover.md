@@ -21,7 +21,7 @@ Mike turned nudging live:
   env hook, and `BATTR_LIVE=true` still produces a dry run. Only `undo` can write.
 - `rules.profile: "battr"` — Battr's six lists and thresholds exactly (see `docs/battr-rules.md`).
   The 17 Nov stage rules are kept behind `"extended"`.
-- `rules.sweepsStartOn: "2026-12-01"` — sweeping begins with the run that audits Tue 1 Dec (fires ~1-2 AM PT Wed 2 Dec). Set by Mike 25 Nov; agent emails say "starting the night of Tue, Dec 1" from now on.
+- `rules.sweepsStartOn: "2026-12-01"` — sweeping begins with the run that audits Tue 1 Dec (fires ~1-2 AM PT Wed 2 Dec). Set by Mike 25 Nov. Until that night, agent emails carry a heads-up with the launch date; a *way overdue* lead is told its own first sweep night (warning plus the 3-day / 2-day Hot Leads grace, not before 1 Dec, Tuesday–Friday only), which is 1 Dec only when that is genuinely the night it can move.
 - **Pass 2 contact check** — every at-risk or neglected candidate has its texts AND emails read
   person by person; a lead with an agent touch in the window drops off; a lead that cannot be read
   is held as **unverified** and listed. One unreadable lead no longer holds the night.

@@ -22,15 +22,18 @@ import { classify, buildTouchIndex, classifyForList, runCombinedList, isExemptAg
 import { evaluateCondition, evaluateSet } from "./filters.mjs";
 import { normalizeContact, warningIsCurrent } from "./contact.mjs";
 import { isDayAllowed } from "./schedule.mjs";
-import { planCaps, renderCapList } from "./caps.mjs";
-import { overdueDays } from "./parity.mjs";
+import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./caps.mjs";
+import { overdueDays, renderParitySections } from "./parity.mjs";
+import { isDncSweepExempt, hasDncTag, dncSweepPondName, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
+import { confirmUnansweredInbound } from "./unanswered.mjs";
+import { emailOrigin, foldEmailTouches, isGrokbotAutomatedText } from "./communication.mjs";
 import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS, PROFILE_MEMBER_IDS } from "./lists.mjs";
 import { detectAtBats, summarizeAgents, formatRate } from "./atbats.mjs";
-import { buildAgentDigests, deliverDigests, renderDigestText, renderDigestHtml, digestSubject } from "./alerts.mjs";
+import { buildAgentDigests, deliverDigests, renderDigestText, renderDigestHtml, digestSubject, pondSentence } from "./alerts.mjs";
 import { describeError, fromAddress, mailConfigured, sendMail } from "./email.mjs";
 import { parseCsv, findColumn, mapRows } from "./import-atbats.mjs";
 import { bucketForSource, bucketName, isSourceAudited, leadBuckets, unmappedPolicy } from "./sources.mjs";
-import { pondForLead, ageInDays } from "./ponds.mjs";
+import { pondForLead, pondForSweep, matchPond, ageInDays } from "./ponds.mjs";
 import { FubClient } from "./fub.mjs";
 import { appendComparisons, readComparisons, drift } from "./compare.mjs";
 import { rules } from "./rules.mjs";
@@ -583,9 +586,9 @@ check("agent digests say plainly when leads will be moved: a date, the next nigh
   const base = { agent: "A", agentId: 1, atRisk: [], neglected: [{ id: 1, name: "X Lead", daysSinceTouch: 20 }], swept: [], unanswered: [] };
   const held = renderDigestText({ ...base, sweepsStartOn: "2026-11-20" });
   assert.match(held, /WAY OVERDUE \(1\)/);
-  assert.match(held, /moved out of your name to the team pond starting the night of Fri, Nov 20/);
+  assert.match(held, /moved out of your name to the team pond on the night of Fri, Nov 20/);
   assert.doesNotMatch(held, /next nightly check/);
-  assert.match(renderDigestHtml({ ...base, sweepsStartOn: "2026-11-20" }), /Way overdue \(1\)[\s\S]*starting the night of Fri, Nov 20/);
+  assert.match(renderDigestHtml({ ...base, sweepsStartOn: "2026-11-20" }), /Way overdue \(1\)[\s\S]*on the night of Fri, Nov 20/);
   assert.match(renderDigestText({ ...base, sweepsStartOn: null }), /at the next nightly check/);
   assert.doesNotMatch(held, /swept|sweeping/i, "no internal jargon in what an agent reads");
 });
@@ -601,7 +604,7 @@ check("every agent email carries the sweep start date until sweeping runs, and o
   // An agent with way-overdue leads is told in that section, not twice.
   const overdue = renderDigestText({ ...quiet, neglected: [{ id: 2, name: "Old Lead", daysSinceTouch: 90 }], sweepsStartOn: "2026-12-01" });
   assert.doesNotMatch(overdue, /Heads up/);
-  assert.match(overdue, /starting the night of Tue, Dec 1/);
+  assert.match(overdue, /on the night of Tue, Dec 1/);
 });
 
 check("Submitting Offers is nudge-only; Listing Agreement, Active Listing and Under Contract are not audited", () => {
@@ -1643,7 +1646,7 @@ check("both inferred pond models are gone, not just annotated", () => {
 
   const engine = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.ok(!/usingOverflow/.test(engine), "and the engine must not still branch on it");
-  assert.match(engine, /pondForLead\(/, "routing goes through the one tested function");
+  assert.match(engine, /pondForSweep\(/, "routing goes through the one tested function");
 
   // The cap survives as a brake, but it may only HOLD a sweep, never redirect
   // it — redirecting was the overflow model.
@@ -2362,8 +2365,8 @@ check("mailConfigured is what gates every send", () => {
 });
 
 check("the subject leads with whoever is waiting on a call back", () => {
-  const waiting = digestSubject({ atRisk: [1], neglected: [1], unanswered: [1] });
-  assert.match(waiting, /^1 lead waiting on a call back, 3 need a call or text$/);
+  const waiting = digestSubject({ atRisk: [{ id: 1 }], neglected: [{ id: 2 }], unanswered: [{ id: 3 }] });
+  assert.match(waiting, /^1 lead waiting on a call back, 2 more need a call or text$/);
 
   const plain = digestSubject({ atRisk: [1, 2], neglected: [1], unanswered: [] });
   assert.equal(plain, "3 of your leads need a call or text");
@@ -2403,13 +2406,17 @@ check("rows without a usable id or date are dropped, not guessed at", () => {
 // ------------------------------------------------------------------ end-to-end
 
 /** A stand-in FUB API serving fixtures, so the real client code is exercised. */
-function fixtureServer({ failTextsFor = [] } = {}) {
-  // Dates here are relative to the REAL clock, not the frozen NOW the unit tests
-  // use. The end-to-end run is a subprocess with its own Date.now(), so fixtures
-  // built from a fixed date drift a day further from their intended tier every
-  // day — this suite passed on the 3rd and failed on the 4th for no other
-  // reason. A test that rots on the calendar is worse than no test.
-  const ago = (n) => new Date(Date.now() - n * DAY_MS).toISOString();
+function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
+  // Dates here are relative to `now` (the wall clock, unless a test pins one),
+  // not the frozen NOW the unit tests use. The end-to-end run is a subprocess
+  // with its own Date.now(), so fixtures built from a fixed date drift a day
+  // further from their intended tier every day — this suite passed on the 3rd
+  // and failed on the 4th for no other reason. A test that rots on the
+  // calendar is worse than no test. Live paths that also depend on
+  // sweepsStartOn or the Tue–Fri sweep filter pass a pinned `now` and the
+  // same instant as BATTR_NOW so they stay on the evening they are testing.
+  const origin = new Date(now).getTime();
+  const ago = (n) => new Date(origin - n * DAY_MS).toISOString();
 
   // Early-stage leads older than 10 days land in Warm Back Up (at risk >10d,
   // neglected >13d), which is what these fixtures exercise.
@@ -2629,7 +2636,9 @@ try {
     assert.match(stdout, /\*\*Our verified at-risk count: \d+\*\*/);
     assert.match(stdout, /Leads we could NOT verify/);
     assert.match(stdout, /Would-be nudges tonight: \*\*\d+\*\*/);
-    assert.match(stdout, /Would-be sweeps tonight/);
+    // Before sweeping starts the sweep line is a preview of the first sweep night, never "tonight".
+    assert.match(stdout, /Would-be sweeps tonight|Sweep preview for the first sweep night/);
+    if (/Sweep preview for the first sweep night/.test(stdout)) assert.doesNotMatch(stdout, /Would-be sweeps tonight/);
     assert.match(stdout, /### Every lead we flag, and the rule that flagged it/);
     // The rule names the list, the stage, the days and the window.
     assert.match(stdout, /Warm Back Up: [A-Za-z ]+, \d+d quiet > 10d/);
@@ -2687,11 +2696,17 @@ try {
   // And the other half, which had never been tested end to end: with the switch OFF and
   // BATTR_LIVE=true the nightly run really writes — one note and one stamp on the
   // at-risk lead, nothing else (sweeping is on hold).
-  const wet = fixtureServer();
+  //
+  // Pin the clock to a Wednesday before sweepsStartOn. This test used the wall
+  // clock, so on 1 Dec 2026 (the first sweep day) it failed: lead 103 was also
+  // swept, and the run wrote two notes instead of one. (GitHub Actions run
+  // 46713635416.) The date is a daytime instant so auditDate stays on the 25th.
+  const HOLD_NOW = "2026-11-25T18:00:00.000Z"; // Wed 10:00 AM PT, before sweepsStartOn
+  const wet = fixtureServer({ now: HOLD_NOW });
   await new Promise((r) => wet.server.listen(0, "127.0.0.1", r));
   const wetPort = wet.server.address().port;
   try {
-    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetPort}`, BATTR_LIVE: "true" });
+    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetPort}`, BATTR_LIVE: "true", BATTR_NOW: HOLD_NOW });
     check("live: with the switch off and BATTR_LIVE=true the night really writes its nudge, and only its nudge", () => {
       assert.equal(rules.forceDryRun, false, "Mike turned it live on 22 Nov 2026");
       assert.match(stderr, /LIVE/);
@@ -2704,6 +2719,32 @@ try {
     });
   } finally {
     wet.server.close();
+  }
+
+  // The same live path on the first sweep day: the nudge still goes out, and
+  // the neglected lead that was already warned is actually swept.
+  const SWEEP_NOW = "2026-12-01T18:00:00.000Z"; // Tue 10:00 AM PT, first sweep day
+  const wetSweep = fixtureServer({ now: SWEEP_NOW });
+  await new Promise((r) => wetSweep.server.listen(0, "127.0.0.1", r));
+  const wetSweepPort = wetSweep.server.address().port;
+  try {
+    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetSweepPort}`, BATTR_LIVE: "true", BATTR_NOW: SWEEP_NOW });
+    check("live: on the first sweep day the night writes its nudge and sweeps the warned neglected lead", () => {
+      assert.match(stderr, /LIVE/);
+      assert.doesNotMatch(stdout, /DRY RUN — nothing was written/);
+      assert.doesNotMatch(stderr, /sweeps on hold until/);
+      const notes = wetSweep.writes.filter((w) => /^POST \/notes/.test(w));
+      assert.equal(notes.length, 2, "nudge on 102 and sweep note on 103");
+      assert.ok(wetSweep.writes.some((w) => /^PUT \/people\/102/.test(w)), "at-risk stamp on 102");
+      assert.ok(wetSweep.writes.some((w) => /^PUT \/people\/103/.test(w)), "103 is swept to a pond");
+      assert.ok(!wetSweep.writes.some((w) => /\/people\/10[4-6]/.test(w)), "unworkable and recently-texted leads are not touched");
+      // Live mode does not log [dry] POST bodies; the report is the record of what ran.
+      assert.match(stdout, /## Swept to pond \(1\)/);
+      assert.match(stdout, /\| Long Gone \| Brett Smith \| Shark Tank \| 40 \|/);
+      assert.match(stdout, /Going Quiet \(#102\)/);
+    });
+  } finally {
+    wetSweep.server.close();
   }
 }
 
@@ -2856,6 +2897,25 @@ check("warned, worked, quiet again: the old stamp does not let the lead be swept
   const afterWork = classifyForList(normalizeContact({ ...person({ timeframeId: 3 }), stage: "Nurture" }, { lastOutbound: Date.parse("2026-11-24T18:00:00Z") }, {}), monthly, later);
   assert.equal(asNeglected, "neglected");
   assert.equal(afterWork, "at_risk", "back to at risk: it gets a new warning first");
+});
+
+check("a lead nudged last night is not nudged again even when the stamp has been wiped", () => {
+  // 23-26 Nov 2026: leads carried `Battr Last Nudged` but no `Battr At Risk Since`, and were
+  // re-warned every night. The last-nudged date now stands in for the stamp.
+  const base = { id: 901, name: "Wiped Stamp", stage: "Nurture", assignedTo: "Nicole Miller", tags: [], customBattrAtRiskSince: null };
+  const quiet = { lastOutbound: Date.parse("2026-11-01T18:00:00Z") };
+  const nudged = normalizeContact({ ...base, customBattrLastNudged: "2026-11-25" }, quiet, {});
+  assert.equal(nudged.custom_fields.fub.customBattrAtRiskSince, "2026-11-25", "warned: not nudged again");
+  assert.equal(nudged.staleWarning, false);
+  const never = normalizeContact(base, quiet, {});
+  assert.equal(never.custom_fields.fub.customBattrAtRiskSince, null, "never warned: still nudged");
+  // The agent worked it after the nudge: warned again next time it goes quiet.
+  const worked = normalizeContact({ ...base, customBattrLastNudged: "2026-11-25" }, { lastOutbound: Date.parse("2026-11-27T18:00:00Z") }, {});
+  assert.equal(worked.custom_fields.fub.customBattrAtRiskSince, null);
+  assert.equal(worked.staleWarning, true);
+  // The stamp still wins when both exist.
+  const both = normalizeContact({ ...base, customBattrAtRiskSince: "2026-11-20", customBattrLastNudged: "2026-11-25" }, quiet, {});
+  assert.equal(both.custom_fields.fub.customBattrAtRiskSince, "2026-11-20");
 });
 
 check("the audit reads the CURRENT warning, not the raw stamp, for nudges and the sweep interlock", () => {
@@ -3699,7 +3759,7 @@ check("the state Battr owns is the state that went missing", () => {
   // off the FUB contact rather than keeping its own copy. If that ever changes
   // to a local store, this check is where the cost shows up.
   const src = readFileSync(join(HERE, "contact.mjs"), "utf8");
-  assert.match(src, /const rawStamp = person\[atRiskSinceKey\] \?\? null;/, "the warning stamp is read from FUB, not held here");
+  assert.match(src, /const rawStamp = person\[atRiskSinceKey\] \|\| person\[lastNudgedKey\] \|\| null;/, "the warning stamp is read from FUB, not held here");
 });
 
 
@@ -3887,6 +3947,7 @@ check("the state Battr owns is the state that went missing", () => {
 {
   const L = await import("./lists.mjs");
   const { rules: R } = await import("./rules.mjs");
+  const G = await import("./gap.mjs");
 
   check("history: the longest window any list judges on is read off the rule JSON", () => {
     assert.equal(L.longestCommWindowDays(), 96, "Quarterly Nurture / Sphere & Past Clients, 93/96");
@@ -3897,11 +3958,27 @@ check("the state Battr owns is the state that went missing", () => {
   check("history: the configured lookback covers every list window, with room to spare", () => {
     // 45 days of history against a 93-day list made every lead last called
     // 46-93 days ago read as never contacted: at risk on every run, unable to
-    // clear. Pinned so a later edit to either number cannot reopen it.
+    // clear. 100 days cleared that window but cut a 90-day contact cadence
+    // short (a call just outside 100 days was invisible). Mike, 29 Nov 2026:
+    // 150 days leaves margin around a three-to-four-month cycle. Pinned so a
+    // later edit to either number cannot reopen it.
+    assert.equal(
+      R.activityLookbackDays,
+      150,
+      "Mike, 29 Nov 2026: 150 days of history around a 90-day contact cadence"
+    );
     assert.ok(
       R.activityLookbackDays > L.longestCommWindowDays(),
       `lookback ${R.activityLookbackDays}d must exceed the longest list window ${L.longestCommWindowDays()}d`
     );
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /last \*\*150 days\*\*/);
+  });
+
+  check("history: a quiet lead is described with the configured lookback, not a stale number", () => {
+    const gapSrc = readFileSync(join(HERE, "gap.mjs"), "utf8");
+    assert.match(gapSrc, /nothing in \$\{rules\.activityLookbackDays\} days/);
+    assert.equal(G.lastTouchOf(undefined, {}).via, `nothing in ${R.activityLookbackDays} days`);
   });
 
   check("history: the engine will not read less than the longest window, whatever rules say", () => {
@@ -3982,7 +4059,7 @@ check("the state Battr owns is the state that went missing", () => {
     const g = G.explainAtRisk({ results, peopleById, touchIndex, now: NOW });
     assert.deepEqual(
       g.battrFlagged.map((r) => [r.id, r.status, r.via, r.daysAgo]),
-      [[10, "compliant", "email out", 1], [13, "not on our list", "nothing in 100 days", null], [11, "at_risk", "nothing in 100 days", null]]
+      [[10, "compliant", "email out", 1], [13, "not on our list", "nothing in 150 days", null], [11, "at_risk", "nothing in 150 days", null]]
     );
     const md = G.renderBattrFlagged(g).join("\n");
     assert.match(md, /Battr stamped \*\*3\*\* lead\(s\)\. We agree on \*\*1\*\*/);
@@ -4078,6 +4155,31 @@ check("the state Battr owns is the state that went missing", () => {
   check("audit day: an on-time 7 PM run and a daytime manual run keep their own day", () => {
     assert.equal(pt(S.auditDate(new Date("2026-09-29T02:00:00Z"))), "2026-09-28", "7 PM PDT Monday");
     assert.equal(pt(S.auditDate(new Date("2026-09-28T17:00:00Z"))), "2026-09-28", "10 AM PDT Monday");
+  });
+
+  check("audit day: a Monday-evening run that starts after 7 AM Tuesday belongs to Tuesday", () => {
+    // Run 46713635416: cron 02:00 UTC 1 Dec (6 PM PT Mon 30 Nov) started at
+    // 18:20 UTC (10:20 AM PT Tuesday). The 7-hour lookback lands after midnight,
+    // so the audit evening flips from Monday (no sweeps) to Tuesday (first
+    // sweep day). A start just before 7 AM PT would still have been Monday's.
+    const veryLate = new Date("2026-12-01T18:20:47Z");
+    assert.equal(pt(S.auditDate(veryLate)), "2026-12-01");
+    assert.equal(S.weekdayIn(S.auditDate(veryLate)), "Tuesday");
+    assert.equal(S.isDayAllowed("Weekdays Excluding Monday", S.auditDate(veryLate)), true);
+    assert.equal(pt(S.auditDate(new Date("2026-12-01T14:59:00Z"))), "2026-11-30", "6:59 AM PT Tuesday is still Monday evening");
+  });
+
+  check("audit day: BATTR_NOW pins the clock so tests do not depend on the wall calendar", () => {
+    const prev = process.env.BATTR_NOW;
+    process.env.BATTR_NOW = "2026-11-25T18:00:00.000Z"; // Wed 10:00 AM PT
+    try {
+      assert.equal(pt(S.auditDate()), "2026-11-25");
+      assert.equal(S.weekdayIn(S.auditDate()), "Wednesday");
+      assert.equal(S.auditInstant().toISOString(), "2026-11-25T18:00:00.000Z", "a 10 AM PT pin is a daytime run, judged at once");
+    } finally {
+      if (prev === undefined) delete process.env.BATTR_NOW;
+      else process.env.BATTR_NOW = prev;
+    }
   });
 
   check("audit day: the engine reads the audit evening for every date and day filter", () => {
@@ -4538,6 +4640,184 @@ console.log(`\n${passed} checks passed${process.exitCode ? " — with failures a
   });
 }
 
+
+// ─── Zillow texts count as a phone-call-equivalent touch; Grokbot texts do not (Mike, 29 Nov 2026) ───
+{
+  const R4 = (await import("./rules.mjs")).rules;
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-11-29T16:49:00Z");
+  const ago = (d) => new Date(NOW - d * DAYMS).toISOString();
+  const monthly = lists.find((l) => l.name.includes("Monthly Nurture"));
+  // Synthetic stand-in for the Zillow Preferred / Zillow Connected shape (no real name).
+  const zillow = (extra = {}) => ({
+    id: 200001, name: "Z", assignedUserId: 93, assignedTo: "Agent A", source: "Zillow Preferred", stage: "Nurture", timeframeId: 3,
+    created: ago(133), tags: ["Zillow Connected", "Buyer"], ...extra,
+  });
+  const quietTouch = { lastOutbound: NOW - 57 * DAYMS, lastInbound: 0 };
+
+  check("zillow: a text sent through Zillow is a touch, equal to a phone call, and says why", () => {
+    assert.equal(R4.zillowInboxCountsAsTouch, true);
+    assert.equal(classifyForList(normalizeContact(zillow(), quietTouch, {}), monthly, NOW), "at_risk", "no message: still at risk (nudge)");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(c.touch_via, "zillow inbox");
+    assert.equal(c.custom_fields.fub.system_lastCommunication, ago(1));
+    assert.equal(c._touch.lastOutbound, Date.parse(ago(1)));
+    assert.equal(c._touch.outVia, "zillow inbox");
+  });
+
+  check("zillow: a recent Zillow text also prevents a sweep of a warned, overdue lead", () => {
+    const stamp = ago(20).slice(0, 10); // after the 57-day-old call, so the warning is still current
+    const overdue = normalizeContact(zillow({ customBattrAtRiskSince: stamp }), quietTouch, {});
+    assert.equal(classifyForList(overdue, monthly, NOW), "neglected", "no Zillow text: still sweepable");
+    const rescued = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1), customBattrAtRiskSince: stamp }), quietTouch, {});
+    assert.equal(classifyForList(rescued, monthly, NOW), "compliant");
+  });
+
+  check("zillow: only Zillow-connected leads — the same message on any other lead counts for nothing", () => {
+    const c = normalizeContact(zillow({ tags: ["Buyer"], lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(c.touch_via, null);
+  });
+
+  check("zillow: an old message does not rescue a lead, and a newer call takes the credit", () => {
+    assert.equal(classifyForList(normalizeContact(zillow({ lastSentInboxAppMessage: ago(60) }), quietTouch, {}), monthly, NOW), "at_risk");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(4) }), { lastOutbound: NOW - 1 * DAYMS, lastInbound: 0 }, {});
+    assert.equal(c.touch_via, null);
+    assert.notEqual(c._touch.outVia, "zillow inbox");
+  });
+
+  check("zillow: an instant reply to a brand-new inquiry is not follow-up", () => {
+    const created = ago(40);
+    const instant = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 30 * 60_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(instant.touch_via, null, "30 minutes after the lead arrived");
+    const later = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 3 * 3600_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(later.touch_via, "zillow inbox", "3 hours after is a person following up");
+  });
+
+  check("zillow: a Zillow text after an inbound call clears waiting-on-a-call-back, like a phone call", () => {
+    const inboundAt = NOW - 5 * DAYMS;
+    const c = normalizeContact(
+      zillow({ lastSentInboxAppMessage: ago(1) }),
+      { lastOutbound: 0, lastInbound: inboundAt },
+      {},
+    );
+    assert.equal(findUnansweredInbound([{ id: c.id, contact: c }], 2, NOW).length, 0);
+    const stillWaiting = normalizeContact(zillow(), { lastOutbound: 0, lastInbound: inboundAt }, {});
+    assert.equal(findUnansweredInbound([{ id: stillWaiting.id, contact: stillWaiting }], 2, NOW).length, 1);
+  });
+
+  check("zillow: the rule is switchable, and the Summary reports how many leads it saves", () => {
+    R4.zillowInboxCountsAsTouch = false;
+    try {
+      const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+      assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    } finally {
+      R4.zillowInboxCountsAsTouch = true;
+    }
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.match(src, /r\.status === "compliant" && r\.contact\?\.touch_via === "zillow inbox"/);
+  });
+
+  const person = (extra = {}) => ({
+    id: 200002, name: "G", assignedUserId: 11, assignedTo: "Agent B", source: "Realtor.com", stage: "Nurture", timeframeId: 3,
+    created: ago(200), tags: ["Buyer"], ...extra,
+  });
+
+  check("grokbot: an automated text is not a contact attempt — the lead stays at risk and still sweepable", () => {
+    assert.equal(R4.grokbotTextDoesNotCountAsTouch, true);
+    assert.deepEqual(R4.grokbotTextExternalLabels, ["Twilio / Grok"]);
+    assert.deepEqual(R4.grokbotTextSystemNames, ["RolandTeamGrokTexting"]);
+    const stamp = ago(20).slice(0, 10); // after the 57-day-old agent text, so the warning is still current
+    const grokbot = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok", isExternal: true },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person({ customBattrAtRiskSince: stamp }), grokbot.get(200002), {});
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 57 * DAYMS, "the Grokbot text does not move last communication");
+    assert.equal(classifyForList(c, monthly, NOW), "neglected", "still sweepable");
+    assert.equal(classifyForList(normalizeContact(person(), grokbot.get(200002), {}), monthly, NOW), "at_risk", "still nudged");
+  });
+
+  check("grokbot: a text marked with systemName RolandTeamGrokTexting is also ignored", () => {
+    const idx = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(1), isIncoming: false, systemName: "RolandTeamGrokTexting" },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person(), idx.get(200002), {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 57 * DAYMS);
+  });
+
+  check("grokbot: a normal agent text still counts, and a later agent text rescues a lead that also got a Grokbot text", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, userId: 11, externalLabel: null, systemName: null }, R4), false);
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, systemName: "Texting Betty" }, R4), false, "Texting Betty is a different system and is not this rule");
+    const idx = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(2), isIncoming: false, externalLabel: "Twilio / Grok" },
+        { personId: 200002, created: ago(1), isIncoming: false, userId: 11 },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person({ customBattrAtRiskSince: "2026-10-01" }), idx.get(200002), {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 1 * DAYMS);
+  });
+
+  check("grokbot: an inbound text from the lead still counts, even if it carried a Grokbot label", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: true, externalLabel: "Twilio / Grok" }, R4), false);
+    const idx = buildTouchIndex({
+      texts: [{ personId: 200002, created: ago(1), isIncoming: true, externalLabel: "Twilio / Grok" }],
+    }, { textRules: R4 });
+    const c = normalizeContact(person(), idx.get(200002) ?? { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant", "the lead writing back is a real conversation");
+    assert.equal(idx.get(200002).lastInbound, Date.parse(ago(1)));
+    assert.equal(idx.get(200002).lastOutbound ?? 0, 0);
+  });
+
+  check("grokbot: an automated text does not clear waiting-on-a-call-back; an agent text does", () => {
+    const inboundAt = NOW - 5 * DAYMS;
+    const baseCalls = [{ personId: 200002, created: new Date(inboundAt).toISOString(), isIncoming: true, duration: 0 }];
+    const withBot = buildTouchIndex({
+      calls: baseCalls,
+      texts: [{ personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok" }],
+    }, { textRules: R4 });
+    assert.equal(findUnansweredInbound([{ id: 200002, contact: { _touch: withBot.get(200002) } }], 2, NOW).length, 1);
+    const withAgent = buildTouchIndex({
+      calls: baseCalls,
+      texts: [{ personId: 200002, created: ago(1), isIncoming: false, userId: 11 }],
+    }, { textRules: R4 });
+    assert.equal(findUnansweredInbound([{ id: 200002, contact: { _touch: withAgent.get(200002) } }], 2, NOW).length, 0);
+  });
+
+  check("grokbot: the rule is switchable, and the detector is case-insensitive on the configured markers", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, externalLabel: "twilio / grok" }, R4), true);
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, systemName: "rolandteamgroktexting" }, R4), true);
+    R4.grokbotTextDoesNotCountAsTouch = false;
+    try {
+      assert.equal(isGrokbotAutomatedText({ isIncoming: false, externalLabel: "Twilio / Grok" }, R4), false);
+      const idx = buildTouchIndex({
+        texts: [
+          { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+          { personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok" },
+        ],
+      }, { textRules: R4 });
+      const c = normalizeContact(person(), idx.get(200002), {});
+      assert.equal(classifyForList(c, monthly, NOW), "compliant", "with the switch off, a Grokbot text would count");
+    } finally {
+      R4.grokbotTextDoesNotCountAsTouch = true;
+    }
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /Grokbot texting mechanism/);
+    assert.match(doc, /Twilio \/ Grok/);
+  });
+}
+
+
 // ─── The single-lead live test (--only) ──────────────────────────────────────
 {
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
@@ -4583,3 +4863,400 @@ console.log(`\n${passed} checks passed${process.exitCode ? " — with failures a
     assert.match(src, /r\.status === "compliant" && r\.contact\?\.touch_via === "ylopo inbox"/);
   });
 }
+
+
+// ─── 28 Nov 2026: Eric's call-back notices, the sweep batch, DNC, the warning grace ──
+console.log("\nUnit — 28 Nov 2026 fixes (Eric's notices, sweep batch, DNC, warning grace)");
+
+check("email origin: campaignOrigin on every sent row is not proof of automation; FUB/Beacon one-offs are hand-sent", () => {
+  // Shapes as FUB returned them for two of Eric's leads on 27 Nov 2026.
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "FUB/Beacon", actionPlanId: null, emailTemplateId: null }), "manual");
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "FUB/Beacon", emailTemplateId: 477 }), "automated", "a template is still automated");
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "FUB Bulk" }), "automated");
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "Follow Up Boss", emailTemplateId: 486, actionPlanId: 74 }), "automated");
+});
+
+check("email direction: FUB email rows carry status, not direction — a Received row is the lead writing in", () => {
+  const index = new Map();
+  const at = (d) => `2026-11-${d}T15:00:00Z`;
+  foldEmailTouches(index, [
+    { status: "Received", userId: 59, created: at(20) },
+    { status: "Sent", userId: 59, campaignOrigin: "FUB/Beacon", created: at(24) },
+  ], { personId: 7 });
+  const t = index.get(7);
+  assert.equal(new Date(t.lastInbound).toISOString().slice(0, 10), "2026-11-20", "the reply is inbound");
+  assert.equal(new Date(t.lastOutbound).toISOString().slice(0, 10), "2026-11-24", "the agent's hand-written email is outbound");
+  assert.ok(readInboundEmails([{ status: "Received", created: at(20) }]).latest > 0, "the reply reprieve sees a Received row");
+  assert.equal(readInboundEmails([{ status: "Received", created: at(20) }]).undirected, 0);
+});
+
+check("call-back check: an answered inbound call is a conversation; a 0-second AI transfer row is not the lead calling", () => {
+  const now = Date.parse("2026-11-27T10:26:00Z");
+  // Lead A, 12 Nov: Eric called (22s), the lead called back three minutes later and Eric took it (148s).
+  const joe = buildTouchIndex({ calls: [
+    { personId: 1, created: "2026-11-12T23:02:55Z", duration: 22, userName: "Eric Graham" },
+    { personId: 1, created: "2026-11-12T23:05:23Z", isIncoming: true, duration: 148, userName: "Eric Graham" },
+  ] });
+  assert.equal(findUnansweredInbound([{ id: 1, contact: { _touch: joe.get(1) } }], 2, now).length, 0, "lead A is not waiting on a call back");
+  // Lead B, 30 Sep: Remi's AI call, then a failed live transfer logged as a 0-second inbound call.
+  const renees = buildTouchIndex({ calls: [
+    { personId: 2, created: "2026-09-30T19:20:21Z", duration: 111, systemName: "Remi" },
+    { personId: 2, created: "2026-09-30T19:21:48Z", isIncoming: true, systemName: "Remi", note: "Speculo AI Live Transfer\n\nStatus: Failed" },
+  ] });
+  assert.equal(renees.get(2).lastInbound, 0, "the AI transfer row is not an inbound contact");
+  assert.equal(findUnansweredInbound([{ id: 2, contact: { _touch: renees.get(2) } }], 2, now).length, 0);
+  // A real missed inbound call (0 seconds, no AI system) still lists the lead.
+  const missed = buildTouchIndex({ calls: [
+    { personId: 3, created: "2026-11-01T18:00:00Z", duration: 30 },
+    { personId: 3, created: "2026-11-10T18:00:00Z", isIncoming: true, duration: 0 },
+  ] });
+  assert.equal(findUnansweredInbound([{ id: 3, contact: { _touch: missed.get(3) } }], 2, now).length, 1);
+  assert.deepEqual(rules.aiCallSystems, ["Remi", "Speculo"]);
+});
+
+await check("call-back check: texts and hand-written emails are read lead by lead before a lead is listed", async () => {
+  const now = Date.parse("2026-11-27T10:26:00Z");
+  const call = (personId) => ({ personId, created: "2026-11-10T18:00:00Z", isIncoming: true, duration: 0 });
+  const index = buildTouchIndex({ calls: [call(11), call(12), call(13), call(14)] });
+  const results = [11, 12, 13, 14].map((id) => ({ id, name: `L${id}`, contact: { _touch: index.get(id) } }));
+  const emails = {
+    11: [{ status: "Sent", userId: 59, campaignOrigin: "FUB/Beacon", created: "2026-11-24T15:08:33Z" }], // Eric's hand-written email
+    12: [{ status: "Sent", userId: 59, campaignOrigin: "Follow Up Boss", emailTemplateId: 486, actionPlanId: 74, created: "2026-11-24T15:00:00Z" }], // a drip
+    13: [],
+  };
+  const texts = { 13: [{ created: "2026-11-20T18:00:00Z" }] }; // an outbound text
+  const fub = {
+    emailsForPerson: async (id) => { if (id === 14) throw new Error("boom"); return emails[id] ?? []; },
+    textsForPerson: async (id) => texts[id] ?? [],
+  };
+  const out = await confirmUnansweredInbound(results, { fub, touchIndex: index, sinceIso: "2026-08-01", days: 2, now });
+  const ids = out.unanswered.map((r) => r.id).sort();
+  assert.deepEqual(ids, [12, 14], "a hand-written email (11) and a text (13) clear it; a drip (12) does not; an unreadable lead (14) stays listed");
+  assert.equal(out.cleared, 2);
+  assert.equal(out.failed.size, 1);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /await confirmUnansweredInbound\(results,/, "the audit confirms before listing");
+});
+
+check("agent email: a lead is listed once, and the subject adds up to the body (Eric, 27 Nov: '2 waiting, 2 need a call or text')", () => {
+  const rec = (id, status, extra = {}) => ({ id, name: `L${id}`, owner: "Eric Graham", ownerId: 59, status, daysSinceTouch: 20, ...extra });
+  const [eric] = buildAgentDigests([], { unanswered: [rec(1, "compliant", { waitingDays: 57 }), rec(2, "compliant", { waitingDays: 14 })] });
+  assert.equal(digestSubject(eric), "2 leads waiting on a call back");
+  const [mixed] = buildAgentDigests([rec(3, "at_risk"), rec(4, "neglected"), rec(5, "at_risk")], { unanswered: [rec(3, "at_risk", { waitingDays: 5 }), rec(4, "neglected", { waitingDays: 9 })] });
+  assert.deepEqual(mixed.unanswered.map((r) => r.id), [3], "at risk AND waiting → listed under waiting only");
+  assert.deepEqual(mixed.atRisk.map((r) => r.id), [5]);
+  assert.deepEqual(mixed.neglected.map((r) => r.id), [4], "way overdue keeps its pond warning and is not repeated under waiting");
+  assert.equal(digestSubject(mixed), "1 lead waiting on a call back, 2 more need a call or text");
+  assert.match(renderDigestText(mixed), /hand-written email/);
+});
+
+check("sweeps are a batch, not a breaker (Mike, 28 Nov 2026): over the nightly number the most overdue go, the rest wait", () => {
+  // 27 Nov 2026: 94 leads were on the would-be sweep list and the old breaker would have moved none.
+  const agents = ["Patty", "Quetza", "Shantele", "Nik", "Anthony", "Sylvia", "Lynda", "Jason", "Misty", "Kenny"];
+  const list = Array.from({ length: 94 }, (_, i) => ({ id: i + 1, owner: agents[i % agents.length], daysSinceTouch: 20 + i, name: `L${i}`, stage: "Nurture", source: "Zillow" }));
+  const batch = Math.min(rules.maxSweepsPerNight, rules.maxSweepsPerRun);
+  const plan = planCaps(list, { perAgent: rules.maxSweepsPerAgentPerNight, total: rules.maxSweepsPerNight, batch, ceiling: rules.maxSweepBacklog ?? Infinity, batchVerb: "swept", rank: (l) => l.daysSinceTouch });
+  assert.equal(plan.tripped, false, "94 is a backlog, not a fault");
+  assert.equal(plan.send.length, batch);
+  assert.equal(plan.held.length, 94 - batch);
+  for (const a of agents) assert.ok(plan.send.filter((l) => l.owner === a).length <= rules.maxSweepsPerAgentPerNight);
+  assert.ok(Math.min(...plan.send.map((l) => l.daysSinceTouch)) >= Math.max(...plan.held.filter((h) => /waiting its turn/.test(h.holdReason)).map((l) => l.daysSinceTouch)), "most overdue first");
+  assert.ok(plan.held.some((h) => /backlog is swept \d+ a night/.test(h.holdReason)), "the hold reason says swept, not warned");
+  // The caps the decision kept.
+  assert.equal(rules.maxSweepsPerNight, 50);
+  assert.equal(rules.maxSweepsPerRun, 30);
+  assert.equal(rules.maxSweepsPerPond, 25);
+  assert.equal(rules.maxSweepsPerAgentPerNight, 10);
+  assert.equal(rules.maxSweepBacklog, null, "no fault ceiling unless Mike sets one");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /batch: sweepBatch,/);
+  assert.match(src, /const sweepOrder = \[\.\.\.sweepPlan\.send,/, "the sweep loop walks the plan, most overdue first");
+});
+
+check("the sweep line is a preview — never 'tonight' — until sweeping starts", () => {
+  const base = { results: [], dry: true, profile: "battr", rules, auditDay: new Date("2026-11-28T20:00:00Z") };
+  const plan = (onHold) => ({ send: [{ id: 1 }], held: [{ id: 2, holdReason: "waiting its turn" }], sendIds: new Set([1]), tripped: false, total: 2, nightsToClear: 2, batch: 30, onHold });
+  const actionsFor = (onHold) => ({ swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: plan(onHold) });
+  const before = renderParitySections({ ...base, actions: actionsFor(true) }).join("\n");
+  assert.match(before, new RegExp(`Sweep preview for the first sweep night \\(${rules.sweepsStartOn}\\)`));
+  assert.doesNotMatch(before, /Would-be sweeps tonight/);
+  assert.match(before, /1 more wait for later sweep nights/);
+  const after = renderParitySections({ ...base, actions: actionsFor(false) }).join("\n");
+  assert.match(after, /Would-be sweeps tonight/);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /Battr preview: \$\{plan\.total\} sweeps would be eligible on the first sweep night/, "the ceiling email is a preview before the start date");
+});
+
+check("DNC-tagged leads are swept to Missed Opportunities (Mike, 30 Nov 2026), not skipped", () => {
+  const r = (tags, days) => ({ tags, daysSinceTouch: days });
+  assert.equal(rules.dncSweepsToPond, true);
+  assert.equal(rules.dncSweepPond, "Missed Opportunities");
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 31), rules), false, "exemption yields to pond routing");
+  assert.equal(hasDncTag(r(["y_dnc_registry_true"], 45), rules), true, "case-insensitive");
+  assert.equal(hasDncTag(r(["DNC_Registered_Phone"], 100), rules), true);
+  assert.equal(hasDncTag(r(["DNC"], 12), rules), true);
+  assert.equal(hasDncTag(r(["NOTEXT", "Unsubscribed"], 90), rules), false, "text/email opt-outs are not DNC");
+  assert.deepEqual(rules.dncSweepExemption.tags, ["DNC REGISTERED", "Y_DNC_REGISTRY_TRUE", "DNC_Registered_Phone", "DNC"]);
+  assert.equal(rules.dncSweepExemption.minDaysSinceTouch, 30);
+
+  // The 28 Nov exemption still works when the pond flag is off.
+  const exemptRules = { ...rules, dncSweepsToPond: false };
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 31), exemptRules), true);
+  assert.equal(isDncSweepExempt(r(["y_dnc_registry_true"], 45), exemptRules), true, "case-insensitive");
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 30), exemptRules), false, "more than 30 days, not 30");
+  assert.equal(isDncSweepExempt(r(["NOTEXT", "Unsubscribed"], 90), exemptRules), false);
+  assert.equal(isDncSweepExempt(r(["DNC"], 90), { ...exemptRules, dncSweepExemption: { ...rules.dncSweepExemption, enabled: false } }), false, "switchable");
+
+  // Routing ignores age: a 3-day-old DNC lead still goes to Missed Opportunities, not Money Time.
+  const young = { tags: ["DNC REGISTERED"], created: new Date(Date.now() - 3 * 86400000).toISOString() };
+  assert.equal(pondForSweep(young, rules).pondName, "Missed Opportunities");
+  assert.equal(pondForSweep(young, rules).rule, "dncSweepPond");
+  assert.equal(pondForLead(young.created, rules).pondName, "Money Time", "age rule alone would have sent it to Money Time");
+  const ordinary = { created: new Date(Date.now() - 3 * 86400000).toISOString() };
+  assert.equal(pondForSweep(ordinary, rules).pondName, "Money Time", "non-DNC leads still follow age rules");
+  assert.equal(dncSweepPondName(r(["DNC"], 10), rules), "Missed Opportunities");
+  assert.equal(dncSweepPondName(r(["DNC"], 10), exemptRules), null);
+
+  // The live FUB pond is named with an emoji; the configured name still matches it uniquely.
+  assert.equal(matchPond([{ id: 11, name: "Missed Opportunities \u{1F62D}" }, { id: 20, name: "Shark Tank" }], "Missed Opportunities")?.id, 11);
+  assert.equal(matchPond([{ id: 20, name: "Shark Tank" }], "Shark Tank")?.id, 20);
+  assert.equal(matchPond([{ id: 1, name: "A" }, { id: 2, name: "AB" }], "A")?.id, 1, "exact match wins over a substring");
+  assert.equal(matchPond([{ id: 1, name: "Foo Bar" }, { id: 2, name: "Foo Baz" }], "Foo"), null, "ambiguous substring matches neither");
+
+  // The agent is told the lead will move to Missed Opportunities, in the way-overdue section.
+  const [d] = buildAgentDigests(
+    [{ id: 9, name: "D", owner: "A", ownerId: 1, status: "neglected", tags: ["DNC REGISTERED"], daysSinceTouch: 40 }],
+    { rules, sweepsStartOn: "2026-12-01", auditDay: "2026-11-30" }
+  );
+  assert.equal(d.neglected.length, 1);
+  assert.equal(d.atRisk.length, 0);
+  assert.equal(d.neglected[0].pondName, "Missed Opportunities");
+  assert.match(pondSentence(d), /Missed Opportunities/);
+  assert.match(renderDigestText(d), /Missed Opportunities/);
+  assert.doesNotMatch(renderDigestText(d), /the team pond/);
+
+  // The 28 Nov exemption listing still works when the flag is off.
+  const [exemptDigest] = buildAgentDigests([{ id: 9, name: "D", owner: "A", ownerId: 1, status: "neglected", dncExempt: true }], {});
+  assert.equal(exemptDigest.neglected.length, 0);
+  assert.equal(exemptDigest.atRisk.length, 1);
+
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /dncToPond: true/, "DNC leads are marked for the Missed Opportunities pond");
+  assert.match(src, /pondForSweep\(/, "sweeps use the DNC-aware router");
+  assert.match(src, /## DNC — swept to \$\{rules\.dncSweepPond\}, tags kept/, "and the report lists them as going to that pond");
+  assert.match(src, /!l\.dncExempt &&/, "the exemption skip stays in the sweep filter for when the flag is off");
+  assert.match(src, /if \(lead\.dncExempt\) \{/, "and the sweep loop still holds exempt leads if the flag is off");
+  assert.match(src, /dncSweepNote/, "DNC sweeps leave a do-not-call note");
+  assert.match(rules.dncSweepNote({ pondName: "Missed Opportunities", previousOwner: "A", daysSinceTouch: 40, atRiskSince: "2026-11-25" }), /do not call/);
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /DNC sweeps/);
+  assert.match(doc, /Missed Opportunities/);
+  assert.match(doc, /dncSweepsToPond/);
+});
+
+check("warning grace: at least 3 days between the warning and the sweep (2 for Hot Leads)", () => {
+  const audit = new Date("2026-12-01T20:00:00Z"); // AUDIT_DAY for the run that audits Tue 1 Dec
+  assert.equal(daysSinceWarned("2026-11-28", audit), 3);
+  assert.equal(daysSinceWarned("2026-11-30T00:00:00Z", audit), 1);
+  assert.equal(daysSinceWarned(null, audit), null);
+  assert.equal(graceDaysFor({ source_list_ids: [1106] }, rules), 3);
+  assert.equal(graceDaysFor({ source_list_ids: [1144] }, rules), 2);
+  assert.equal(warningGraceHold({ source_list_ids: [1106] }, "2026-11-28", rules, audit), null, "3 days: may sweep");
+  assert.match(warningGraceHold({ source_list_ids: [1106] }, "2026-11-30", rules, audit), /warned 1 day ago/);
+  assert.equal(warningGraceHold({ source_list_ids: [1144] }, "2026-11-29", rules, audit), null, "Hot Leads: 2 days");
+  assert.equal(warningGraceHold({ source_list_ids: [1106] }, "2026-11-30", { ...rules, minDaysWarnedBeforeSweep: 0, minDaysWarnedBeforeSweepByList: {} }, audit), null, "switchable");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /!warningGraceHold\(l, stampOf\(l\), rules, AUDIT_DAY\)/, "grace-held leads are not counted as sweepable");
+  assert.match(src, /const graceHold = warningGraceHold\(lead, stampOf\(lead\), rules, AUDIT_DAY\);/);
+});
+
+check("earliest sweep date: warning plus grace, not before the start date, Tue–Fri only", () => {
+  const start = "2026-12-01";
+  const ordinary = { source_list_ids: [1106] };
+  const hot = { source_list_ids: [1144] };
+  // A lead warned 28 Nov (3-day grace) is genuinely eligible on the launch night.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-11-30", sweepsStartOn: start }), "2026-12-01");
+  // Warned the night before 1 Dec: grace runs to 2 Dec (Wednesday), not the launch date.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-29", rules, { auditDay: "2026-11-30", sweepsStartOn: start }), "2026-12-02");
+  // Hot Leads only need 2 days, so a 29 Nov warning is eligible on 1 Dec.
+  assert.equal(earliestSweepDate(hot, "2026-11-29", rules, { auditDay: "2026-11-29", sweepsStartOn: start }), "2026-12-01");
+  // After launch, a freshly warned lead is named on its own night, never 1 Dec.
+  assert.equal(earliestSweepDate(ordinary, "2026-12-08", rules, { auditDay: "2026-12-09", sweepsStartOn: start }), "2026-12-11");
+  // Eligible falling on Monday rolls forward to Tuesday.
+  assert.equal(addCalendarDays("2026-12-04", 3), "2026-12-07"); // Monday
+  assert.equal(nextAllowedSweepDay("2026-12-07", rules), "2026-12-08");
+  assert.equal(earliestSweepDate(ordinary, "2026-12-04", rules, { auditDay: "2026-12-04", sweepsStartOn: start }), "2026-12-08");
+  // Already eligible in the past: name the next upcoming sweep day, not 1 Dec.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-12-10", sweepsStartOn: start }), "2026-12-10");
+  // Paused: no date is named.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-11-30", sweepsStartOn: "2027-01-01" }), null);
+});
+
+check("the way-overdue email names the lead's actual first sweep night, not the December 1 launch date", () => {
+  const overdue = (over) => ({
+    id: over.id ?? 1,
+    name: over.name ?? "X Lead",
+    owner: "A",
+    ownerId: 1,
+    status: "neglected",
+    daysSinceTouch: 20,
+    source_list_ids: over.source_list_ids ?? [1106],
+    contact: { owner_group_ids: [], custom_fields: { fub: { customBattrAtRiskSince: over.stamp } } },
+  });
+  const digestOf = (lead, auditDay) =>
+    buildAgentDigests([lead], { sweepsStartOn: "2026-12-01", auditDay, rules })[0];
+
+  // True date after Dec 1: warned 29 Nov, 3-day grace → Wed, Dec 2.
+  const later = digestOf(overdue({ stamp: "2026-11-29", name: "Later Lead" }), "2026-11-30");
+  assert.equal(later.neglected[0].sweepOn, "2026-12-02");
+  const laterText = renderDigestText(later);
+  const laterHtml = renderDigestHtml(later);
+  assert.match(laterText, /WAY OVERDUE \(1\)[\s\S]*on the night of Wed, Dec 2/);
+  assert.match(laterHtml, /Way overdue \(1\)[\s\S]*on the night of Wed, Dec 2/);
+  assert.doesNotMatch(laterText, /\bDec 1\b/);
+  assert.doesNotMatch(laterHtml, /\bDec 1\b/);
+  assert.doesNotMatch(laterText, /swept|sweeping/i, "no internal jargon in what an agent reads");
+
+  // True date genuinely falls on Dec 1: warned 28 Nov, 3-day grace.
+  const onLaunch = digestOf(overdue({ stamp: "2026-11-28", name: "Launch Lead" }), "2026-11-30");
+  assert.equal(onLaunch.neglected[0].sweepOn, "2026-12-01");
+  assert.match(renderDigestText(onLaunch), /on the night of Tue, Dec 1/);
+  assert.match(renderDigestHtml(onLaunch), /on the night of Tue, Dec 1/);
+
+  // Live sweep (audit day after the launch): a lead warned 8 Dec moves 11 Dec, not 1 Dec.
+  const live = digestOf(overdue({ stamp: "2026-12-08", name: "Live Lead" }), "2026-12-09");
+  assert.equal(live.neglected[0].sweepOn, "2026-12-11");
+  const liveText = renderDigestText(live);
+  assert.match(liveText, /on the night of Fri, Dec 11/);
+  assert.doesNotMatch(liveText, /\bDec 1\b/);
+  assert.doesNotMatch(liveText, /Heads up/, "no launch heads-up once sweeping is running");
+
+  // Two leads, two nights: the date sits on each line, not a single Dec 1 sentence.
+  const mixed = buildAgentDigests(
+    [overdue({ id: 1, name: "Launch Lead", stamp: "2026-11-28" }), overdue({ id: 2, name: "Later Lead", stamp: "2026-11-29" })],
+    { sweepsStartOn: "2026-12-01", auditDay: "2026-11-30", rules }
+  )[0];
+  const mixedText = renderDigestText(mixed);
+  const mixedHtml = renderDigestHtml(mixed);
+  assert.match(mixedText, /on the night shown next to each lead/);
+  assert.match(mixedText, /Launch Lead — no contact in 20 days — moves the night of Tue, Dec 1/);
+  assert.match(mixedText, /Later Lead — no contact in 20 days — moves the night of Wed, Dec 2/);
+  assert.match(mixedHtml, /moves the night of Tue, Dec 1/);
+  assert.match(mixedHtml, /moves the night of Wed, Dec 2/);
+});
+
+check("the launch heads-up stays until sweeping starts, and the audit names each lead's own night", () => {
+  const quiet = { agent: "A", agentId: 1, atRisk: [{ id: 1, name: "A Lead", daysSinceTouch: 40 }], neglected: [], swept: [], unanswered: [], sweepsStartOn: "2026-12-01" };
+  assert.match(renderDigestText({ ...quiet, auditDay: "2026-11-30" }), /Heads up: starting the night of Tue, Dec 1/);
+  assert.doesNotMatch(renderDigestText({ ...quiet, auditDay: "2026-12-01" }), /Heads up/, "no heads-up on the first sweep night");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /sweepsStartOn: rules\.sweepsStartOn,/, "the start date is passed even after sweeping begins");
+  assert.match(src, /auditDay: today,/);
+  assert.match(src, /customBattrAtRiskSince = today/, "a lead flagged tonight has its stamp in memory for the email date");
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /actual first sweep night/);
+});
+
+check("SOI sweep priority (Mike, 30 Nov 2026): SOI-owned leads go first only through the until date, then most overdue first; caps still bind", () => {
+  assert.deepEqual(rules.soiAgents, [
+    "Angel Angelov",
+    "Nicole Miller",
+    "Kate Frihse",
+    "Liza Rivera",
+    "Lynda Hwang",
+    "Susette Hein",
+    "Karen Lakes",
+    "Jamie Zahorobsky",
+    "Tamika Rutledge",
+    "Tamyra Roberts",
+  ]);
+  assert.equal(rules.prioritizeSoiSweepsUntil, "2026-12-04", "four opening sweep nights, then it turns itself off");
+  assert.equal(isSoiAgent("Nicole Miller", rules), true);
+  assert.equal(isSoiAgent("nicole miller", rules), true, "case-insensitive");
+  assert.equal(isSoiAgent("Patty Cierley", rules), false, "Team Agents are ordinary priority");
+  assert.equal(isSoiAgent("Adin Roland", rules), false, "unlisted accounts are ordinary priority");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-01"), true, "first sweep night is inside the window");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-04"), true, "the until date is inclusive");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-05"), false, "the next audit day reverts to most overdue first");
+  assert.equal(prioritizeSoiSweepsOn({ ...rules, prioritizeSoiSweepsUntil: null }, "2026-12-01"), false, "null turns it off immediately");
+  assert.equal(prioritizeSoiSweepsOn(rules, new Date("2026-12-05T07:59:59Z")), true, "still 4 Dec in Pacific time");
+  assert.equal(prioritizeSoiSweepsOn(rules, new Date("2026-12-05T08:00:00Z")), false, "5 Dec 00:00 PT is outside the window");
+
+  const lead = (id, owner, days) => ({ id, owner, daysSinceTouch: days, name: `L${id}`, stage: "Nurture", source: "Zillow" });
+  const optsFor = (day) => {
+    const soiFirst = prioritizeSoiSweepsOn(rules, day);
+    return {
+      perAgent: rules.maxSweepsPerAgentPerNight,
+      total: rules.maxSweepsPerNight,
+      batch: Math.min(rules.maxSweepsPerNight, rules.maxSweepsPerRun),
+      ceiling: rules.maxSweepBacklog ?? Infinity,
+      batchVerb: "swept",
+      rank: (l) => l.daysSinceTouch,
+      priority: soiFirst ? (l) => (isSoiAgent(l.owner, rules) ? 1 : 0) : () => 0,
+      orderNote: soiFirst ? "SOI agents first, then most overdue" : "most overdue first",
+    };
+  };
+
+  // A less-overdue SOI lead still goes before a more-overdue Team lead during the window.
+  const mixed = [
+    lead(1, "Patty Cierley", 200),
+    lead(2, "Nicole Miller", 40),
+    lead(3, "Eric Graham", 180),
+    lead(4, "Lynda Hwang", 35),
+    lead(5, "Nik Sharapov", 150),
+  ];
+  const firstNight = planCaps(mixed, optsFor("2026-12-01"));
+  assert.deepEqual(firstNight.send.map((l) => l.id), [2, 4, 1, 3, 5], "SOI first even when less overdue, then most overdue");
+  assert.equal(firstNight.send.filter((l) => isSoiAgent(l.owner, rules)).length, 2);
+
+  // After the window: the 200-day Team lead outranks the 40-day SOI lead.
+  const after = planCaps(mixed, optsFor("2026-12-05"));
+  assert.deepEqual(after.send.map((l) => l.id), [1, 3, 5, 2, 4], "most overdue first across everyone once the date passes");
+
+  // Caps still bind during the window: one SOI agent cannot exceed 10, and the nightly 30 still holds.
+  const oneSoi = Array.from({ length: 15 }, (_, i) => lead(100 + i, "Nicole Miller", 20 + i));
+  const patty = Array.from({ length: 15 }, (_, i) => lead(200 + i, "Patty Cierley", 100 + i));
+  const eric = Array.from({ length: 15 }, (_, i) => lead(300 + i, "Eric Graham", 80 + i));
+  const kenny = Array.from({ length: 15 }, (_, i) => lead(400 + i, "Kenny Chung", 60 + i));
+  const capped = planCaps([...oneSoi, ...patty, ...eric, ...kenny], optsFor("2026-12-04"));
+  assert.equal(capped.send.length, 30, "per-run / nightly batch cap of 30");
+  assert.equal(capped.send.filter((l) => l.owner === "Nicole Miller").length, 10, "per-agent cap of 10 still binds for SOI");
+  assert.equal(capped.send.filter((l) => l.owner === "Patty Cierley").length, 10, "per-agent cap of 10 still binds for Team Agents");
+  assert.equal(capped.send.filter((l) => l.owner === "Eric Graham").length, 10);
+  assert.equal(capped.send.filter((l) => l.owner === "Kenny Chung").length, 0, "Kenny is less overdue than Patty and Eric, so he waits");
+  assert.ok(capped.held.some((h) => /per-agent limit/.test(h.holdReason)));
+  assert.ok(capped.held.some((h) => /SOI agents first, then most overdue/.test(h.holdReason)));
+
+  // Nudges do not take the SOI priority: the audit only passes it on the sweep plan.
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /priority: soiFirst \? \(l\) => \(isSoiAgent\(l\.owner, rules\) \? 1 : 0\) : \(\) => 0/, "sweeps use the SOI priority while the window is on");
+  assert.doesNotMatch(src, /planCaps\(nudgeQueue, \{[^}]*priority/, "nudges are not reordered by SOI");
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /prioritizeSoiSweepsUntil/);
+  assert.match(doc, /After 4 Dec the order reverts/);
+
+  // The nightly report names the window and how many of the batch are SOI-owned.
+  const base = { results: [], dry: true, profile: "battr", rules, auditDay: new Date("2026-12-01T20:00:00Z") };
+  const plan = {
+    send: [lead(2, "Nicole Miller", 40), lead(1, "Patty Cierley", 200)],
+    held: [lead(3, "Eric Graham", 180)],
+    sendIds: new Set([2, 1]),
+    tripped: false,
+    total: 3,
+    nightsToClear: 2,
+    batch: 30,
+    onHold: true,
+    soiFirst: true,
+  };
+  const preview = renderParitySections({ ...base, actions: { swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: plan } }).join("\n");
+  assert.match(preview, /Sweep preview for the first sweep night/);
+  assert.match(preview, /SOI agents first through 2026-12-04/);
+  assert.match(preview, /1 of the 2 in tonight's batch are SOI-owned/);
+  const reverted = renderParitySections({
+    ...base,
+    auditDay: new Date("2026-12-05T20:00:00Z"),
+    actions: { swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: { ...plan, soiFirst: false, onHold: false } },
+  }).join("\n");
+  assert.doesNotMatch(reverted, /SOI agents first/);
+  assert.match(reverted, /most overdue first/);
+});

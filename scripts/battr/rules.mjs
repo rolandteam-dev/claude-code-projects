@@ -84,12 +84,67 @@ export const rules = {
    * already past their line. They are warned 50 a night (10 per agent), the most overdue
    * first, until the backlog is gone. Only a night over `maxNudgeBacklog` is treated as a
    * fault — nothing is done and Mike is emailed the list (1,063 on 18 Nov was that).
-   * Sweeps keep the original rule: over `maxSweepsPerNight`, nothing moves.
    */
   maxNudgesPerNight: 50,
   maxNudgeBacklog: 400,
   maxSweepsPerAgentPerNight: 10,
+  /**
+   * SWEEPS ARE A BATCH TOO, NOT A BREAKER (Mike, 28 Nov 2026). On 27 Nov the would-be
+   * sweep list was 94 leads, so the old rule ("over 50, nothing moves") would have frozen
+   * every sweep night while the agent emails kept promising the leads would move. Now:
+   * over `maxSweepsPerNight`, the most overdue 50 are eligible tonight (still at most
+   * `maxSweepsPerAgentPerNight` per agent) and the rest wait for the next sweep night.
+   *
+   * The other caps still apply on top and are NOT raised by this: `maxSweepsPerRun` (30)
+   * and `maxSweepsPerPond` (25). Because 30 < 50, at most 30 leads actually move in one
+   * run until `maxSweepsPerRun` is raised; the nightly batch is the smaller of the two.
+   *
+   * `maxSweepBacklog`: a night with MORE eligible sweeps than this is treated as a fault
+   * (nothing moves, Mike gets the list), like `maxNudgeBacklog`. null = no such ceiling.
+   */
   maxSweepsPerNight: 50,
+  maxSweepBacklog: null,
+
+  /**
+   * SOI (sphere-of-influence) agents. Mike, 30 Nov 2026. Their neglected
+   * company-provided leads are swept first on the opening nights, because most
+   * of these agents aren't logging in. Matched on the FUB "Assigned to" name,
+   * case-insensitively. Team Agents and any unlisted account keep ordinary
+   * priority (most overdue first) once the window below closes. Nudges are
+   * not reordered.
+   *
+   * Team Agents (ordinary priority): Nik Sharapov, Kenny Chung, Jason Shawver,
+   * Patty Cierley, Misty Sumner, Eric Graham, Martine Goldberg, Sylvia Landa,
+   * Quetza Adame, Anthony Ma, Shantele Marcum.
+   */
+  soiAgents: [
+    "Angel Angelov",
+    "Nicole Miller",
+    "Kate Frihse",
+    "Liza Rivera",
+    "Lynda Hwang",
+    "Susette Hein",
+    "Karen Lakes",
+    "Jamie Zahorobsky",
+    "Tamika Rutledge",
+    "Tamyra Roberts",
+  ],
+
+  /**
+   * Temporary sweep-order override (Mike, 30 Nov 2026). On audit days on or
+   * before this Pacific date (YYYY-MM-DD), sweepable leads owned by `soiAgents`
+   * go first, most overdue first within each group. After this date the order
+   * reverts to most overdue first across everyone. Nudges are not affected.
+   *
+   * 2026-12-04 is inclusive: the first sweep night is the 1 Dec audit (Tue),
+   * then 2–4 Dec (Wed–Fri). That's four sweep nights at 30 a night — enough
+   * to clear the opening SOI neglected backlog (~10 sweepable) and the ~58
+   * total sweepable backlog. Set to null to turn the override off immediately.
+   *
+   * Caps are unchanged: 30 per run, 10 per agent, 25 per pond, DNC routing
+   * to Missed Opportunities, warning grace, and sweepsStartOn still apply.
+   */
+  prioritizeSoiSweepsUntil: "2026-12-04",
 
   /** Where the over-the-cap list and the nightly would-be email go. */
   alertEmail: "mike@therolandteam.com",
@@ -126,11 +181,18 @@ export const rules = {
    * shape of our at-risk count running 4-8x Battr's and not draining, and of
    * Sphere reading 89 compliant against Battr's 356.
    *
+   * It was then 100, which cleared the 96-day window but was tight against a
+   * 90-day contact cadence: a call just outside 100 days was invisible, so a
+   * lead last worked ~99–149 days ago could be reported as never contacted
+   * (or with an inflated quiet stretch). Mike, 29 Nov 2026: everyone in the
+   * database should be contacted every three to four months, so the lookback
+   * is 150 days to leave margin around that cycle.
+   *
    * More history can only move a lead toward compliant (folding is monotonic),
    * so raising this narrows who can be flagged or swept; it never widens it.
    * The engine also refuses to run on less than longestCommWindowDays() + 4.
    */
-  activityLookbackDays: 100,
+  activityLookbackDays: 150,
 
   /**
    * Follow Up Boss refuses `/v1/textMessages` in bulk — the same 400 it gives
@@ -346,6 +408,38 @@ export const rules = {
    */
   requireWarningBeforeSweep: true,
 
+  /**
+   * The grace period between the warning and the sweep (docs/battr-rules.md §3a: "at
+   * least 3 days after the stamp, 2 for Hot Leads"). The warn-first interlock above only
+   * checks that a stamp EXISTS; without this a backlog lead already past its neglected
+   * line could be warned one night and swept the next. Added 28 Nov 2026. It can only
+   * hold a sweep back, never cause one. Set to 0 to switch off.
+   */
+  minDaysWarnedBeforeSweep: 3,
+  /** Lists whose grace is shorter (Hot Leads, 2/4: two days between warning and sweep). */
+  minDaysWarnedBeforeSweepByList: { 1144: 2 },
+
+  /**
+   * DNC SWEEPS (Mike, 30 Nov 2026): a lead whose phone is on a Do Not Call registry
+   * is swept into Missed Opportunities, not Money Time or Shark Tank, and is no
+   * longer skipped. DNC tags stay on the lead. Same warning, grace, nightly caps
+   * and most-overdue-first order as every other sweep. The Grokbot does not call
+   * out of Missed Opportunities (Mike, 30 Nov 2026). Set `dncSweepsToPond` to
+   * false to restore the 28 Nov exemption (never swept, still reported).
+   *
+   * Tags: the DNC-registry tags seen on the 94-lead would-be sweep list of 27 Nov 2026
+   * ("DNC REGISTERED" 30, "Y_DNC_REGISTRY_TRUE" 30, "DNC_Registered_Phone" 4, "DNC" 1).
+   * Deliberately NOT here: NOTEXT (text only), Unsubscribed / LISTING_ALERT_UNSUB (email
+   * only), NOCONTACT (its own rule below). Matched case-insensitively.
+   */
+  dncSweepExemption: {
+    enabled: true,
+    tags: ["DNC REGISTERED", "Y_DNC_REGISTRY_TRUE", "DNC_Registered_Phone", "DNC"],
+    minDaysSinceTouch: 30,
+  },
+  dncSweepsToPond: true,
+  dncSweepPond: "Missed Opportunities",
+
   // ------------------------------------------------------ inbound contact
   /**
    * A call or text FROM the lead counts as a touch and resets the clock.
@@ -445,6 +539,50 @@ export const rules = {
   ylopoReactivatedTag: "Ylopo_Reactivated",
 
   /**
+   * A text sent to a Zillow-connected lead does not go out as a normal text. Follow Up
+   * Boss relays it through Zillow, so it is never written to /v1/textMessages, /v1/calls, /v1/emails,
+   * /v1/notes or /v1/events. The ONLY trace is on the person record: `lastSentInboxAppMessage`
+   * (plus `lastInboxAppMessage`, `inboxAppMessagesSent`). Nothing counted it, so an agent could
+   * text a Zillow lead and be told the next morning they had not contacted it in 55 days
+   * (an agent, 27-28 Nov 2026, lead #100081: Zillow message 27 Nov 3:29 PM PT, still listed
+   * "way overdue — no contact in 56 days").
+   *
+   * Mike, 29 Nov 2026: any Zillow text counts as its own contact attempt, equivalent to a
+   * phone call. It resets the clock for nudges and sweeps, and it clears "waiting on a
+   * call back". FUB does not record who sent the message, so an automated Zillow message
+   * also counts. Gated on the `Zillow Connected` tag, the mechanism that routes the text
+   * through Zillow, so lastSentInboxAppMessage on any other kind of lead is left alone
+   * (Ylopo reactivations have their own rule). A message sent within
+   * `zillowInboxIgnoreFirstHours` of the lead being created is an instant reply to a new
+   * inquiry, not follow-up, and does not count. Narrowing only: it can clear a flag, never
+   * raise one. The nightly Summary counts the leads it saves.
+   */
+  zillowInboxCountsAsTouch: true,
+  zillowConnectedTag: "Zillow Connected",
+  zillowInboxIgnoreFirstHours: 2,
+
+  /**
+   * Automated texts from the Grokbot texting mechanism do NOT count as a contact
+   * attempt (Mike, 29 Nov 2026). Those leads stay eligible for nudges and sweeps.
+   *
+   * The mechanism is the n8n + Twilio workflow (see the separate grok-fub-texting
+   * package). It is not live yet: APPROVAL_MODE is still on, and the Twilio send
+   * and "Log FUB textMessages" nodes are disabled. When it is turned on, each
+   * outbound text is logged with POST /v1/textMessages and:
+   *   - externalLabel: "Twilio / Grok"  (the byline on the person's timeline)
+   *   - X-System: RolandTeamGrokTexting  (returned as systemName on the row)
+   *
+   * Live FUB text rows (29 Nov 2026) already carry `externalLabel` and `systemName`;
+   * native agent texts have both empty, so this match will not ignore a hand-sent
+   * text. Inbound texts are never excluded. If the live rows use a slightly
+   * different spelling, edit the two lists below. Set
+   * `grokbotTextDoesNotCountAsTouch: false` to count them as touches after all.
+   */
+  grokbotTextDoesNotCountAsTouch: true,
+  grokbotTextExternalLabels: ["Twilio / Grok"],
+  grokbotTextSystemNames: ["RolandTeamGrokTexting"],
+
+  /**
    * Ceiling on per-lead email lookups in the touch backfill. Same shape and
    * same reason as maxTextBackfill: FUB will not serve /v1/emails in bulk, so
    * the actionable shortlist is fetched one lead at a time, and a run that
@@ -458,6 +596,23 @@ export const rules = {
    * these leads are never swept for it.
    */
   unansweredInboundDays: 2,
+
+  /**
+   * Before a lead is listed as "waiting on a call back", its texts and emails are read
+   * person by person (FUB serves neither in bulk), so a text or a hand-written email the
+   * agent sent after the lead reached out clears it. Eric Graham, 24 Nov 2026: emailed
+   * two leads and was told again they had not been called back. Ceiling on lookups per
+   * night; a lead past it, or whose history cannot be read, stays listed (report only).
+   */
+  maxUnansweredLookups: 300,
+
+  /**
+   * Call rows from an AI calling system, logged on the lead under a team member's name.
+   * A 0-second INBOUND row from one of these (Speculo/Remi "Live Transfer ... Failed") is
+   * not the lead calling the team and is ignored as an inbound contact. Matched against
+   * the call's `systemName`, case-insensitively, and a note starting "Speculo AI".
+   */
+  aiCallSystems: ["Remi", "Speculo"],
 
   // ------------------------------------------------- the lead wrote back
   /**
@@ -540,6 +695,12 @@ export const rules = {
   sweepNote: (lead) =>
     `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
     `Previously assigned to ${lead.previousOwner || "unassigned"}. At Risk since ${lead.atRiskSince || "unknown"}.`,
+
+  /** Sweep note for a DNC-tagged lead. Tags are not removed; this is the reminder not to call. */
+  dncSweepNote: (lead) =>
+    `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
+    `This lead is tagged DNC — do not call. Previously assigned to ${lead.previousOwner || "unassigned"}. ` +
+    `At Risk since ${lead.atRiskSince || "unknown"}.`,
 };
 
 export default rules;

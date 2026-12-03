@@ -1,0 +1,240 @@
+{
+  "runId": "2026-11-29-bxii",
+  "timestamp": "2026-11-30T10:54:55.404Z",
+  "dry": false,
+  "sweeps": [],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 101427,
+      "name": "Janai Walker",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1497876,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101458,
+      "name": "Penelope Manaves",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1497877,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101498,
+      "name": "Dylan Lee Taylor",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1497878,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 41677,
+      "name": "Jerrel C",
+      "owner": "Eric Graham",
+      "source": "Listing Sign Call",
+      "noteId": 1497879,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 80506,
+      "name": "Carla Angela Steinhoff",
+      "owner": "Eric Graham",
+      "source": "Zillow Preferred",
+      "noteId": 1497880,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 70783,
+      "name": "Ana",
+      "owner": "Quetza Adame",
+      "source": "Zillow Preferred",
+      "noteId": 1497881,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 80680,
+      "name": "Gloria Abrigo Almero",
+      "owner": "Lynda Hwang",
+      "source": "Zillow Preferred",
+      "noteId": 1497882,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 80742,
+      "name": "Gerardo Garcia",
+      "owner": "Quetza Adame",
+      "source": "Zillow Preferred",
+      "noteId": 1497883,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 88201,
+      "name": "Robert Dragani",
+      "owner": "Patty Cierley",
+      "source": "ISA Transfer",
+      "noteId": 1497884,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100654,
+      "name": "Piscis",
+      "owner": "Quetza Adame",
+      "source": "Zillow Preferred",
+      "noteId": 1497885,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101424,
+      "name": "John Texeira",
+      "owner": "Kenny Chung",
+      "source": "YouTube",
+      "noteId": 1497886,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101754,
+      "name": "Jeanne Brownell",
+      "owner": "Anthony Ma",
+      "source": "Zillow Preferred",
+      "noteId": 1497887,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101769,
+      "name": "RICKY P. MEULIO",
+      "owner": "Anthony Ma",
+      "source": "Zillow Preferred",
+      "noteId": 1497888,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101772,
+      "name": "Laurie Gehlsen",
+      "owner": "Anthony Ma",
+      "source": "TheRolandTeam.com",
+      "noteId": 1497889,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101848,
+      "name": "Bob Sutter",
+      "owner": "Patty Cierley",
+      "source": "Zillow",
+      "noteId": 1497890,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 42683,
+      "name": "Kathleen Baca",
+      "owner": "Quetza Adame",
+      "source": "ISA Transfer",
+      "noteId": 1497891,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 97117,
+      "name": "Essex",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1497892,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101493,
+      "name": "Alex Sims",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1497893,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101528,
+      "name": "Michael Cohen",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1497894,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101661,
+      "name": "Mathew Barber",
+      "owner": "Anthony Ma",
+      "source": "Zillow Preferred",
+      "noteId": 1497895,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101823,
+      "name": "Bina Jhaveri",
+      "owner": "Shantele Marcum",
+      "source": "Zillow Preferred",
+      "noteId": 1497896,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    }
+  ]
+}
