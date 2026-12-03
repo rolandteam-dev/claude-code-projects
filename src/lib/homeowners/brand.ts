@@ -112,10 +112,3 @@ export function listUnsubscribeHeaders(token: string): Record<string, string> {
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
   };
 }
-
-/** List-Unsubscribe for a token-less transactional email (guide / rebate / cash-
- * offer ack): `mailto` only — there's no subscriber token to one-click, but the
- * header still satisfies providers and gives recipients an out. */
-export function listUnsubscribeMailtoHeaders(): Record<string, string> {
-  return { "List-Unsubscribe": `<mailto:${unsubMailto()}?subject=unsubscribe>` };
-}

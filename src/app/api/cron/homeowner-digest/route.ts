@@ -49,7 +49,9 @@ async function run(req: Request) {
   }
   // Per-homeowner cadence: re-mail once their last send is older than this many
   // days. 7 = weekly. The cron runs daily; each person is mailed at most once a week.
-  const days = Number(url.searchParams.get("days") ?? 7);
+  const daysParam = Number(url.searchParams.get("days") ?? 7);
+  // Guard a non-numeric ?days= (NaN); the cadence is weekly by default.
+  const days = Number.isFinite(daysParam) && daysParam > 0 ? daysParam : 7;
   const dryRun =
     url.searchParams.get("dryRun") === "1" || (via === "admin" && url.searchParams.get("send") !== "1");
 
@@ -84,7 +86,7 @@ async function run(req: Request) {
   // batch after the in-app filters run.
   const hasSegment = !!sources || engagedOnly || warmFirst;
   const fetchLimit = hasSegment ? Math.min(2000, Math.max(limit * 20, 500)) : limit;
-  const due = await store.listDueForEmail(Number.isFinite(days) ? days : 14, fetchLimit);
+  const due = await store.listDueForEmail(days, fetchLimit);
 
   // Enforce eligibility at send time so rows already in the table (out-of-state
   // / junk email) can never be mailed, independent of import-time filtering.
