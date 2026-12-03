@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { sendFubLead } from "@/lib/fub";
 import { agentPageSource, getAgentPage } from "@/content/agentPages";
+import { shouldSendAgentLeadConfirmation } from "@/lib/agentLead/confirmEmail";
+import { sendAgentLeadConfirmation } from "@/lib/agentLead/sendConfirmEmail";
 
 export const runtime = "nodejs";
 
@@ -34,7 +36,9 @@ export async function POST(req: Request) {
   }
 
   // Bots fill the hidden field; people never see it. Pretend it worked.
-  if (clean(d.company, 200)) return NextResponse.json({ ok: true });
+  // No CRM write and no confirmation email.
+  const honeypotFilled = Boolean(clean(d.company, 200));
+  if (honeypotFilled) return NextResponse.json({ ok: true });
 
   const agent = getAgentPage(clean(d.slug, 60));
   if (!agent) return NextResponse.json({ ok: false, error: "Unknown agent page." }, { status: 404 });
@@ -79,5 +83,25 @@ export async function POST(req: Request) {
     console.error("agent-lead: FUB send failed", { slug: agent.slug, reason: crm.reason });
     return NextResponse.json({ ok: false, error: "Something went wrong on our end. Please call us instead." }, { status: 502 });
   }
+
+  // Mail is a courtesy. A Resend problem must not turn a saved lead into an error.
+  if (shouldSendAgentLeadConfirmation({ fubSent: crm.sent, email, honeypotFilled })) {
+    try {
+      const mail = await sendAgentLeadConfirmation({
+        to: email,
+        leadFirst: firstName,
+        agent,
+      });
+      if (!mail.sent) {
+        console.error("agent-lead: confirmation email not sent", { slug: agent.slug, reason: mail.reason });
+      }
+    } catch (e) {
+      console.error("agent-lead: confirmation email failed", {
+        slug: agent.slug,
+        reason: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
   return NextResponse.json({ ok: true });
 }

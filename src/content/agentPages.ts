@@ -14,30 +14,35 @@ export type AgentPage = {
   name: string;
   /** Follow Up Boss user id the lead is assigned to. */
   fubUserId: number;
+  /**
+   * The agent's mailbox on therolandteam.com. The lead confirmation uses it
+   * as Reply-To, and as From when that domain is the verified Resend domain.
+   */
+  email: string;
 };
 
 export const agentPages: AgentPage[] = [
-  { slug: "eric-graham", name: "Eric Graham", fubUserId: 59 },
-  { slug: "patty-cierley", name: "Patty Cierley", fubUserId: 93 },
-  { slug: "kate-frihse", name: "Kate Frihse", fubUserId: 48 },
-  { slug: "anthony-ma", name: "Anthony Ma", fubUserId: 110 },
-  { slug: "sylvia-landa", name: "Sylvia Landa", fubUserId: 45 },
-  { slug: "nik-sharapov", name: "Nik Sharapov", fubUserId: 69 },
-  { slug: "kenny-chung", name: "Kenny Chung", fubUserId: 20 },
-  { slug: "jason-shawver", name: "Jason Shawver", fubUserId: 82 },
-  { slug: "lynda-hwang", name: "Lynda Hwang", fubUserId: 89 },
-  { slug: "misty-sumner", name: "Misty Sumner", fubUserId: 88 },
-  { slug: "karen-lakes", name: "Karen Lakes", fubUserId: 94 },
-  { slug: "martine-goldberg", name: "Martine Goldberg", fubUserId: 9 },
-  { slug: "quetza-adame", name: "Quetza Adame", fubUserId: 95 },
-  { slug: "shantele-marcum", name: "Shantele Marcum", fubUserId: 113 },
-  { slug: "angel-angelov", name: "Angel Angelov", fubUserId: 81 },
-  { slug: "nicole-miller", name: "Nicole Miller", fubUserId: 77 },
-  { slug: "liza-rivera", name: "Liza Rivera", fubUserId: 79 },
-  { slug: "susette-hein", name: "Susette Hein", fubUserId: 92 },
-  { slug: "jamie-zahorobsky", name: "Jamie Zahorobsky", fubUserId: 99 },
-  { slug: "tamika-rutledge", name: "Tamika Rutledge", fubUserId: 109 },
-  { slug: "tamyra-roberts", name: "Tamyra Roberts", fubUserId: 115 },
+  { slug: "eric-graham", name: "Eric Graham", fubUserId: 59, email: "eric@therolandteam.com" },
+  { slug: "patty-cierley", name: "Patty Cierley", fubUserId: 93, email: "patty@therolandteam.com" },
+  { slug: "kate-frihse", name: "Kate Frihse", fubUserId: 48, email: "kate@therolandteam.com" },
+  { slug: "anthony-ma", name: "Anthony Ma", fubUserId: 110, email: "anthony@therolandteam.com" },
+  { slug: "sylvia-landa", name: "Sylvia Landa", fubUserId: 45, email: "sylvia@therolandteam.com" },
+  { slug: "nik-sharapov", name: "Nik Sharapov", fubUserId: 69, email: "nik@therolandteam.com" },
+  { slug: "kenny-chung", name: "Kenny Chung", fubUserId: 20, email: "kenny@therolandteam.com" },
+  { slug: "jason-shawver", name: "Jason Shawver", fubUserId: 82, email: "jasonshawver@therolandteam.com" },
+  { slug: "lynda-hwang", name: "Lynda Hwang", fubUserId: 89, email: "lynda@therolandteam.com" },
+  { slug: "misty-sumner", name: "Misty Sumner", fubUserId: 88, email: "misty@therolandteam.com" },
+  { slug: "karen-lakes", name: "Karen Lakes", fubUserId: 94, email: "karen@therolandteam.com" },
+  { slug: "martine-goldberg", name: "Martine Goldberg", fubUserId: 9, email: "martine@therolandteam.com" },
+  { slug: "quetza-adame", name: "Quetza Adame", fubUserId: 95, email: "quetza@therolandteam.com" },
+  { slug: "shantele-marcum", name: "Shantele Marcum", fubUserId: 113, email: "shantele@therolandteam.com" },
+  { slug: "angel-angelov", name: "Angel Angelov", fubUserId: 81, email: "angel@therolandteam.com" },
+  { slug: "nicole-miller", name: "Nicole Miller", fubUserId: 77, email: "nicole@therolandteam.com" },
+  { slug: "liza-rivera", name: "Liza Rivera", fubUserId: 79, email: "liza@therolandteam.com" },
+  { slug: "susette-hein", name: "Susette Hein", fubUserId: 92, email: "susette@therolandteam.com" },
+  { slug: "jamie-zahorobsky", name: "Jamie Zahorobsky", fubUserId: 99, email: "jamie@therolandteam.com" },
+  { slug: "tamika-rutledge", name: "Tamika Rutledge", fubUserId: 109, email: "tamikanicole@therolandteam.com" },
+  { slug: "tamyra-roberts", name: "Tamyra Roberts", fubUserId: 115, email: "tamyra@therolandteam.com" },
 ];
 
 export function getAgentPage(slug: string): AgentPage | undefined {
