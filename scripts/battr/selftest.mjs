@@ -4604,6 +4604,125 @@ check("the state Battr owns is the state that went missing", () => {
   });
 }
 
+// ─── Nightly trigger: once-per-audit-day guard + Vercel dispatch ──────────────
+{
+  const N = await import("./nightly-guard.mjs");
+  const { mkdtempSync, existsSync: exists, readFileSync: read } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
+
+  const at = (iso) => new Date(iso);
+  // Vercel cron 03:00 UTC: 7 PM PST in winter, 8 PM PDT in summer.
+  const VERCEL_WINTER = at("2026-12-03T03:00:00Z"); // Wed 2 Dec, 7 PM PST
+  const VERCEL_SUMMER = at("2027-07-15T03:00:00Z"); // Wed 14 Jul, 8 PM PDT
+  const GH_SCHEDULE_WINTER = at("2026-12-03T02:00:00Z"); // 6 PM PST
+  const GH_LATE_GHOST = at("2026-12-01T18:20:47Z"); // the 1 Dec run: 10:20 AM PT
+
+  check("nightly guard: a 7 PM PT Vercel dispatch belongs to that evening (winter and summer)", () => {
+    assert.equal(N.nightlyDay(VERCEL_WINTER), "2026-12-02");
+    assert.equal(N.nightlyDay(VERCEL_SUMMER), "2027-07-14");
+    assert.equal(N.nightlyDay(GH_SCHEDULE_WINTER), "2026-12-02");
+    assert.equal(N.nightlyDay(at("2026-12-03T10:00:00Z")), "2026-12-02", "a 2 AM PT start is still that evening");
+  });
+
+  check("nightly guard: the first automated start of the day runs", () => {
+    for (const ev of [{ event: "schedule" }, { event: "workflow_dispatch", trigger: "vercel-cron" }]) {
+      const d = N.decideNightly({ ...ev, now: VERCEL_WINTER, markerExists: false });
+      assert.equal(d.run, true);
+      assert.equal(d.day, "2026-12-02");
+    }
+  });
+
+  check("nightly guard: a second automated start for the same day skips (late schedule after Vercel, or the reverse)", () => {
+    const lateSchedule = at("2026-12-03T08:30:00Z"); // 12:30 AM PT, still Dec 2's evening
+    assert.equal(N.nightlyDay(lateSchedule), "2026-12-02");
+    assert.equal(N.decideNightly({ event: "schedule", now: lateSchedule, markerExists: true }).run, false);
+    assert.equal(N.decideNightly({ event: "workflow_dispatch", trigger: "vercel-cron", now: VERCEL_WINTER, markerExists: true }).run, false);
+    assert.match(N.decideNightly({ event: "schedule", now: lateSchedule, markerExists: true }).reason, /already ran/);
+  });
+
+  check("nightly guard: a stale GitHub schedule (7 AM-5 PM PT) skips, so it cannot take the next day's slot", () => {
+    const d = N.decideNightly({ event: "schedule", now: GH_LATE_GHOST, markerExists: false });
+    assert.equal(d.run, false);
+    assert.match(d.reason, /stale/);
+    assert.equal(N.isStaleStart(at("2026-12-02T14:59:00Z")), false, "6:59 AM PT is still last night");
+    assert.equal(N.isStaleStart(at("2026-12-02T15:00:00Z")), true, "7:00 AM PT is not");
+    assert.equal(N.isStaleStart(at("2026-12-03T00:59:00Z")), true, "4:59 PM PT is not tonight yet");
+    assert.equal(N.isStaleStart(at("2026-12-03T01:00:00Z")), false, "5 PM PT is");
+    assert.equal(N.isStaleStart(VERCEL_SUMMER), false);
+  });
+
+  check("nightly guard: a person pressing Run workflow is never blocked", () => {
+    for (const now of [GH_LATE_GHOST, VERCEL_WINTER]) {
+      const d = N.decideNightly({ event: "workflow_dispatch", trigger: "manual", now, markerExists: true });
+      assert.equal(d.run, true);
+      assert.equal(N.decideNightly({ event: "workflow_dispatch", trigger: "", now, markerExists: true }).run, true);
+    }
+  });
+
+  check("nightly guard: CLI writes the marker, then a second check for that day says skip", () => {
+    const dir = mkdtempSync(join(tmpdir(), "battr-guard-"));
+    const run = (mode, env) =>
+      execFileSync("node", [join(HERE, "nightly-guard.mjs"), mode], {
+        env: { ...process.env, BATTR_LOG_DIR: dir, BATTR_NOW: VERCEL_WINTER.toISOString(), GITHUB_EVENT_NAME: "workflow_dispatch", BATTR_TRIGGER: "vercel-cron", GITHUB_OUTPUT: join(dir, "out.txt"), ...env },
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    try {
+      run("check");
+      assert.match(read(join(dir, "out.txt"), "utf8"), /run=true\naudit_day=2026-12-02\n/);
+      run("mark", { BATTR_AUDIT_DAY: "2026-12-02", BATTR_LIVE: "true", GITHUB_RUN_ID: "123" });
+      const marker = JSON.parse(read(join(dir, "nightly", "2026-12-02.json"), "utf8"));
+      assert.equal(marker.auditDay, "2026-12-02");
+      assert.equal(marker.live, true);
+      assert.equal(marker.trigger, "vercel-cron");
+      rmSync(join(dir, "out.txt"));
+      run("check", { GITHUB_EVENT_NAME: "schedule", BATTR_TRIGGER: "", BATTR_NOW: "2026-12-03T08:00:00Z" });
+      assert.match(read(join(dir, "out.txt"), "utf8"), /run=false\naudit_day=2026-12-02\n/, "a late schedule for the same evening skips");
+      rmSync(join(dir, "out.txt"));
+      run("check", { BATTR_NOW: "2026-12-04T03:00:00Z" });
+      assert.match(read(join(dir, "out.txt"), "utf8"), /run=true\naudit_day=2026-12-03\n/, "the next evening is a new day");
+      assert.ok(exists(join(dir, "nightly", "2026-12-02.json")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  check("nightly trigger: workflow wiring — dispatch input, guard job, concurrency, schedule kept", () => {
+    const wf = read(join(ROOT, ".github", "workflows", "battr-audit.yml"), "utf8");
+    assert.match(wf, /workflow_dispatch:/);
+    assert.match(wf, /schedule:\s*\n\s*- cron: "0 2 \* \* \*"/, "the GitHub schedule stays as a backup");
+    assert.match(wf, /trigger:\s*\n\s*description:[^\n]*\n\s*type: choice\s*\n\s*default: "manual"[\s\S]*?- "vercel-cron"/);
+    assert.match(wf, /concurrency:\s*\n\s*group: battr-audit\s*\n\s*cancel-in-progress: false/);
+    assert.match(wf, /\n  guard:[\s\S]*node scripts\/battr\/nightly-guard\.mjs check/);
+    assert.match(wf, /\n  audit:\s*\n\s*needs: guard\s*\n\s*if: needs\.guard\.outputs\.run == 'true'/);
+    assert.match(wf, /node scripts\/battr\/nightly-guard\.mjs mark/);
+    // The Vercel dispatch honors the BATTR_LIVE repo variable like the schedule, and cannot go live by itself.
+    assert.match(wf, /BATTR_LIVE: \$\{\{ inputs\.mode == 'live' \|\| \(\(github\.event_name == 'schedule' \|\| inputs\.trigger == 'vercel-cron'\) && vars\.BATTR_LIVE == 'true'\) \}\}/);
+    // The marker is committed with the audit trail (it lives under battr-logs/).
+    assert.match(wf, /git add battr-logs\//);
+  });
+
+  check("nightly trigger: Vercel cron entry and endpoint are wired and secured", () => {
+    const vj = JSON.parse(read(join(ROOT, "vercel.json"), "utf8"));
+    const entry = vj.crons.find((c) => c.path === "/api/cron/battr-trigger");
+    assert.ok(entry, "vercel.json has the cron");
+    assert.equal(entry.schedule, "0 3 * * *");
+    const route = read(join(ROOT, "src", "app", "api", "cron", "battr-trigger", "route.ts"), "utf8");
+    assert.match(route, /process\.env\.CRON_SECRET/);
+    assert.match(route, /timingSafeEqual/);
+    assert.match(route, /Bearer \$\{secret\}/);
+    assert.match(route, /GITHUB_DISPATCH_TOKEN/);
+    assert.match(route, /actions\/workflows\/\$\{WORKFLOW_FILE\}\/dispatches/);
+    assert.match(route, /WORKFLOW_FILE = "battr-audit\.yml"/);
+    assert.match(route, /trigger: "vercel-cron"/);
+    assert.match(route, /DEFAULT_REF = "main"/);
+    assert.doesNotMatch(route, /searchParams/, "the secret is never accepted in the URL");
+    assert.doesNotMatch(route, /console\.(log|error)\([^)]*\$\{(token|secret)\}/, "neither secret is ever logged");
+    assert.doesNotMatch(route, /json\([^)]*\b(token|secret)\b[^)]*\)/, "neither secret is ever returned");
+  });
+}
+
+
 console.log(`\n${passed} checks passed${process.exitCode ? " — with failures above" : ""}\n`);
 
 // ─── Reactivated Ylopo leads: match Battr (Mike, 6 Oct 2026) ─────────────────

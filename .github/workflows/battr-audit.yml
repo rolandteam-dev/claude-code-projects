@@ -6,6 +6,15 @@ name: Battr audit
 #
 # Runs at 7 PM PT, matching the time the paid Battr audit runs today.
 #
+# TRIGGERS (any of them may start the nightly run; the guard job makes that safe):
+#   1. Vercel cron -> /api/cron/battr-trigger -> workflow_dispatch with
+#      trigger=vercel-cron, at 03:00 UTC. The reliable one. Setup: docs/battr-nightly-trigger.md
+#   2. GitHub `schedule` below. Backup only: GitHub starts these hours late or skips them.
+#   3. A person pressing "Run workflow" (trigger=manual): never guarded.
+# The `guard` job lets an automated start through once per audit day, and refuses a
+# stale one (started 7 AM-5 PM PT, i.e. last night's slot arriving late). See
+# scripts/battr/nightly-guard.mjs.
+#
 # SAFETY: this is a DRY RUN unless the repository variable BATTR_LIVE is set to
 # "true" (Settings → Secrets and variables → Actions → Variables). Leave it unset
 # to shadow the paid product for a few weeks and compare the numbers first.
@@ -36,6 +45,13 @@ on:
         description: "Run id to reverse (undo only) — e.g. 2026-09-14-mzl3, from the bottom of that run's report"
         type: string
         required: false
+      trigger:
+        description: "Who started this. Leave as manual. 'vercel-cron' is sent by the Vercel nightly trigger: it gets the once-per-day guard and honors the BATTR_LIVE repository variable, exactly like the schedule."
+        type: choice
+        default: "manual"
+        options:
+          - "manual"
+          - "vercel-cron"
       mode:
         description: "Run mode (audit only)"
         type: choice
@@ -72,7 +88,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Decides whether an AUTOMATED start (schedule or Vercel dispatch) should run.
+  # Manual starts always run. Reads the branch tip fresh, because a run queued
+  # behind another one must see the marker that run committed.
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.guard.outputs.run }}
+      audit_day: ${{ steps.guard.outputs.audit_day }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Once-per-audit-day check
+        id: guard
+        env:
+          BATTR_TRIGGER: ${{ inputs.trigger }}
+        run: node scripts/battr/nightly-guard.mjs check
+
   audit:
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     env:
       # Resolve the task ONCE, with a default.
@@ -87,7 +126,12 @@ jobs:
       # thing a schedule could sensibly mean.
       TASK: ${{ inputs.task || 'audit' }}
     steps:
+      # Branch tip, not the commit that triggered the run: a run that waited in
+      # the concurrency queue must start from the state (stage history, ownership,
+      # nightly marker) the run ahead of it committed.
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
 
       - uses: actions/setup-node@v5
         with:
@@ -211,13 +255,26 @@ jobs:
           # From address on the per-agent emails. Must be on a domain verified
           # in Resend, or Resend refuses the send.
           BATTR_REPORT_FROM: ${{ vars.BATTR_REPORT_FROM }}
-          # A manual run honors its own choice; the schedule honors the repo variable.
-          BATTR_LIVE: ${{ inputs.mode == 'live' || (github.event_name == 'schedule' && vars.BATTR_LIVE == 'true') }}
+          # A manual run honors its own choice; the schedule and the Vercel nightly
+          # dispatch honor the repo variable.
+          BATTR_LIVE: ${{ inputs.mode == 'live' || ((github.event_name == 'schedule' || inputs.trigger == 'vercel-cron') && vars.BATTR_LIVE == 'true') }}
         run: |
           node scripts/battr-audit.mjs \
             --stage="${{ inputs.stage || 'both' }}" \
             ${{ inputs.max_sweeps && format('--max-sweeps={0}', inputs.max_sweeps) || '' }} \
             ${{ inputs.only_id && format('--only={0}', inputs.only_id) || '' }}
+
+      # Marks this audit day done so a second automated start (late schedule +
+      # Vercel dispatch) skips instead of sweeping again. Written only after the
+      # audit step succeeded, and committed with the trail in the last step. Not written for
+      # a dry manual run or a single-lead test: those are not the night's batch.
+      - name: Mark the nightly audit done
+        if: env.TASK == 'audit' && !inputs.only_id && (github.event_name == 'schedule' || inputs.trigger == 'vercel-cron' || inputs.mode == 'live')
+        env:
+          BATTR_TRIGGER: ${{ inputs.trigger }}
+          BATTR_AUDIT_DAY: ${{ needs.guard.outputs.audit_day }}
+          BATTR_LIVE: ${{ inputs.mode == 'live' || ((github.event_name == 'schedule' || inputs.trigger == 'vercel-cron') && vars.BATTR_LIVE == 'true') }}
+        run: node scripts/battr/nightly-guard.mjs mark
 
       # The emergency brake. Reversing a sweep is a corrective action against
       # writes that already happened, so it is deliberately NOT gated on
