@@ -28,6 +28,16 @@ export const agentPages: AgentPage[] = [
   { slug: "lynda-hwang", name: "Lynda Hwang", fubUserId: 89 },
   { slug: "misty-sumner", name: "Misty Sumner", fubUserId: 88 },
   { slug: "karen-lakes", name: "Karen Lakes", fubUserId: 94 },
+  { slug: "martine-goldberg", name: "Martine Goldberg", fubUserId: 9 },
+  { slug: "quetza-adame", name: "Quetza Adame", fubUserId: 95 },
+  { slug: "shantele-marcum", name: "Shantele Marcum", fubUserId: 113 },
+  { slug: "angel-angelov", name: "Angel Angelov", fubUserId: 81 },
+  { slug: "nicole-miller", name: "Nicole Miller", fubUserId: 77 },
+  { slug: "liza-rivera", name: "Liza Rivera", fubUserId: 79 },
+  { slug: "susette-hein", name: "Susette Hein", fubUserId: 92 },
+  { slug: "jamie-zahorobsky", name: "Jamie Zahorobsky", fubUserId: 99 },
+  { slug: "tamika-rutledge", name: "Tamika Rutledge", fubUserId: 109 },
+  { slug: "tamyra-roberts", name: "Tamyra Roberts", fubUserId: 115 },
 ];
 
 export function getAgentPage(slug: string): AgentPage | undefined {

@@ -55,7 +55,7 @@ export async function POST(req: Request) {
   }
 
   const note = [
-    `Submitted the contact form on ${agent.name}'s page at therolandteam.com.`,
+    `Submitted ${agent.name}'s personal contact form.`,
     message ? `Message: ${message}` : "",
     page ? `Page: ${page}` : "",
   ]
