@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { homeownerStore } from "@/lib/homeowners/store";
-import { valueHome } from "@/lib/homeowners/nvValue";
+import { valueHome, backfillAction } from "@/lib/homeowners/nvValue";
+import { publicRecordsConfigured } from "@/lib/idx/publicRecords";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -79,30 +80,62 @@ async function run(req: Request) {
     });
   }
 
+  // Refuse to run without a configured provider. Otherwise every off-MLS home would
+  // return "not_in_mls" WITHOUT any real lookup and get marked value-checked — a
+  // 90-day cooldown across the whole backlog from a misconfiguration. (Dry-run above
+  // never marks, so it's allowed to preview the count regardless.)
+  if (!publicRecordsConfigured()) {
+    return NextResponse.json({
+      ok: false,
+      error:
+        "provider not configured — refusing to run so no home is marked value-checked without a real lookup. Set PROPERTY_DATA_PROVIDER + PROPERTY_DATA_API_KEY, then retry.",
+      needingValue,
+      perRun,
+      via,
+    });
+  }
+
   const batch = await store.listNeedingValue(perRun, recheckCutoffIso);
   const startedAt = Date.now();
   const timeBudgetMs = 50_000;
   let attempted = 0;
   let valued = 0;
-  let stillNone = 0;
+  let stillNone = 0; // definitively unvaluable → marked for the cooldown window
+  let skipped = 0; // left untouched (e.g. out_of_state)
+  let aborted = false;
+  let abortReason = "";
   const errors: string[] = [];
   for (const h of batch) {
     if (Date.now() - startedAt > timeBudgetMs) break; // stay inside the function limit
     attempted++;
+    let result;
     try {
-      const { estimate, facts } = await valueHome(h);
-      if (facts) await store.updateFacts(h.token, facts);
-      if (estimate) {
-        await store.addEstimate(h.token, estimate);
-        valued++;
-      } else {
-        // Couldn't value (no MLS, no public record, no AVM) — mark it so we skip it
-        // for REVALUE_RECHECK_DAYS instead of re-looking-it-up (and re-paying) next run.
-        await store.markValueChecked(h.token);
-        stillNone++;
-      }
+      result = await valueHome(h);
     } catch (e) {
-      errors.push(`${h.token}: ${String(e)}`);
+      // valueHome converts known provider outages to a reason; an unexpected throw
+      // is treated the same way — stop the run, do NOT mark this home.
+      aborted = true;
+      abortReason = `${h.token}: ${String(e).slice(0, 180)}`;
+      break;
+    }
+    if (result.facts) await store.updateFacts(h.token, result.facts);
+    const action = backfillAction(result);
+    if (action === "value" && result.estimate) {
+      await store.addEstimate(h.token, result.estimate);
+      valued++;
+    } else if (action === "abort") {
+      // Provider rate-limited / erroring / timed out / bad key — stop early and do
+      // NOT mark, so a transient outage never starts a cooldown or burns the batch.
+      aborted = true;
+      abortReason = result.detail ? `provider unavailable: ${result.detail}` : "provider unavailable";
+      break;
+    } else if (action === "cooldown") {
+      // Definitively unvaluable (no MLS, no public record, no AVM) — mark it so we
+      // skip it for REVALUE_RECHECK_DAYS instead of re-looking-it-up every run.
+      await store.markValueChecked(h.token);
+      stillNone++;
+    } else {
+      skipped++; // out_of_state etc — leave the row untouched
     }
   }
 
@@ -114,9 +147,17 @@ async function run(req: Request) {
     attempted,
     valued,
     stillNone,
+    skipped,
+    aborted,
+    ...(aborted ? { abortReason } : {}),
     recheckDays,
     remaining: Math.max(0, needingValue - valued - stillNone),
     via,
+    ...(aborted
+      ? {
+          note: "stopped early on a provider error/timeout/rate-limit — the home that failed was NOT marked value-checked; re-run after the provider recovers.",
+        }
+      : {}),
     errors: errors.slice(0, 10),
   });
 }
