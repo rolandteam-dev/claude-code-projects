@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# internal briefings / handoffs — kept out of this PUBLIC repo on purpose.
+# They consolidate the engine's security surface (auth gates, token derivation,
+# admin endpoints) into one document. Share them directly, not via git.
+HOMEOWNER_ENGINE_BRIEFING.md
+GROK_HANDOFF.md
