@@ -387,32 +387,107 @@ const memoryStore: HomeownerStore = {
   },
 };
 
+/** The configured connection string, under any of the names we accept:
+ * DATABASE_URL (generic), POSTGRES_URL (Vercel Postgres), POSTGRES_DATABASE_URL
+ * (Neon / the Vercel integration). */
+function databaseUrl(): string {
+  return (
+    process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_DATABASE_URL || ""
+  );
+}
+
+export const STORE_UNCONFIGURED =
+  "no database configured — set DATABASE_URL (or POSTGRES_URL / POSTGRES_DATABASE_URL) in Vercel; refusing to serve homeowner data from memory in production";
+
 /**
- * Returns the active store: Postgres when DATABASE_URL is configured, otherwise
- * the in-memory driver (dev / build / UI verification). Callers depend only on
- * the HomeownerStore interface, so the swap is invisible to them.
+ * The in-memory driver is for dev, tests and local UI work. It is allowed in a
+ * production deployment ONLY when someone asks for it by name
+ * (HOMEOWNER_STORE=memory), e.g. to click through the admin UI without a
+ * database. It is never selected by accident.
+ */
+function memoryAllowed(): boolean {
+  if (process.env.HOMEOWNER_STORE === "memory") return true;
+  return process.env.NODE_ENV !== "production";
+}
+
+export class StoreUnconfiguredError extends Error {
+  constructor(method: string) {
+    super(`homeownerStore().${method}() — ${STORE_UNCONFIGURED}`);
+    this.name = "StoreUnconfiguredError";
+  }
+}
+
+let loggedUnconfigured = false;
+
+/**
+ * The driver used in production when no database is configured: every method
+ * throws. It throws at the call rather than when the store is selected, because
+ * homeownerStore() is reached during rendering and route collection, and a
+ * module-time throw would take out pages (including the admin status page whose
+ * whole job is to tell you the database is missing) instead of the one operation
+ * that actually needed data.
+ */
+function unconfiguredStore(): HomeownerStore {
+  if (!loggedUnconfigured) {
+    loggedUnconfigured = true;
+    console.error(`[homeowners] ${STORE_UNCONFIGURED}`);
+  }
+  return new Proxy({} as HomeownerStore, {
+    get(_target, prop) {
+      // Must not look like a promise: `await homeownerStore()` would otherwise
+      // call then() and swallow the failure instead of surfacing it.
+      if (typeof prop !== "string" || prop === "then" || prop === "catch") return undefined;
+      return async () => {
+        throw new StoreUnconfiguredError(prop);
+      };
+    },
+  });
+}
+
+/**
+ * Returns the active store: Postgres when a connection string is configured,
+ * the in-memory driver where that is allowed (see memoryAllowed), and otherwise
+ * a driver whose every method throws StoreUnconfiguredError.
+ *
+ * What it deliberately no longer does is fall back to memory in production. That
+ * fallback was silent, and the thing it silently lost was an unsubscribe: a
+ * recipient opts out, the write lands in a per-instance Map, the instance is
+ * recycled, and we mail them again. Callers still depend only on the
+ * HomeownerStore interface.
  */
 export function homeownerStore(): HomeownerStore {
-  // Accept the common connection-string names: DATABASE_URL (generic),
-  // POSTGRES_URL (Vercel Postgres), and POSTGRES_DATABASE_URL (Neon/Vercel integration).
-  if (process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_DATABASE_URL) {
+  if (databaseUrl()) {
     // Lazy require so the pg client is never loaded in the in-memory path.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return (require("./postgres") as typeof import("./postgres")).postgresStore;
   }
-  return memoryStore;
+  if (memoryAllowed()) return memoryStore;
+  return unconfiguredStore();
 }
 
 /**
- * Which driver is active: "postgres" means homeowner data persists; "memory"
- * means the in-memory fallback is in use and NOTHING persists across requests
- * (no DATABASE_URL/POSTGRES_URL set). Surfaced on the admin status page so a
- * missing database is obvious at a glance.
+ * Which driver is active. "postgres" means homeowner data persists; "memory"
+ * means the in-memory driver is in use and NOTHING persists across requests;
+ * "unconfigured" means no database in production — reads and writes throw, and
+ * sends are blocked. Surfaced on the admin status page so a missing database is
+ * obvious at a glance. Pure: safe to call when the store itself would throw.
  */
-export function storeDriver(): "postgres" | "memory" {
-  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_DATABASE_URL
-    ? "postgres"
-    : "memory";
+export function storeDriver(): "postgres" | "memory" | "unconfigured" {
+  if (databaseUrl()) return "postgres";
+  return memoryAllowed() ? "memory" : "unconfigured";
+}
+
+/**
+ * null when it is safe to send, else why it is not. In production we require
+ * Postgres before mailing anyone, because every suppression signal we are
+ * obliged to honour — an unsubscribe, a hard bounce, a spam complaint — is a
+ * write. Without a database those writes do not outlive the instance that took
+ * them, so the next run mails the person who just opted out. In dev the memory
+ * driver is fine; sending is off there anyway.
+ */
+export function persistenceBlock(): string | null {
+  if (process.env.NODE_ENV !== "production") return null;
+  return storeDriver() === "postgres" ? null : STORE_UNCONFIGURED;
 }
 
 /** Digits-only last-10 of a US phone, or "" when it doesn't hold 10 digits.

@@ -76,7 +76,14 @@ export default async function EngineStatusPage({
   const sellerPerRun = num(process.env.SELLER_AUTO_MAX_PER_RUN, 25);
 
   // Exact pipeline numbers across the whole database (not a sample).
-  const { total, eligible, subscribed, dueNow, emailed7d } = await homeownerStore().pipelineStats(14);
+  // Tolerated failure on purpose: with no database in production the store
+  // throws, and this page is the one place that tells you so. It must render
+  // the red banner below rather than 500 and leave you guessing.
+  const stats = await homeownerStore()
+    .pipelineStats(14)
+    .catch(() => null);
+  const { total, eligible, subscribed, dueNow, emailed7d } =
+    stats ?? { total: 0, eligible: 0, subscribed: 0, dueNow: 0, emailed7d: 0 };
 
   const backfillDryRunHref = `/api/cron/seller-backfill?key=${encodeURIComponent(key)}&dryRun=1`;
 
@@ -94,7 +101,20 @@ export default async function EngineStatusPage({
 
       {/* Database health — the single most important fact. */}
       {(() => {
-        const persisting = storeDriver() === "postgres";
+        const driver = storeDriver();
+        const persisting = driver === "postgres";
+        const headline =
+          driver === "postgres"
+            ? "Connected (Postgres) — data is persisting"
+            : driver === "memory"
+              ? "NOT connected — in-memory driver, data is NOT persisting"
+              : "NOT CONFIGURED — reads and writes are failing, and sends are blocked";
+        const detail =
+          driver === "postgres"
+            ? "Homeowner records, engagement, and email history are saved to Postgres."
+            : driver === "memory"
+              ? "The in-memory driver is active (no DATABASE_URL / POSTGRES_URL). Homeowner records, dashboards, engagement, and email history do NOT survive between requests — connect a Postgres database in Vercel to fix this."
+              : "No database is configured in a production deployment, so the engine refuses to serve homeowner data from memory: every read and write throws, and every email send is blocked. The numbers on this page are not real. Connect a Postgres database in Vercel (DATABASE_URL / POSTGRES_URL) to fix this.";
         return (
           <div
             className="mt-6 flex items-start gap-3 rounded-[12px] border p-4"
@@ -106,13 +126,9 @@ export default async function EngineStatusPage({
             <span className="mt-0.5 text-[1.1rem]">{persisting ? "🟢" : "🔴"}</span>
             <div>
               <div className="font-sans text-[0.9rem] font-semibold text-[var(--color-ink)]">
-                Database: {persisting ? "Connected (Postgres) — data is persisting" : "NOT connected — data is NOT persisting"}
+                Database: {headline}
               </div>
-              <div className="mt-0.5 font-sans text-[0.78rem] text-[var(--color-ink-soft)]">
-                {persisting
-                  ? "Homeowner records, engagement, and email history are saved to Postgres."
-                  : "The in-memory fallback is active (no DATABASE_URL / POSTGRES_URL). Homeowner records, dashboards, engagement, and email history do NOT survive between requests — connect a Postgres database in Vercel to fix this."}
-              </div>
+              <div className="mt-0.5 font-sans text-[0.78rem] text-[var(--color-ink-soft)]">{detail}</div>
             </div>
           </div>
         );
