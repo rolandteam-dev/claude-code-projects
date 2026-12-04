@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "battr:test": "node scripts/battr/selftest.mjs",
+    "homeowners:test": "node --experimental-strip-types --no-warnings --import ./scripts/homeowners/register.mjs scripts/homeowners/selftest.mjs",
     "offers:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/offers/selftest.mjs",
     "referral-watch:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/referral-watch/selftest.mjs",
     "referral-watch:import": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/referral-watch/import-audit.mjs",

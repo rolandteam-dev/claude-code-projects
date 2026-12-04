@@ -50,9 +50,19 @@ Optional hardening: set `MARKETING_HOSTS` (comma-separated luxury hosts) so that
 to the same path on the homeowner host. Left unset, nothing redirects (fail-open);
 API routes — crons, webhooks, the estimator — are never redirected either way.
 
+## Required before any send
+- `HOMEOWNER_POSTAL_ADDRESS` — the physical address printed in every email footer.
+  **Required. There is no default, and no send happens without it.** CAN-SPAM
+  requires a valid physical postal address in every commercial email, so an unset
+  value blocks the send (`sendBlock()` in `src/lib/homeowners/email.ts`) and the
+  caller gets `{sent:false, reason:"no postal address configured…"}`.
+  It used to default to the office street address — which fails in the one
+  direction that matters: the lease ends, the var is still unset, and every email
+  keeps printing an address the team no longer occupies. A **PO box or private
+  mailbox is fine**, and is exactly what CAN-SPAM contemplates. `POSTAL_ADDRESS`
+  is read as a shared fallback when a second engine mails from the same program.
+
 ## Optional homeowner overrides
-- `HOMEOWNER_POSTAL_ADDRESS` — the physical address printed in every email footer
-  (CAN-SPAM). Defaults to `5860 S Pecos Rd, Unit 300, Las Vegas, NV 89120`.
 - `HOMEOWNER_PHONE` — the number on every homeowner email, dashboard, unsubscribe
   page and portal card. Defaults to the Roland Team main line **(702) 830-9366**.
   Never point homeowner surfaces at `site.phone` — that is the luxury tracking
