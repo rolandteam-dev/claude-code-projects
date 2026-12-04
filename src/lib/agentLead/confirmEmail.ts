@@ -1,9 +1,9 @@
 /**
- * Confirmation note a lead receives after their agent-page form lands in
+ * Welcome note a lead receives after their agent-page form lands in
  * Follow Up Boss. Pure rendering and send policy: no network, no secrets.
  *
- * The copy is a short personal note. It stays free of street addresses,
- * emojis, dashes, and the word "broker".
+ * The copy stays free of street addresses, emojis, and the words "broker"
+ * and "brokered". The home-value address keeps the hyphen that is in its path.
  */
 
 /** Ten minutes. One confirmation per lead address inside this window. */
@@ -11,8 +11,16 @@ export const CONFIRM_WINDOW_MS = 10 * 60 * 1000;
 
 const sentAt = new Map<string, number>();
 
-export const AGENT_LEAD_CONFIRM_PARAGRAPH =
-  "Thanks for reaching out. I got your message and I will be in touch soon. If you want to reach me sooner, just reply to this email.";
+export const HOMES_URL = "https://www.therolandteam.com/homes";
+export const HOME_VALUE_URL = "https://www.therolandteam.com/home-value";
+
+const WELCOME = "Welcome to The Roland Team website, and thanks for signing up. I am glad you are here.";
+
+const BROWSE = `You can browse every home for sale at ${HOMES_URL}. To save favorites, first create your free account on the site using this same email. Then when a home catches your eye, tap the heart to save it. I can see what you save, so I will know what you like and can keep an eye out for you.`;
+
+const NEXT = `Whenever you are ready, you can schedule a tour right from any listing, or request a home evaluation at ${HOME_VALUE_URL} to see what your place is worth.`;
+
+const QUESTIONS = "Questions anytime? Just reply to this email.";
 
 export const AGENT_LEAD_CONFIRM_TEAM = "The Roland Team at LPT Realty";
 
@@ -22,14 +30,20 @@ export function plainLine(value: string): string {
 }
 
 export function agentLeadConfirmSubject(leadFirst: string): string {
-  return `Thanks for reaching out, ${plainLine(leadFirst)}`;
+  return `Welcome, ${plainLine(leadFirst)}`;
 }
 
 export function agentLeadConfirmText(leadFirst: string, agentName: string, agentEmail: string): string {
   return [
     `Hi ${plainLine(leadFirst)},`,
     "",
-    AGENT_LEAD_CONFIRM_PARAGRAPH,
+    WELCOME,
+    "",
+    BROWSE,
+    "",
+    NEXT,
+    "",
+    QUESTIONS,
     "",
     plainLine(agentName),
     AGENT_LEAD_CONFIRM_TEAM,
@@ -45,13 +59,25 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** Same words as the plain text, with paragraph breaks and a mailto link. */
+function link(url: string): string {
+  const safe = escapeHtml(url);
+  return `<a href="${safe}">${safe}</a>`;
+}
+
+/** Same words as the plain text. The two site URLs and the agent email are links. */
 export function agentLeadConfirmHtml(leadFirst: string, agentName: string, agentEmail: string): string {
   const email = agentEmail.trim().toLowerCase();
+  const first = escapeHtml(plainLine(leadFirst));
+  const name = escapeHtml(plainLine(agentName));
   return [
-    `<p>Hi ${escapeHtml(plainLine(leadFirst))},</p>`,
-    `<p>${escapeHtml(AGENT_LEAD_CONFIRM_PARAGRAPH)}</p>`,
-    `<p>${escapeHtml(plainLine(agentName))}<br>${escapeHtml(AGENT_LEAD_CONFIRM_TEAM)}<br><a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a></p>`,
+    `<div style="font-size:16px;line-height:1.5;color:#14161b;">`,
+    `<p style="margin:0 0 16px;">Hi ${first},</p>`,
+    `<p style="margin:0 0 16px;">${escapeHtml(WELCOME)}</p>`,
+    `<p style="margin:0 0 16px;">You can browse every home for sale at ${link(HOMES_URL)}. To save favorites, first create your free account on the site using this same email. Then when a home catches your eye, tap the heart to save it. I can see what you save, so I will know what you like and can keep an eye out for you.</p>`,
+    `<p style="margin:0 0 16px;">Whenever you are ready, you can schedule a tour right from any listing, or request a home evaluation at ${link(HOME_VALUE_URL)} to see what your place is worth.</p>`,
+    `<p style="margin:0 0 16px;">${escapeHtml(QUESTIONS)}</p>`,
+    `<p style="margin:0;">${name}<br>${escapeHtml(AGENT_LEAD_CONFIRM_TEAM)}<br><a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a></p>`,
+    `</div>`,
   ].join("");
 }
 
