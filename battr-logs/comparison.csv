@@ -72,3 +72,569 @@ date,source,list_id,list_name,total,compliant,at_risk,neglected
 2026-09-22,ours,1149,📖 Current & Upcoming Clients,475,141,9,325
 2026-09-22,ours,1150,🎤 AI TEXT REPLIES,8,5,1,2
 2026-09-22,ours,1105,❗Active Leads,0,0,0,0
+2026-09-22,battr,0,⭐️ Team Leads (combined),780,749,15,16
+2026-09-23,ours,0,⭐️ Team Leads (combined),802,530,270,2
+2026-09-23,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4072,146,66,3860
+2026-09-23,ours,1146,💛 Sphere & Past Clients,3337,81,0,3256
+2026-09-23,ours,1147,‼️ YLOPO IMPORTANT,120,48,15,57
+2026-09-23,ours,1148,🏹 Zillow Important,140,19,5,116
+2026-09-23,ours,1149,📖 Current & Upcoming Clients,479,156,13,310
+2026-09-23,ours,1150,🎤 AI TEXT REPLIES,9,5,1,3
+2026-09-23,ours,1105,❗Active Leads,0,0,0,0
+2026-09-24,ours,0,⭐️ Team Leads (combined),799,586,210,3
+2026-09-24,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4074,155,77,3842
+2026-09-24,ours,1146,💛 Sphere & Past Clients,3337,93,0,3244
+2026-09-24,ours,1147,‼️ YLOPO IMPORTANT,110,43,15,52
+2026-09-24,ours,1148,🏹 Zillow Important,143,24,3,116
+2026-09-24,ours,1149,📖 Current & Upcoming Clients,482,157,15,310
+2026-09-24,ours,1150,🎤 AI TEXT REPLIES,8,6,0,2
+2026-09-24,ours,1105,❗Active Leads,0,0,0,0
+2026-09-23,battr,0,⭐️ Team Leads (combined),766,748,14,4
+2026-09-24,ours,0,⭐️ Team Leads (combined),803,589,204,10
+2026-09-24,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4082,177,74,3831
+2026-09-24,ours,1146,💛 Sphere & Past Clients,3337,93,0,3244
+2026-09-24,ours,1147,‼️ YLOPO IMPORTANT,104,40,15,49
+2026-09-24,ours,1148,🏹 Zillow Important,141,26,3,112
+2026-09-24,ours,1149,📖 Current & Upcoming Clients,485,157,17,311
+2026-09-24,ours,1150,🎤 AI TEXT REPLIES,8,5,1,2
+2026-09-24,ours,1105,❗Active Leads,0,0,0,0
+2026-09-24,battr,0,⭐️ Team Leads (combined),430,407,20,3
+2026-09-25,ours,0,⭐️ Team Leads (combined),804,630,161,13
+2026-09-25,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4080,190,72,3818
+2026-09-25,ours,1146,💛 Sphere & Past Clients,3337,90,0,3247
+2026-09-25,ours,1147,‼️ YLOPO IMPORTANT,107,45,13,49
+2026-09-25,ours,1148,🏹 Zillow Important,106,28,1,77
+2026-09-25,ours,1149,📖 Current & Upcoming Clients,487,163,13,311
+2026-09-25,ours,1150,🎤 AI TEXT REPLIES,8,5,1,2
+2026-09-25,ours,1105,❗Active Leads,0,0,0,0
+2026-09-25,battr,0,⭐️ Team Leads (combined),769,731,35,3
+2026-09-27,ours,0,⭐️ Team Leads (combined),804,642,154,8
+2026-09-27,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4079,199,63,3817
+2026-09-27,ours,1146,💛 Sphere & Past Clients,3337,89,1,3247
+2026-09-27,ours,1147,‼️ YLOPO IMPORTANT,110,50,13,47
+2026-09-27,ours,1148,🏹 Zillow Important,104,29,1,74
+2026-09-27,ours,1149,📖 Current & Upcoming Clients,488,163,12,313
+2026-09-27,ours,1150,🎤 AI TEXT REPLIES,8,5,1,2
+2026-09-27,ours,1105,❗Active Leads,0,0,0,0
+2026-09-26,battr,0,⭐️ Team Leads (combined),768,,19,
+2026-09-28,ours,0,⭐️ Team Leads (combined),802,704,89,9
+2026-09-28,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4080,198,59,3823
+2026-09-28,ours,1146,💛 Sphere & Past Clients,3336,157,15,3164
+2026-09-28,ours,1147,‼️ YLOPO IMPORTANT,106,45,16,45
+2026-09-28,ours,1148,🏹 Zillow Important,105,27,2,76
+2026-09-28,ours,1149,📖 Current & Upcoming Clients,490,156,18,316
+2026-09-28,ours,1150,🎤 AI TEXT REPLIES,10,4,2,4
+2026-09-28,ours,1105,❗Active Leads,0,0,0,0
+2026-09-27,battr,0,⭐️ Team Leads (combined),768,,14,
+2026-09-28,ours,0,⭐️ Team Leads (combined),810,711,87,12
+2026-09-28,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4083,215,56,3812
+2026-09-28,ours,1146,💛 Sphere & Past Clients,3336,156,17,3163
+2026-09-28,ours,1147,‼️ YLOPO IMPORTANT,112,45,17,50
+2026-09-28,ours,1148,🏹 Zillow Important,108,24,7,77
+2026-09-28,ours,1149,📖 Current & Upcoming Clients,487,151,22,314
+2026-09-28,ours,1150,🎤 AI TEXT REPLIES,11,4,2,5
+2026-09-28,ours,1105,❗Active Leads,0,0,0,0
+2026-09-29,ours,0,⭐️ Team Leads (combined),807,720,86,1
+2026-09-29,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4084,222,54,3808
+2026-09-29,ours,1146,💛 Sphere & Past Clients,3337,156,3,3178
+2026-09-29,ours,1147,‼️ YLOPO IMPORTANT,111,43,18,50
+2026-09-29,ours,1148,🏹 Zillow Important,104,18,13,73
+2026-09-29,ours,1149,📖 Current & Upcoming Clients,487,143,18,326
+2026-09-29,ours,1150,🎤 AI TEXT REPLIES,12,5,1,6
+2026-09-29,ours,1105,❗Active Leads,0,0,0,0
+2026-09-30,ours,0,⭐️ Team Leads (combined),819,732,87,0
+2026-09-30,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4084,244,32,3808
+2026-09-30,ours,1146,💛 Sphere & Past Clients,3340,152,8,3180
+2026-09-30,ours,1147,‼️ YLOPO IMPORTANT,113,47,17,49
+2026-09-30,ours,1148,🏹 Zillow Important,149,23,10,116
+2026-09-30,ours,1149,📖 Current & Upcoming Clients,487,148,15,324
+2026-09-30,ours,1150,🎤 AI TEXT REPLIES,14,7,1,6
+2026-09-30,ours,1105,❗Active Leads,0,0,0,0
+2026-09-29,battr,0,⭐️ Team Leads (combined),778,,11,17
+2026-09-30,battr,0,⭐️ Team Leads (combined),773,,12,3
+2026-10-01,battr,0,⭐️ Team Leads (combined),777,,17,3
+2026-10-01,ours,0,⭐️ Team Leads (combined),821,732,87,2
+2026-10-01,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4086,253,38,3795
+2026-10-01,ours,1146,💛 Sphere & Past Clients,3340,151,8,3181
+2026-10-01,ours,1147,‼️ YLOPO IMPORTANT,122,54,17,51
+2026-10-01,ours,1148,🏹 Zillow Important,146,22,9,115
+2026-10-01,ours,1149,📖 Current & Upcoming Clients,489,145,18,326
+2026-10-01,ours,1150,🎤 AI TEXT REPLIES,14,7,1,6
+2026-10-01,ours,1105,❗Active Leads,0,0,0,0
+2026-10-02,ours,0,⭐️ Team Leads (combined),819,743,75,1
+2026-10-02,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4088,288,48,3752
+2026-10-02,ours,1146,💛 Sphere & Past Clients,3341,226,8,3107
+2026-10-02,ours,1147,‼️ YLOPO IMPORTANT,115,52,16,47
+2026-10-02,ours,1148,🏹 Zillow Important,146,30,7,109
+2026-10-02,ours,1149,📖 Current & Upcoming Clients,493,160,32,301
+2026-10-02,ours,1150,🎤 AI TEXT REPLIES,11,7,0,4
+2026-10-02,ours,1105,❗Active Leads,0,0,0,0
+2026-10-03,ours,0,⭐️ Team Leads (combined),822,745,72,5
+2026-10-03,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4089,297,59,3733
+2026-10-03,ours,1146,💛 Sphere & Past Clients,3341,227,1,3113
+2026-10-03,ours,1147,‼️ YLOPO IMPORTANT,108,50,16,42
+2026-10-03,ours,1148,🏹 Zillow Important,147,30,4,113
+2026-10-03,ours,1149,📖 Current & Upcoming Clients,490,159,35,296
+2026-10-03,ours,1150,🎤 AI TEXT REPLIES,10,7,0,3
+2026-10-03,ours,1105,❗Active Leads,0,0,0,0
+2026-10-04,ours,0,⭐️ Team Leads (combined),824,738,78,8
+2026-10-04,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4090,292,67,3731
+2026-10-04,ours,1146,💛 Sphere & Past Clients,3341,228,0,3113
+2026-10-04,ours,1147,‼️ YLOPO IMPORTANT,112,56,14,42
+2026-10-04,ours,1148,🏹 Zillow Important,146,28,6,112
+2026-10-04,ours,1149,📖 Current & Upcoming Clients,488,152,34,302
+2026-10-04,ours,1150,🎤 AI TEXT REPLIES,9,7,0,2
+2026-10-04,ours,1105,❗Active Leads,0,0,0,0
+2026-10-05,ours,0,⭐️ Team Leads (combined),829,742,73,14
+2026-10-05,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4094,313,61,3720
+2026-10-05,ours,1146,💛 Sphere & Past Clients,3341,227,1,3113
+2026-10-05,ours,1147,‼️ YLOPO IMPORTANT,113,56,14,43
+2026-10-05,ours,1148,🏹 Zillow Important,148,26,8,114
+2026-10-05,ours,1149,📖 Current & Upcoming Clients,481,143,25,313
+2026-10-05,ours,1150,🎤 AI TEXT REPLIES,8,6,0,2
+2026-10-05,ours,1105,❗Active Leads,0,0,0,0
+2026-10-05,battr,0,⭐️ Team Leads (combined),779,,27,
+2026-10-04,battr,0,⭐️ Team Leads (combined),777,,26,
+2026-10-03,battr,0,⭐️ Team Leads (combined),774,,30,
+2026-10-06,battr,0,⭐️ Team Leads (combined),785,,19,17
+2026-10-06,ours,0,⭐️ Team Leads (combined),817,752,64,1
+2026-10-06,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4096,433,89,3574
+2026-10-06,ours,1146,💛 Sphere & Past Clients,3342,228,3,3111
+2026-10-06,ours,1147,‼️ YLOPO IMPORTANT,111,60,11,40
+2026-10-06,ours,1148,🏹 Zillow Important,148,25,8,115
+2026-10-06,ours,1149,📖 Current & Upcoming Clients,481,146,21,314
+2026-10-06,ours,1150,🎤 AI TEXT REPLIES,11,9,0,2
+2026-10-06,ours,1105,❗Active Leads,0,0,0,0
+2026-10-07,ours,0,⭐️ Team Leads (combined),806,752,54,0
+2026-10-07,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4107,427,114,3566
+2026-10-07,ours,1146,💛 Sphere & Past Clients,3342,228,4,3110
+2026-10-07,ours,1147,‼️ YLOPO IMPORTANT,109,59,12,38
+2026-10-07,ours,1148,🏹 Zillow Important,146,25,8,113
+2026-10-07,ours,1149,📖 Current & Upcoming Clients,485,149,15,321
+2026-10-07,ours,1150,🎤 AI TEXT REPLIES,11,9,0,2
+2026-10-07,ours,1105,❗Active Leads,0,0,0,0
+2026-10-07,battr,0,⭐️ Team Leads (combined),767,,14,10
+2026-10-08,ours,0,⭐️ Team Leads (combined),811,754,56,1
+2026-10-08,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4110,435,110,3565
+2026-10-08,ours,1146,💛 Sphere & Past Clients,3342,223,8,3111
+2026-10-08,ours,1147,‼️ YLOPO IMPORTANT,106,60,9,37
+2026-10-08,ours,1148,🏹 Zillow Important,145,25,8,112
+2026-10-08,ours,1149,📖 Current & Upcoming Clients,472,144,15,313
+2026-10-08,ours,1150,🎤 AI TEXT REPLIES,11,9,0,2
+2026-10-08,ours,1105,❗Active Leads,0,0,0,0
+2026-10-09,ours,0,⭐️ Team Leads (combined),816,762,53,1
+2026-10-09,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4112,429,122,3561
+2026-10-09,ours,1146,💛 Sphere & Past Clients,3343,224,6,3113
+2026-10-09,ours,1147,‼️ YLOPO IMPORTANT,108,61,10,37
+2026-10-09,ours,1148,🏹 Zillow Important,146,25,7,114
+2026-10-09,ours,1149,📖 Current & Upcoming Clients,472,144,14,314
+2026-10-09,ours,1150,🎤 AI TEXT REPLIES,11,9,0,2
+2026-10-09,ours,1105,❗Active Leads,0,0,0,0
+2026-10-10,ours,0,⭐️ Team Leads (combined),818,758,58,2
+2026-10-10,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,4113,410,142,3561
+2026-10-10,ours,1146,💛 Sphere & Past Clients,3343,210,19,3114
+2026-10-10,ours,1147,‼️ YLOPO IMPORTANT,111,68,8,35
+2026-10-10,ours,1148,🏹 Zillow Important,145,25,8,112
+2026-10-10,ours,1149,📖 Current & Upcoming Clients,471,144,18,309
+2026-10-10,ours,1150,🎤 AI TEXT REPLIES,11,9,0,2
+2026-10-10,ours,1105,❗Active Leads,0,0,0,0
+2026-10-11,ours,0,⭐️ Team Leads (combined),812,751,55,6
+2026-10-11,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2005,299,114,1592
+2026-10-11,ours,1146,💛 Sphere & Past Clients,3305,196,17,3092
+2026-10-11,ours,1147,‼️ YLOPO IMPORTANT,97,59,9,29
+2026-10-11,ours,1148,🏹 Zillow Important,144,23,9,112
+2026-10-11,ours,1149,📖 Current & Upcoming Clients,472,153,14,305
+2026-10-11,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-11,ours,1105,❗Active Leads,0,0,0,0
+2026-10-12,ours,0,⭐️ Team Leads (combined),817,752,58,7
+2026-10-12,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2006,314,121,1571
+2026-10-12,ours,1146,💛 Sphere & Past Clients,3306,243,18,3045
+2026-10-12,ours,1147,‼️ YLOPO IMPORTANT,100,57,11,32
+2026-10-12,ours,1148,🏹 Zillow Important,145,21,12,112
+2026-10-12,ours,1149,📖 Current & Upcoming Clients,473,153,13,307
+2026-10-12,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-12,ours,1105,❗Active Leads,0,0,0,0
+2026-10-13,ours,0,⭐️ Team Leads (combined),812,764,48,0
+2026-10-13,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2007,306,134,1567
+2026-10-13,ours,1146,💛 Sphere & Past Clients,3306,243,5,3058
+2026-10-13,ours,1147,‼️ YLOPO IMPORTANT,105,57,12,36
+2026-10-13,ours,1148,🏹 Zillow Important,146,21,9,116
+2026-10-13,ours,1149,📖 Current & Upcoming Clients,472,151,11,310
+2026-10-13,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-13,ours,1105,❗Active Leads,0,0,0,0
+2026-10-14,ours,0,⭐️ Team Leads (combined),819,769,50,0
+2026-10-14,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2009,293,146,1570
+2026-10-14,ours,1146,💛 Sphere & Past Clients,3306,243,4,3059
+2026-10-14,ours,1147,‼️ YLOPO IMPORTANT,101,56,13,32
+2026-10-14,ours,1148,🏹 Zillow Important,144,21,8,115
+2026-10-14,ours,1149,📖 Current & Upcoming Clients,470,157,9,304
+2026-10-14,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-14,ours,1105,❗Active Leads,0,0,0,0
+2026-10-15,ours,0,⭐️ Team Leads (combined),814,760,54,0
+2026-10-15,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2007,272,162,1573
+2026-10-15,ours,1146,💛 Sphere & Past Clients,3306,243,1,3062
+2026-10-15,ours,1147,‼️ YLOPO IMPORTANT,101,56,14,31
+2026-10-15,ours,1148,🏹 Zillow Important,110,18,6,86
+2026-10-15,ours,1149,📖 Current & Upcoming Clients,468,153,12,303
+2026-10-15,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-15,ours,1105,❗Active Leads,0,0,0,0
+2026-10-16,ours,0,⭐️ Team Leads (combined),820,760,60,0
+2026-10-16,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2008,267,164,1577
+2026-10-16,ours,1146,💛 Sphere & Past Clients,3306,237,7,3062
+2026-10-16,ours,1147,‼️ YLOPO IMPORTANT,105,58,13,34
+2026-10-16,ours,1148,🏹 Zillow Important,111,19,7,85
+2026-10-16,ours,1149,📖 Current & Upcoming Clients,467,151,16,300
+2026-10-16,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-16,ours,1105,❗Active Leads,0,0,0,0
+2026-10-17,ours,0,⭐️ Team Leads (combined),821,757,62,2
+2026-10-17,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2006,271,168,1567
+2026-10-17,ours,1146,💛 Sphere & Past Clients,3307,237,7,3063
+2026-10-17,ours,1147,‼️ YLOPO IMPORTANT,102,57,12,33
+2026-10-17,ours,1148,🏹 Zillow Important,116,19,9,88
+2026-10-17,ours,1149,📖 Current & Upcoming Clients,468,140,25,303
+2026-10-17,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-17,ours,1105,❗Active Leads,0,0,0,0
+2026-10-18,ours,0,⭐️ Team Leads (combined),825,748,73,4
+2026-10-18,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2011,256,181,1574
+2026-10-18,ours,1146,💛 Sphere & Past Clients,3307,237,7,3063
+2026-10-18,ours,1147,‼️ YLOPO IMPORTANT,107,58,14,35
+2026-10-18,ours,1148,🏹 Zillow Important,119,18,7,94
+2026-10-18,ours,1149,📖 Current & Upcoming Clients,469,128,33,308
+2026-10-18,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-18,ours,1105,❗Active Leads,0,0,0,0
+2026-10-19,ours,0,⭐️ Team Leads (combined),828,753,64,11
+2026-10-19,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2016,272,171,1573
+2026-10-19,ours,1146,💛 Sphere & Past Clients,3307,235,3,3069
+2026-10-19,ours,1147,‼️ YLOPO IMPORTANT,104,55,15,34
+2026-10-19,ours,1148,🏹 Zillow Important,115,23,5,87
+2026-10-19,ours,1149,📖 Current & Upcoming Clients,469,129,33,307
+2026-10-19,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-19,ours,1105,❗Active Leads,0,0,0,0
+2026-10-20,ours,0,⭐️ Team Leads (combined),821,753,68,0
+2026-10-20,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2018,269,181,1568
+2026-10-20,ours,1146,💛 Sphere & Past Clients,3307,235,2,3070
+2026-10-20,ours,1147,‼️ YLOPO IMPORTANT,106,58,11,37
+2026-10-20,ours,1148,🏹 Zillow Important,115,26,4,85
+2026-10-20,ours,1149,📖 Current & Upcoming Clients,471,133,28,310
+2026-10-20,ours,1150,🎤 AI TEXT REPLIES,6,5,0,1
+2026-10-20,ours,1105,❗Active Leads,0,0,0,0
+2026-10-21,ours,0,⭐️ Team Leads (combined),816,750,66,0
+2026-10-21,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2021,243,198,1580
+2026-10-21,ours,1146,💛 Sphere & Past Clients,3310,238,4,3068
+2026-10-21,ours,1147,‼️ YLOPO IMPORTANT,115,64,13,38
+2026-10-21,ours,1148,🏹 Zillow Important,116,34,6,76
+2026-10-21,ours,1149,📖 Current & Upcoming Clients,475,129,25,321
+2026-10-21,ours,1150,🎤 AI TEXT REPLIES,7,6,0,1
+2026-10-21,ours,1105,❗Active Leads,0,0,0,0
+2026-10-22,ours,0,⭐️ Team Leads (combined),821,753,66,2
+2026-10-22,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2019,237,188,1594
+2026-10-22,ours,1146,💛 Sphere & Past Clients,3311,233,7,3071
+2026-10-22,ours,1147,‼️ YLOPO IMPORTANT,116,61,14,41
+2026-10-22,ours,1148,🏹 Zillow Important,118,37,5,76
+2026-10-22,ours,1149,📖 Current & Upcoming Clients,474,127,21,326
+2026-10-22,ours,1150,🎤 AI TEXT REPLIES,6,6,0,0
+2026-10-22,ours,1105,❗Active Leads,0,0,0,0
+2026-10-23,ours,0,⭐️ Team Leads (combined),824,752,64,8
+2026-10-23,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2021,210,222,1589
+2026-10-23,ours,1146,💛 Sphere & Past Clients,3310,232,9,3069
+2026-10-23,ours,1147,‼️ YLOPO IMPORTANT,100,52,15,33
+2026-10-23,ours,1148,🏹 Zillow Important,117,38,4,75
+2026-10-23,ours,1149,📖 Current & Upcoming Clients,477,134,20,323
+2026-10-23,ours,1150,🎤 AI TEXT REPLIES,7,7,0,0
+2026-10-23,ours,1105,❗Active Leads,0,0,0,0
+2026-10-24,ours,0,⭐️ Team Leads (combined),825,740,76,9
+2026-10-24,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2024,200,235,1589
+2026-10-24,ours,1146,💛 Sphere & Past Clients,3310,229,10,3071
+2026-10-24,ours,1147,‼️ YLOPO IMPORTANT,110,58,16,36
+2026-10-24,ours,1148,🏹 Zillow Important,115,32,7,76
+2026-10-24,ours,1149,📖 Current & Upcoming Clients,479,125,23,331
+2026-10-24,ours,1150,🎤 AI TEXT REPLIES,7,7,0,0
+2026-10-24,ours,1105,❗Active Leads,0,0,0,0
+2026-10-25,ours,0,⭐️ Team Leads (combined),829,734,81,14
+2026-10-25,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2028,195,232,1601
+2026-10-25,ours,1146,💛 Sphere & Past Clients,3310,229,5,3076
+2026-10-25,ours,1147,‼️ YLOPO IMPORTANT,110,57,17,36
+2026-10-25,ours,1148,🏹 Zillow Important,114,30,9,75
+2026-10-25,ours,1149,📖 Current & Upcoming Clients,480,122,23,335
+2026-10-25,ours,1150,🎤 AI TEXT REPLIES,7,7,0,0
+2026-10-25,ours,1105,❗Active Leads,0,0,0,0
+2026-10-26,ours,0,⭐️ Team Leads (combined),837,737,84,16
+2026-10-26,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2027,202,219,1606
+2026-10-26,ours,1146,💛 Sphere & Past Clients,3311,228,5,3078
+2026-10-26,ours,1147,‼️ YLOPO IMPORTANT,110,56,19,35
+2026-10-26,ours,1148,🏹 Zillow Important,113,24,15,74
+2026-10-26,ours,1149,📖 Current & Upcoming Clients,481,123,23,335
+2026-10-26,ours,1150,🎤 AI TEXT REPLIES,6,6,0,0
+2026-10-26,ours,1105,❗Active Leads,0,0,0,0
+2026-10-27,ours,0,⭐️ Team Leads (combined),842,738,88,16
+2026-10-27,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2031,184,231,1616
+2026-10-27,ours,1146,💛 Sphere & Past Clients,3311,229,2,3080
+2026-10-27,ours,1147,‼️ YLOPO IMPORTANT,114,60,19,35
+2026-10-27,ours,1148,🏹 Zillow Important,114,25,13,76
+2026-10-27,ours,1149,📖 Current & Upcoming Clients,482,122,17,343
+2026-10-27,ours,1150,🎤 AI TEXT REPLIES,6,6,0,0
+2026-10-27,ours,1105,❗Active Leads,0,0,0,0
+2026-10-28,ours,0,⭐️ Team Leads (combined),902,800,86,16
+2026-10-28,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2119,266,231,1622
+2026-10-28,ours,1146,💛 Sphere & Past Clients,3312,229,4,3079
+2026-10-28,ours,1147,‼️ YLOPO IMPORTANT,117,57,23,37
+2026-10-28,ours,1148,🏹 Zillow Important,127,34,11,82
+2026-10-28,ours,1149,📖 Current & Upcoming Clients,489,134,13,342
+2026-10-28,ours,1150,🎤 AI TEXT REPLIES,5,4,1,0
+2026-10-28,ours,1105,❗Active Leads,0,0,0,0
+2026-10-29,ours,0,⭐️ Team Leads (combined),909,795,98,16
+2026-10-29,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2113,210,275,1628
+2026-10-29,ours,1146,💛 Sphere & Past Clients,3312,228,3,3081
+2026-10-29,ours,1147,‼️ YLOPO IMPORTANT,115,53,23,39
+2026-10-29,ours,1148,🏹 Zillow Important,123,33,7,83
+2026-10-29,ours,1149,📖 Current & Upcoming Clients,493,128,20,345
+2026-10-29,ours,1150,🎤 AI TEXT REPLIES,5,4,1,0
+2026-10-29,ours,1105,❗Active Leads,0,0,0,0
+2026-10-30,ours,0,⭐️ Team Leads (combined),907,781,111,15
+2026-10-30,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2114,201,265,1648
+2026-10-30,ours,1146,💛 Sphere & Past Clients,3314,226,7,3081
+2026-10-30,ours,1147,‼️ YLOPO IMPORTANT,117,55,24,38
+2026-10-30,ours,1148,🏹 Zillow Important,118,33,6,79
+2026-10-30,ours,1149,📖 Current & Upcoming Clients,493,122,24,347
+2026-10-30,ours,1150,🎤 AI TEXT REPLIES,5,4,1,0
+2026-10-30,ours,1105,❗Active Leads,0,0,0,0
+2026-10-31,ours,0,⭐️ Team Leads (combined),909,766,128,15
+2026-10-31,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2115,198,261,1656
+2026-10-31,ours,1146,💛 Sphere & Past Clients,3314,225,6,3083
+2026-10-31,ours,1147,‼️ YLOPO IMPORTANT,116,49,27,40
+2026-10-31,ours,1148,🏹 Zillow Important,114,28,11,75
+2026-10-31,ours,1149,📖 Current & Upcoming Clients,493,122,24,347
+2026-10-31,ours,1150,🎤 AI TEXT REPLIES,5,4,1,0
+2026-10-31,ours,1105,❗Active Leads,0,0,0,0
+2026-11-01,ours,0,⭐️ Team Leads (combined),909,754,140,15
+2026-11-01,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2114,192,257,1665
+2026-11-01,ours,1146,💛 Sphere & Past Clients,3314,224,6,3084
+2026-11-01,ours,1147,‼️ YLOPO IMPORTANT,118,48,31,39
+2026-11-01,ours,1148,🏹 Zillow Important,114,23,15,76
+2026-11-01,ours,1149,📖 Current & Upcoming Clients,501,129,13,359
+2026-11-01,ours,1150,🎤 AI TEXT REPLIES,5,4,1,0
+2026-11-01,ours,1105,❗Active Leads,0,0,0,0
+2026-11-02,ours,0,⭐️ Team Leads (combined),911,759,137,15
+2026-11-02,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2115,212,238,1665
+2026-11-02,ours,1146,💛 Sphere & Past Clients,3314,224,2,3088
+2026-11-02,ours,1147,‼️ YLOPO IMPORTANT,108,39,34,35
+2026-11-02,ours,1148,🏹 Zillow Important,113,26,10,77
+2026-11-02,ours,1149,📖 Current & Upcoming Clients,501,119,19,363
+2026-11-02,ours,1150,🎤 AI TEXT REPLIES,5,4,1,0
+2026-11-02,ours,1105,❗Active Leads,0,0,0,0
+2026-11-03,ours,0,⭐️ Team Leads (combined),912,759,137,16
+2026-11-03,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2113,216,235,1662
+2026-11-03,ours,1146,💛 Sphere & Past Clients,3315,224,2,3089
+2026-11-03,ours,1147,‼️ YLOPO IMPORTANT,109,41,32,36
+2026-11-03,ours,1148,🏹 Zillow Important,114,25,8,81
+2026-11-03,ours,1149,📖 Current & Upcoming Clients,502,118,22,362
+2026-11-03,ours,1150,🎤 AI TEXT REPLIES,6,5,1,0
+2026-11-03,ours,1105,❗Active Leads,0,0,0,0
+2026-11-04,ours,0,⭐️ Team Leads (combined),914,759,141,14
+2026-11-04,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2107,254,188,1665
+2026-11-04,ours,1146,💛 Sphere & Past Clients,3316,224,4,3088
+2026-11-04,ours,1147,‼️ YLOPO IMPORTANT,106,37,32,37
+2026-11-04,ours,1148,🏹 Zillow Important,115,24,7,84
+2026-11-04,ours,1149,📖 Current & Upcoming Clients,504,129,22,353
+2026-11-04,ours,1150,🎤 AI TEXT REPLIES,9,7,1,1
+2026-11-04,ours,1105,❗Active Leads,0,0,0,0
+2026-11-05,ours,0,⭐️ Team Leads (combined),915,758,144,13
+2026-11-05,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2106,251,162,1693
+2026-11-05,ours,1146,💛 Sphere & Past Clients,3316,222,6,3088
+2026-11-05,ours,1147,‼️ YLOPO IMPORTANT,110,40,33,37
+2026-11-05,ours,1148,🏹 Zillow Important,111,23,4,84
+2026-11-05,ours,1149,📖 Current & Upcoming Clients,509,135,14,360
+2026-11-05,ours,1150,🎤 AI TEXT REPLIES,9,8,1,0
+2026-11-05,ours,1105,❗Active Leads,0,0,0,0
+2026-11-06,ours,0,⭐️ Team Leads (combined),915,767,135,13
+2026-11-06,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2100,246,154,1700
+2026-11-06,ours,1146,💛 Sphere & Past Clients,3317,217,10,3090
+2026-11-06,ours,1147,‼️ YLOPO IMPORTANT,107,37,36,34
+2026-11-06,ours,1148,🏹 Zillow Important,113,29,2,82
+2026-11-06,ours,1149,📖 Current & Upcoming Clients,508,133,15,360
+2026-11-06,ours,1150,🎤 AI TEXT REPLIES,9,7,2,0
+2026-11-06,ours,1105,❗Active Leads,0,0,0,0
+2026-11-07,ours,0,⭐️ Team Leads (combined),919,759,147,13
+2026-11-07,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2101,234,136,1731
+2026-11-07,ours,1146,💛 Sphere & Past Clients,3317,217,7,3093
+2026-11-07,ours,1147,‼️ YLOPO IMPORTANT,104,34,36,34
+2026-11-07,ours,1148,🏹 Zillow Important,111,24,7,80
+2026-11-07,ours,1149,📖 Current & Upcoming Clients,510,126,20,364
+2026-11-07,ours,1150,🎤 AI TEXT REPLIES,9,7,2,0
+2026-11-07,ours,1105,❗Active Leads,0,0,0,0
+2026-11-08,ours,0,⭐️ Team Leads (combined),921,754,154,13
+2026-11-08,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2101,228,124,1749
+2026-11-08,ours,1146,💛 Sphere & Past Clients,3317,217,5,3095
+2026-11-08,ours,1147,‼️ YLOPO IMPORTANT,108,34,36,38
+2026-11-08,ours,1148,🏹 Zillow Important,107,22,8,77
+2026-11-08,ours,1149,📖 Current & Upcoming Clients,515,125,21,369
+2026-11-08,ours,1150,🎤 AI TEXT REPLIES,8,6,2,0
+2026-11-08,ours,1105,❗Active Leads,0,0,0,0
+2026-11-09,ours,0,⭐️ Team Leads (combined),924,757,154,13
+2026-11-09,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2102,226,118,1758
+2026-11-09,ours,1146,💛 Sphere & Past Clients,3318,218,0,3100
+2026-11-09,ours,1147,‼️ YLOPO IMPORTANT,110,29,43,38
+2026-11-09,ours,1148,🏹 Zillow Important,110,24,8,78
+2026-11-09,ours,1149,📖 Current & Upcoming Clients,518,127,18,373
+2026-11-09,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-09,ours,1105,❗Active Leads,0,0,0,0
+2026-11-10,ours,0,⭐️ Team Leads (combined),930,764,153,13
+2026-11-10,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2103,225,133,1745
+2026-11-10,ours,1146,💛 Sphere & Past Clients,3316,219,0,3097
+2026-11-10,ours,1147,‼️ YLOPO IMPORTANT,101,25,39,37
+2026-11-10,ours,1148,🏹 Zillow Important,118,15,12,91
+2026-11-10,ours,1149,📖 Current & Upcoming Clients,523,146,9,368
+2026-11-10,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-10,ours,1105,❗Active Leads,0,0,0,0
+2026-11-11,ours,0,⭐️ Team Leads (combined),938,768,158,12
+2026-11-11,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2106,214,123,1769
+2026-11-11,ours,1146,💛 Sphere & Past Clients,3316,216,5,3095
+2026-11-11,ours,1147,‼️ YLOPO IMPORTANT,108,30,40,38
+2026-11-11,ours,1148,🏹 Zillow Important,121,16,12,93
+2026-11-11,ours,1149,📖 Current & Upcoming Clients,521,144,5,372
+2026-11-11,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-11,ours,1105,❗Active Leads,0,0,0,0
+2026-11-12,ours,0,⭐️ Team Leads (combined),945,770,163,12
+2026-11-12,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2107,217,124,1766
+2026-11-12,ours,1146,💛 Sphere & Past Clients,3316,213,9,3094
+2026-11-12,ours,1147,‼️ YLOPO IMPORTANT,110,29,43,38
+2026-11-12,ours,1148,🏹 Zillow Important,122,23,12,87
+2026-11-12,ours,1149,📖 Current & Upcoming Clients,517,142,9,366
+2026-11-12,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-12,ours,1105,❗Active Leads,0,0,0,0
+2026-11-13,ours,0,⭐️ Team Leads (combined),946,772,162,12
+2026-11-13,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2103,210,115,1778
+2026-11-13,ours,1146,💛 Sphere & Past Clients,3317,211,13,3093
+2026-11-13,ours,1147,‼️ YLOPO IMPORTANT,116,33,47,36
+2026-11-13,ours,1148,🏹 Zillow Important,126,29,5,92
+2026-11-13,ours,1149,📖 Current & Upcoming Clients,515,151,12,352
+2026-11-13,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-13,ours,1105,❗Active Leads,0,0,0,0
+2026-11-14,ours,0,⭐️ Team Leads (combined),951,782,157,12
+2026-11-14,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2101,210,111,1780
+2026-11-14,ours,1146,💛 Sphere & Past Clients,3316,209,10,3097
+2026-11-14,ours,1147,‼️ YLOPO IMPORTANT,121,32,44,45
+2026-11-14,ours,1148,🏹 Zillow Important,139,34,3,102
+2026-11-14,ours,1149,📖 Current & Upcoming Clients,514,159,18,337
+2026-11-14,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-14,ours,1105,❗Active Leads,0,0,0,0
+2026-11-15,ours,0,⭐️ Team Leads (combined),954,777,165,12
+2026-11-15,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2106,217,107,1782
+2026-11-15,ours,1146,💛 Sphere & Past Clients,3316,206,9,3101
+2026-11-15,ours,1147,‼️ YLOPO IMPORTANT,117,29,42,46
+2026-11-15,ours,1148,🏹 Zillow Important,139,33,4,102
+2026-11-15,ours,1149,📖 Current & Upcoming Clients,515,147,32,336
+2026-11-15,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-15,ours,1105,❗Active Leads,0,0,0,0
+2026-11-16,ours,0,⭐️ Team Leads (combined),959,781,166,12
+2026-11-16,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2106,274,96,1736
+2026-11-16,ours,1146,💛 Sphere & Past Clients,3316,215,7,3094
+2026-11-16,ours,1147,‼️ YLOPO IMPORTANT,112,27,41,44
+2026-11-16,ours,1148,🏹 Zillow Important,143,33,7,103
+2026-11-16,ours,1149,📖 Current & Upcoming Clients,517,148,34,335
+2026-11-16,ours,1150,🎤 AI TEXT REPLIES,7,5,2,0
+2026-11-16,ours,1105,❗Active Leads,0,0,0,0
+2026-11-18,ours,0,⭐️ Team Leads (combined),2092,1015,1063,14
+2026-11-18,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2111,249,119,1743
+2026-11-18,ours,1146,💛 Sphere & Past Clients,3315,253,4,3058
+2026-11-18,ours,1147,‼️ YLOPO IMPORTANT,111,33,36,42
+2026-11-18,ours,1148,🏹 Zillow Important,142,35,13,94
+2026-11-18,ours,1149,📖 Current & Upcoming Clients,517,157,8,352
+2026-11-18,ours,1150,🎤 AI TEXT REPLIES,8,6,2,0
+2026-11-18,ours,1105,❗Active Leads,0,0,0,0
+2026-11-19,ours,0,⭐️ Team Leads (combined),990,808,171,11
+2026-11-19,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2112,204,159,1749
+2026-11-19,ours,1146,💛 Sphere & Past Clients,3316,257,4,3055
+2026-11-19,ours,1147,‼️ YLOPO IMPORTANT,104,26,38,40
+2026-11-19,ours,1148,🏹 Zillow Important,139,37,16,86
+2026-11-19,ours,1149,📖 Current & Upcoming Clients,513,155,4,354
+2026-11-19,ours,1150,🎤 AI TEXT REPLIES,8,6,2,0
+2026-11-19,ours,1105,❗Active Leads,0,0,0,0
+2026-11-20,ours,0,⭐️ Team Leads (combined),992,804,177,11
+2026-11-20,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2115,187,173,1755
+2026-11-20,ours,1146,💛 Sphere & Past Clients,3315,259,4,3052
+2026-11-20,ours,1147,‼️ YLOPO IMPORTANT,107,28,41,38
+2026-11-20,ours,1148,🏹 Zillow Important,137,36,12,89
+2026-11-20,ours,1149,📖 Current & Upcoming Clients,514,152,9,353
+2026-11-20,ours,1150,🎤 AI TEXT REPLIES,8,6,2,0
+2026-11-20,ours,1105,❗Active Leads,0,0,0,0
+2026-11-21,ours,0,⭐️ Team Leads (combined),990,786,193,11
+2026-11-21,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2120,189,174,1757
+2026-11-21,ours,1146,💛 Sphere & Past Clients,3315,263,3,3049
+2026-11-21,ours,1147,‼️ YLOPO IMPORTANT,115,31,38,46
+2026-11-21,ours,1148,🏹 Zillow Important,136,32,10,94
+2026-11-21,ours,1149,📖 Current & Upcoming Clients,521,144,24,353
+2026-11-21,ours,1150,🎤 AI TEXT REPLIES,8,6,2,0
+2026-11-21,ours,1105,❗Active Leads,0,0,0,0
+2026-11-22,ours,0,⭐️ Team Leads (combined),992,782,199,11
+2026-11-22,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2125,193,164,1768
+2026-11-22,ours,1146,💛 Sphere & Past Clients,3315,264,1,3050
+2026-11-22,ours,1147,‼️ YLOPO IMPORTANT,120,35,39,46
+2026-11-22,ours,1148,🏹 Zillow Important,133,27,12,94
+2026-11-22,ours,1149,📖 Current & Upcoming Clients,522,139,28,355
+2026-11-22,ours,1150,🎤 AI TEXT REPLIES,8,6,2,0
+2026-11-22,ours,1105,❗Active Leads,0,0,0,0
+2026-11-23,ours,0,⭐️ Team Leads (combined),990,790,191,9
+2026-11-23,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2127,197,160,1770
+2026-11-23,ours,1146,💛 Sphere & Past Clients,3315,265,1,3049
+2026-11-23,ours,1147,‼️ YLOPO IMPORTANT,120,35,35,50
+2026-11-23,ours,1148,🏹 Zillow Important,133,26,13,94
+2026-11-23,ours,1149,📖 Current & Upcoming Clients,525,131,35,359
+2026-11-23,ours,1150,🎤 AI TEXT REPLIES,8,7,1,0
+2026-11-23,ours,1105,❗Active Leads,0,0,0,0
+2026-11-24,ours,0,⭐️ Team Leads (combined),994,799,186,9
+2026-11-24,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2132,202,158,1772
+2026-11-24,ours,1146,💛 Sphere & Past Clients,3315,267,2,3046
+2026-11-24,ours,1147,‼️ YLOPO IMPORTANT,107,29,31,47
+2026-11-24,ours,1148,🏹 Zillow Important,130,21,19,90
+2026-11-24,ours,1149,📖 Current & Upcoming Clients,527,117,38,372
+2026-11-24,ours,1150,🎤 AI TEXT REPLIES,8,7,1,0
+2026-11-24,ours,1105,❗Active Leads,0,0,0,0
+2026-11-25,ours,0,⭐️ Team Leads (combined),1006,806,191,9
+2026-11-25,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2132,195,146,1791
+2026-11-25,ours,1146,💛 Sphere & Past Clients,3316,268,3,3045
+2026-11-25,ours,1147,‼️ YLOPO IMPORTANT,112,33,29,50
+2026-11-25,ours,1148,🏹 Zillow Important,129,18,17,94
+2026-11-25,ours,1149,📖 Current & Upcoming Clients,524,115,32,377
+2026-11-25,ours,1150,🎤 AI TEXT REPLIES,8,7,1,0
+2026-11-25,ours,1105,❗Active Leads,0,0,0,0
+2026-11-26,ours,0,⭐️ Team Leads (combined),1008,809,141,58
+2026-11-26,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2135,167,167,1801
+2026-11-26,ours,1146,💛 Sphere & Past Clients,3316,267,3,3046
+2026-11-26,ours,1147,‼️ YLOPO IMPORTANT,119,36,34,49
+2026-11-26,ours,1148,🏹 Zillow Important,130,19,14,97
+2026-11-26,ours,1149,📖 Current & Upcoming Clients,526,105,33,388
+2026-11-26,ours,1150,🎤 AI TEXT REPLIES,8,7,1,0
+2026-11-26,ours,1105,❗Active Leads,0,0,0,0
+2026-11-27,ours,0,⭐️ Team Leads (combined),1008,816,97,95
+2026-11-27,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2138,153,174,1811
+2026-11-27,ours,1146,💛 Sphere & Past Clients,3316,261,8,3047
+2026-11-27,ours,1147,‼️ YLOPO IMPORTANT,111,26,34,51
+2026-11-27,ours,1148,🏹 Zillow Important,126,18,7,101
+2026-11-27,ours,1149,📖 Current & Upcoming Clients,529,97,28,404
+2026-11-27,ours,1150,🎤 AI TEXT REPLIES,9,7,1,1
+2026-11-27,ours,1105,❗Active Leads,0,0,0,0
+2026-11-28,ours,0,⭐️ Team Leads (combined),1008,823,52,133
+2026-11-28,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2138,149,174,1815
+2026-11-28,ours,1146,💛 Sphere & Past Clients,3316,259,9,3048
+2026-11-28,ours,1147,‼️ YLOPO IMPORTANT,106,25,32,49
+2026-11-28,ours,1148,🏹 Zillow Important,114,17,5,92
+2026-11-28,ours,1149,📖 Current & Upcoming Clients,528,99,25,404
+2026-11-28,ours,1150,🎤 AI TEXT REPLIES,9,7,1,1
+2026-11-28,ours,1105,❗Active Leads,0,0,0,0
+2026-11-29,ours,0,⭐️ Team Leads (combined),1011,819,39,153
+2026-11-29,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2138,143,180,1815
+2026-11-29,ours,1146,💛 Sphere & Past Clients,3316,259,9,3048
+2026-11-29,ours,1147,‼️ YLOPO IMPORTANT,114,31,33,50
+2026-11-29,ours,1148,🏹 Zillow Important,116,14,10,92
+2026-11-29,ours,1149,📖 Current & Upcoming Clients,532,96,25,411
+2026-11-29,ours,1150,🎤 AI TEXT REPLIES,9,7,1,1
+2026-11-29,ours,1105,❗Active Leads,0,0,0,0
+2026-12-03,ours,0,⭐️ Team Leads (combined),1050,863,29,158
+2026-12-03,ours,1145,🗓️ CLEAN UP: Nurtures No Timeframe,2149,108,208,1833
+2026-12-03,ours,1146,💛 Sphere & Past Clients,3317,258,3,3056
+2026-12-03,ours,1147,‼️ YLOPO IMPORTANT,113,29,22,62
+2026-12-03,ours,1148,🏹 Zillow Important,158,25,5,128
+2026-12-03,ours,1149,📖 Current & Upcoming Clients,524,113,4,407
+2026-12-03,ours,1150,🎤 AI TEXT REPLIES,9,7,0,2
+2026-12-03,ours,1105,❗Active Leads,0,0,0,0

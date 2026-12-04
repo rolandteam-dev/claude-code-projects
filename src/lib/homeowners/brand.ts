@@ -8,21 +8,28 @@
 import { site } from "@/lib/site";
 
 /**
+ * The homeowner engine's home. Every email link, dashboard, portal invite and
+ * FUB "Home Dashboard" link lives here. Deliberately NOT site.url: that is the
+ * rolandluxury.com marketing site, and homeowners should never land on it.
+ */
+export const HOMEOWNER_ORIGIN = "https://home.therolandteam.com";
+
+/**
  * Resolve the public origin for homeowner links. Uses HOMEOWNER_BASE_URL when
- * it's set to a real https origin, otherwise the main site origin. Defensive on
+ * it's set to a real http(s) origin, otherwise HOMEOWNER_ORIGIN. Defensive on
  * purpose: a blank/whitespace value, or one that isn't a valid absolute URL,
- * falls back to site.url so links can never point at a dead host.
+ * falls back to the homeowner host — never to the luxury site.
  */
 function resolveBaseUrl(): string {
   const raw = (process.env.HOMEOWNER_BASE_URL ?? "").trim();
-  if (!raw) return site.url;
+  if (!raw) return HOMEOWNER_ORIGIN;
   const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
   try {
     const u = new URL(candidate);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return site.url;
+    if (u.protocol !== "http:" && u.protocol !== "https:") return HOMEOWNER_ORIGIN;
     return u.origin;
   } catch {
-    return site.url;
+    return HOMEOWNER_ORIGIN;
   }
 }
 
@@ -31,7 +38,14 @@ export const homeownerBrand = {
   legalName: "The Roland Team | LPT Realty",
   founder: site.founder,
   founderPhoto: site.founderPhoto,
-  phone: site.phone,
+  /**
+   * The Roland Team's main line. NOT site.phone — that is the rolandluxury.com
+   * tracking number and must stay on the luxury site. Every homeowner email,
+   * dashboard, unsubscribe page and client-portal card reads this.
+   * HOMEOWNER_PHONE overrides it (e.g. a dedicated call-tracking number for the
+   * email channel) without a code change.
+   */
+  phone: (process.env.HOMEOWNER_PHONE ?? "").trim() || "(702) 830-9366",
   email: site.email,
   brokerage: site.brokerage,
   /**
@@ -46,8 +60,62 @@ export const homeownerBrand = {
    * and an unset/blank value can never point links at a dead host.
    */
   baseUrl: resolveBaseUrl(),
+  /**
+   * Physical postal address printed in every homeowner email footer. CAN-SPAM
+   * requires a valid physical postal address in each commercial email; a brand
+   * name alone ("The Roland Team | LPT Realty") does not satisfy it.
+   * HOMEOWNER_POSTAL_ADDRESS overrides the default without a code change.
+   */
+  postalAddress:
+    (process.env.HOMEOWNER_POSTAL_ADDRESS ?? "").trim() ||
+    `${site.address.streetAddress}, Unit 300, ${site.address.addressLocality}, ${site.address.addressRegion} ${site.address.postalCode}`,
 } as const;
 
 export function dashboardUrl(token: string): string {
   return `${homeownerBrand.baseUrl.replace(/\/$/, "")}/dashboard/${token}`;
+}
+
+/**
+ * Single source of truth for the From header on EVERY email we send (value
+ * digest, welcome, cash offer, guides, rebate, agent alerts, internal reports).
+ * Driven entirely by one env var — HOMEOWNER_FROM_EMAIL — so moving the whole
+ * program to a dedicated sending subdomain (e.g. "Mike Roland
+ * <mike@mail.therolandteam.com>") is a Vercel env change with no code edit.
+ * Defaults to the personal sender on the verified root domain.
+ */
+export const DEFAULT_FROM_EMAIL = `${homeownerBrand.founder} <${homeownerBrand.email}>`;
+export function homeownerFrom(): string {
+  return (process.env.HOMEOWNER_FROM_EMAIL ?? "").trim() || DEFAULT_FROM_EMAIL;
+}
+
+/** Absolute one-click (RFC 8058) unsubscribe URL for a homeowner token. */
+export function unsubscribeUrl(token: string): string {
+  return `${homeownerBrand.baseUrl.replace(/\/$/, "")}/api/dashboard/unsubscribe?token=${encodeURIComponent(token)}`;
+}
+
+/** The mailbox a `List-Unsubscribe: mailto:` points at. Defaults to the reply
+ * inbox; point HOMEOWNER_UNSUB_MAILTO at a monitored/auto-processing address to
+ * fully automate mailto opt-outs. */
+function unsubMailto(): string {
+  return (process.env.HOMEOWNER_UNSUB_MAILTO ?? "").trim() || homeownerBrand.email;
+}
+
+/**
+ * RFC 8058 List-Unsubscribe headers for a tokened recurring email: a `mailto`
+ * AND the https one-click URL, plus List-Unsubscribe-Post so Gmail/Yahoo show a
+ * native one-click control. Their absence on marketing mail is a negative
+ * deliverability signal; the https POST handler lives on the unsubscribe route.
+ */
+export function listUnsubscribeHeaders(token: string): Record<string, string> {
+  return {
+    "List-Unsubscribe": `<mailto:${unsubMailto()}?subject=unsubscribe>, <${unsubscribeUrl(token)}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  };
+}
+
+/** List-Unsubscribe for a token-less transactional email (guide / rebate / cash-
+ * offer ack): `mailto` only — there's no subscriber token to one-click, but the
+ * header still satisfies providers and gives recipients an out. */
+export function listUnsubscribeMailtoHeaders(): Record<string, string> {
+  return { "List-Unsubscribe": `<mailto:${unsubMailto()}?subject=unsubscribe>` };
 }

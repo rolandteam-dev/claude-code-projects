@@ -14,14 +14,17 @@
  * through the home-value funnel never have one.
  */
 import { sendFubLead } from "@/lib/fub";
+import { dashboardUrl } from "./brand";
 import type { Homeowner } from "./store";
 
 export type HomeownerActivity =
   | "dashboard-view"
+  | "repeat-viewer"
   | "home-value-request"
   | "unsubscribe"
-  | "email-open"
-  | "email-click";
+  | "email-click"
+  | "email-bounce"
+  | "email-complaint";
 
 /**
  * How each activity lands in FUB.
@@ -41,6 +44,14 @@ const ACTIVITY: Record<
     tags: ["Homeowner Activity", "Dashboard View"],
     label: "Viewed their home value dashboard",
   },
+  "repeat-viewer": {
+    // A warmer signal than a single view — treat as seller intent so it can
+    // drive the agents' seller filters and a proactive-call task.
+    type: "Seller Inquiry",
+    source: "Home Value Dashboard",
+    tags: ["Homeowner Activity", "Repeat Viewer"],
+    label: "Checked their home value on 3+ days in the last week — actively watching",
+  },
   "home-value-request": {
     type: "Seller Inquiry",
     source: "Home Value Request",
@@ -53,17 +64,26 @@ const ACTIVITY: Record<
     tags: ["Homeowner Activity", "Unsubscribed"],
     label: "Unsubscribed from home value updates — do not email",
   },
-  "email-open": {
-    type: "General Inquiry",
-    source: "Home Value Email",
-    tags: ["Homeowner Activity", "Email Open"],
-    label: "Opened a home value email",
-  },
   "email-click": {
     type: "General Inquiry",
     source: "Home Value Email",
     tags: ["Homeowner Activity", "Email Click"],
     label: "Clicked through from a home value email",
+  },
+  // Deliverability suppression. The "Bounced" / "Unsubscribed" tags are what the
+  // FUB suppression sync (cron/fub-suppress-sync) and the seller send path read
+  // to stop mailing a contact, so an agent sees exactly why we went quiet.
+  "email-bounce": {
+    type: "General Inquiry",
+    source: "Email Deliverability",
+    tags: ["Homeowner Activity", "Bounced"],
+    label: "Email hard-bounced — address undeliverable, suppressed from future sends",
+  },
+  "email-complaint": {
+    type: "General Inquiry",
+    source: "Email Deliverability",
+    tags: ["Homeowner Activity", "Unsubscribed"],
+    label: "Reported our email as spam — suppressed and unsubscribed",
   },
 };
 
@@ -87,6 +107,11 @@ export async function sendHomeownerActivity(
 ): Promise<{ sent: boolean; reason?: string }> {
   if (!who.email) return { sent: false, reason: "missing_email" };
   const a = ACTIVITY[activity];
+  // Write the private dashboard link into a FUB custom field (if configured +
+  // we have the token), so agents can jump straight to the lead's dashboard.
+  const dashField = process.env.FUB_DASHBOARD_FIELD;
+  const customFields =
+    dashField && who.token ? { [dashField]: dashboardUrl(who.token) } : undefined;
   try {
     return await sendFubLead({
       firstName: who.firstName,
@@ -101,6 +126,7 @@ export async function sendHomeownerActivity(
       source: a.source,
       tags: a.tags,
       message: [a.label, extra].filter(Boolean).join("\n"),
+      customFields,
     });
   } catch (e) {
     return { sent: false, reason: String(e) };

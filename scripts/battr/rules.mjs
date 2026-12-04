@@ -26,6 +26,129 @@ export const rules = {
    */
   mode: "lists",
 
+  // ------------------------------------------------- safeguards (19 Nov 2026)
+  /**
+   * THE KILL SWITCH, IN CODE. While true the audit is a DRY RUN no matter what
+   * BATTR_LIVE says or which "mode" a manual run is started in: nothing is written
+   * to Follow Up Boss and no agent is emailed, and each night Mike is emailed what
+   * the run WOULD have done. Why it exists: the first live night read 1,063 leads at
+   * risk against Battr's 14 (Battr's last recorded night, 7 Oct), because texts and
+   * emails could not be read in bulk. Only `undo` still writes.
+   *
+   * OFF as of 22 Nov 2026 — Mike: "Yes, go live tonight." The audit now verifies every
+   * candidate person by person, holds what it cannot verify, caps what it does (50 a
+   * night, 10 per agent) and has run clean in dry run since 19 Nov. It writes when
+   * BATTR_LIVE is "true" (or a run is started in live mode). The brakes, fastest first:
+   *   - set the BATTR_LIVE repository variable to anything but "true" (the next run is dry);
+   *   - set this back to true (a PR);
+   *   - `undo` with a run id reverses a night's notes, stamps and sweeps.
+   * Setting the environment variable BATTR_FORCE_DRY_RUN=true forces a dry run for one
+   * invocation whatever this says (the self-test uses it to prove the switch still works).
+   */
+  forceDryRun: false,
+
+  /**
+   * Which rule set the nightly audit judges by.
+   *   "battr"    — Battr's six lists and thresholds exactly as they were (see
+   *                docs/battr-rules.md). THIS is the default until Mike says otherwise.
+   *   "extended" — Battr's plus the lists Mike asked for on 17 Nov 2026 (Met with
+   *                Customer 5/8, Appointment Set 5/8, Showing Homes 3/6, Submitting
+   *                Offers 2/never, Spoke with Customer without a timeframe 7/10,
+   *                Nurture without a timeframe 30/33, Lead/Attempted over 10 days
+   *                5/8, NOCONTACT to Missed Opportunities). Defined in lists.mjs
+   *                and kept; switched back on by setting this to "extended".
+   */
+  profile: "battr",
+
+  /**
+   * Pass 2 of the contact check. Every lead pass 1 (the bulk data) calls at risk or
+   * neglected is looked up PERSON BY PERSON — texts and emails — before anything is
+   * done with it. A lead whose history cannot be read is HELD and listed as
+   * unverified; "no data" is never read as "no contact".
+   */
+  maxVerifyLeads: 5000, // a ceiling on one night's lookups; leads past it are held as unverified
+  verifyPaceMs: 120, // pause between leads, on top of the client's 429 backoff
+  /** If more than this share of lookups fail the evidence source is down: hold everything. */
+  maxUnverifiedShare: 0.25,
+
+  /**
+   * Hard caps, nudges and sweeps alike. Over the TOTAL (counted before the per-agent
+   * limit) the run does nothing and emails Mike the list instead — 1,063 nudges is a
+   * fault, not a night's work. At or under it, no agent gets more than the per-agent
+   * limit in one night; the rest wait and are listed.
+   */
+  maxNudgesPerAgentPerNight: 10,
+  /**
+   * NUDGES ARE A BATCH, NOT A BREAKER (Mike, 22 Nov 2026, "warn the 50 most overdue each
+   * night"). Nothing has warned anyone since Battr stopped on 9 Oct, so ~150 leads are
+   * already past their line. They are warned 50 a night (10 per agent), the most overdue
+   * first, until the backlog is gone. Only a night over `maxNudgeBacklog` is treated as a
+   * fault — nothing is done and Mike is emailed the list (1,063 on 18 Nov was that).
+   */
+  maxNudgesPerNight: 50,
+  maxNudgeBacklog: 400,
+  maxSweepsPerAgentPerNight: 10,
+  /**
+   * SWEEPS ARE A BATCH TOO, NOT A BREAKER (Mike, 28 Nov 2026). On 27 Nov the would-be
+   * sweep list was 94 leads, so the old rule ("over 50, nothing moves") would have frozen
+   * every sweep night while the agent emails kept promising the leads would move. Now:
+   * over `maxSweepsPerNight`, the most overdue 50 are eligible tonight (still at most
+   * `maxSweepsPerAgentPerNight` per agent) and the rest wait for the next sweep night.
+   *
+   * The other caps still apply on top and are NOT raised by this: `maxSweepsPerRun` (30)
+   * and `maxSweepsPerPond` (25). Because 30 < 50, at most 30 leads actually move in one
+   * run until `maxSweepsPerRun` is raised; the nightly batch is the smaller of the two.
+   *
+   * `maxSweepBacklog`: a night with MORE eligible sweeps than this is treated as a fault
+   * (nothing moves, Mike gets the list), like `maxNudgeBacklog`. null = no such ceiling.
+   */
+  maxSweepsPerNight: 50,
+  maxSweepBacklog: null,
+
+  /**
+   * SOI (sphere-of-influence) agents. Mike, 30 Nov 2026. Their neglected
+   * company-provided leads are swept first on the opening nights, because most
+   * of these agents aren't logging in. Matched on the FUB "Assigned to" name,
+   * case-insensitively. Team Agents and any unlisted account keep ordinary
+   * priority (most overdue first) once the window below closes. Nudges are
+   * not reordered.
+   *
+   * Team Agents (ordinary priority): Nik Sharapov, Kenny Chung, Jason Shawver,
+   * Patty Cierley, Misty Sumner, Eric Graham, Martine Goldberg, Sylvia Landa,
+   * Quetza Adame, Anthony Ma, Shantele Marcum.
+   */
+  soiAgents: [
+    "Angel Angelov",
+    "Nicole Miller",
+    "Kate Frihse",
+    "Liza Rivera",
+    "Lynda Hwang",
+    "Susette Hein",
+    "Karen Lakes",
+    "Jamie Zahorobsky",
+    "Tamika Rutledge",
+    "Tamyra Roberts",
+  ],
+
+  /**
+   * Temporary sweep-order override (Mike, 30 Nov 2026). On audit days on or
+   * before this Pacific date (YYYY-MM-DD), sweepable leads owned by `soiAgents`
+   * go first, most overdue first within each group. After this date the order
+   * reverts to most overdue first across everyone. Nudges are not affected.
+   *
+   * 2026-12-04 is inclusive: the first sweep night is the 1 Dec audit (Tue),
+   * then 2–4 Dec (Wed–Fri). That's four sweep nights at 30 a night — enough
+   * to clear the opening SOI neglected backlog (~10 sweepable) and the ~58
+   * total sweepable backlog. Set to null to turn the override off immediately.
+   *
+   * Caps are unchanged: 30 per run, 10 per agent, 25 per pond, DNC routing
+   * to Missed Opportunities, warning grace, and sweepsStartOn still apply.
+   */
+  prioritizeSoiSweepsUntil: "2026-12-04",
+
+  /** Where the over-the-cap list and the nightly would-be email go. */
+  alertEmail: "mike@therolandteam.com",
+
   /** Team timezone — all "days since" math and day filters run in it. */
   timezone: "America/Los_Angeles",
 
@@ -48,9 +171,28 @@ export const rules = {
 
   /**
    * How far back to pull the activity feed when computing last-touch. Must be
-   * comfortably larger than neglectedDays or old leads look untouched.
+   * comfortably larger than the LONGEST list window, or old leads look untouched.
+   *
+   * This was 45, which was fine for the single 7/14 pair it was written for and
+   * wrong from the day per-list thresholds arrived: Quarterly Nurture and Sphere
+   * & Past Clients judge on 93/96 days. A lead called on a quarterly cadence 60
+   * days ago had no call inside 45 days of history, so it read as NEVER
+   * contacted — at risk on every run, and never able to clear. That is the
+   * shape of our at-risk count running 4-8x Battr's and not draining, and of
+   * Sphere reading 89 compliant against Battr's 356.
+   *
+   * It was then 100, which cleared the 96-day window but was tight against a
+   * 90-day contact cadence: a call just outside 100 days was invisible, so a
+   * lead last worked ~99–149 days ago could be reported as never contacted
+   * (or with an inflated quiet stretch). Mike, 29 Nov 2026: everyone in the
+   * database should be contacted every three to four months, so the lookback
+   * is 150 days to leave margin around that cycle.
+   *
+   * More history can only move a lead toward compliant (folding is monotonic),
+   * so raising this narrows who can be flagged or swept; it never widens it.
+   * The engine also refuses to run on less than longestCommWindowDays() + 4.
    */
-  activityLookbackDays: 45,
+  activityLookbackDays: 150,
 
   /**
    * Follow Up Boss refuses `/v1/textMessages` in bulk — the same 400 it gives
@@ -86,62 +228,76 @@ export const rules = {
   maxTextBackfill: 1000,
 
   /**
-   * MIKE'S CALL, DELIBERATELY LEFT OFF.
+   * MIKE'S CALL — ON as of 17 Nov 2026.
    *
    * With the backfill above, last-touch is complete for every lead the run
-   * would act on, so the reason sweeps are disabled no longer applies. But
-   * turning that into "sweeps may now proceed" takes the number of leads that
-   * can be swept from zero to non-zero, and that is not a change to make on
-   * anyone's behalf.
+   * would act on, so the reason sweeps were disabled no longer applies. Turning
+   * that into "sweeps may now proceed" takes the number of leads that can be
+   * swept from zero to non-zero, so it was held for Mike. Battr was cancelled
+   * (last run 9 Oct) and nothing has warned or swept since, so Mike turned it on.
    *
-   * Set this to true to let a run sweep on a backfilled touch index. Until
-   * then the report carries the correct at-risk and neglected counts — which
-   * is what makes it comparable to Battr's nightly emails — and still moves
-   * nothing.
+   * It is still safe by construction: a run writes only when BATTR_LIVE is true
+   * (or a run is started with mode "live"), sweeps are capped per run and per
+   * pond, and `undo <run id>` reverses a whole night — notes, stamps and sweeps.
+   * Set this back to false to hold sweeps and nudges again.
    */
-  sweepOnBackfilledTexts: false,
+  sweepOnBackfilledTexts: true,
 
   // ------------------------------------------------------------- sweep targets
   /**
-   * Where neglected leads land.
+   * Where neglected leads land. READ OFF BATTR'S RULE SCREEN, 23 Sep 2026.
    *
-   * UNCONFIRMED, and the one departure from Battr most likely to be wrong.
+   * "Pond Assignments" — 2 rules, evaluated top to bottom:
    *
-   * Battr's neglected email of 10 Sep 2026 carries an `Assignment Target Type`
-   * and `Assignment Target Name` for every lead it moved. All four that night
-   * read **Pond / Shark Tank**. Not one went to Money Time.
+   *     1. Money Time (Leads No More than 10 Days Old)   Created Days Ago < 11
+   *     2. Shark Tank (>10 Days)                         Created Days Ago > 10
    *
-   * The 25-lead split below was inferred from Money Time appearing in older
-   * audit mail; it was never read off Battr's rule screen, and Battr's own
-   * config resolves the target through an assignment rule set (id 41) rather
-   * than a fixed pond. If Battr sent all 45 of Tuesday 8 Sep's sweeps to Shark
-   * Tank, then on a Tuesday this would route 20 leads to a pond Battr never
-   * sends them to — leads that are then in the wrong agent's queue.
+   * Confirmed in words by Battr's account manager the same day: "routing to
+   * the Money Time pond if the lead is between 1 and 10 days old, and to the
+   * Shark Tank pond if the lead is more than 10 days old."
    *
-   * REFUTED, 15 Sep 2026. That night swept 19 leads — well under the 25 this
-   * model overflows at, so every one of them should have gone to Shark Tank.
-   * Eighteen did. ONE went to Money Time.
+   * It is LEAD AGE. Nothing else. That matches Mike's own description of the
+   * ponds — Shark Tank is where the team keeps leads aged 10+ days and
+   * prospects out of collectively — and it explains the pond sizes, 134 in
+   * Money Time against 26,900 in Shark Tank.
    *
-   * So the split is not by count, and this rule is wrong in kind rather than
-   * in its number. Raising or lowering 25 cannot fix a model that is measuring
-   * the wrong thing.
+   * TWO MODELS DIED HERE, and both were mine.
    *
-   * What decides it is still unknown. The Money Time lead shares its owner with
-   * two leads that went to Shark Tank the same night, and its source with
-   * eleven of them, so it is neither of those. Battr resolves the target
-   * through assignment rule set 41, which is the screen that would say.
+   * The first was overflow: Shark Tank until it fills, then Money Time. It
+   * survived weeks because most sweeps do go to Shark Tank, and it was refuted
+   * on 15 Sep by a 19-sweep night that sent one lead to Money Time well under
+   * the cap. The second was source: direct and organic to Money Time, portals
+   * to Shark Tank, proposed on 20 Sep from a single night and refuted on
+   * 22 Sep when Money Time took a Zillow Preferred lead.
    *
-   * NOT CHANGED, deliberately — pond routing is only ever edited to match
-   * Battr's own rule screen, and that screen has not been read. Recorded as a
-   * known-wrong model rather than quietly left looking deliberate. The practical
-   * size of the error: on a night like 15 Sep we would put one lead in the right
-   * pond that Battr puts in the other; on a 45-sweep Tuesday we would send 20
-   * leads to Money Time where the observed rate is closer to one in twenty.
-   *
-   * See SEP_15 in observed.mjs.
+   * Both were plausible readings of the outcomes. Neither was the rule. Every
+   * list transcribed from a Battr screen has landed within a few percent; every
+   * rule inferred from outcomes has been wrong. That is the lesson worth more
+   * than the fix.
+   */
+  sweepPondRules: [
+    { pond: "Money Time", maxCreatedDaysAgo: 10 },
+    { pond: "Shark Tank", minCreatedDaysAgo: 11 },
+  ],
+
+  /**
+   * The destination when a lead matches no rule above — which the two rules as
+   * written cannot produce, since they partition on age. Kept so a future edit
+   * that leaves a gap fails loudly into the pond leads already mostly go to,
+   * rather than silently holding every sweep.
    */
   sweepPond: "Shark Tank",
-  overflowPond: "Money Time",
+
+  /**
+   * OURS, not Battr's. Battr has no per-pond cap — a sweep goes wherever the
+   * age rule says, however many there are.
+   *
+   * It stays because it is the only brake on a threshold typo emptying a
+   * pipeline in one night, and the largest night ever observed was 45. It is
+   * no longer part of ROUTING: it can hold a sweep back, never redirect it to
+   * a different pond. Redirecting was the overflow model, and that model is
+   * dead.
+   */
   maxSweepsPerPond: 25,
 
   // ------------------------------------------------------------ what to ignore
@@ -228,6 +384,15 @@ export const rules = {
    * the weekend's backlog gets one working day of attention before anything is
    * taken away from an agent.
    */
+  /**
+   * No sweeping before this Pacific date (YYYY-MM-DD). Mike, 17 Nov 2026: "Today is
+   * day 1. Let's warn with nudges first." Nothing has warned agents since 9 Oct, so
+   * the first nights only nudge; a lead stamped on the 17th is sweepable on the 20th
+   * (the normal 3-day clock) and this date is that day. Leads that still carry an
+   * old Battr stamp are held back the same three days. Set to null to remove the gate.
+   * PAUSED 19 Nov 2026: pushed out of this year until the audit matches Battr.
+   */
+  sweepsStartOn: "2026-12-01", // Mike, 25 Nov 2026: sweeping begins with the run that audits Tue 1 Dec (it fires ~1-2 AM PT Wed 2 Dec). Before that: nudges only. Paused 19 Nov 2026 until the backlog was warned.
   nudgeDayFilter: "Every Day",
   sweepDayFilter: "Weekdays Excluding Monday",
 
@@ -242,6 +407,38 @@ export const rules = {
    * NULL` precondition on the neglected tier.
    */
   requireWarningBeforeSweep: true,
+
+  /**
+   * The grace period between the warning and the sweep (docs/battr-rules.md §3a: "at
+   * least 3 days after the stamp, 2 for Hot Leads"). The warn-first interlock above only
+   * checks that a stamp EXISTS; without this a backlog lead already past its neglected
+   * line could be warned one night and swept the next. Added 28 Nov 2026. It can only
+   * hold a sweep back, never cause one. Set to 0 to switch off.
+   */
+  minDaysWarnedBeforeSweep: 3,
+  /** Lists whose grace is shorter (Hot Leads, 2/4: two days between warning and sweep). */
+  minDaysWarnedBeforeSweepByList: { 1144: 2 },
+
+  /**
+   * DNC SWEEPS (Mike, 30 Nov 2026): a lead whose phone is on a Do Not Call registry
+   * is swept into Missed Opportunities, not Money Time or Shark Tank, and is no
+   * longer skipped. DNC tags stay on the lead. Same warning, grace, nightly caps
+   * and most-overdue-first order as every other sweep. The Grokbot does not call
+   * out of Missed Opportunities (Mike, 30 Nov 2026). Set `dncSweepsToPond` to
+   * false to restore the 28 Nov exemption (never swept, still reported).
+   *
+   * Tags: the DNC-registry tags seen on the 94-lead would-be sweep list of 27 Nov 2026
+   * ("DNC REGISTERED" 30, "Y_DNC_REGISTRY_TRUE" 30, "DNC_Registered_Phone" 4, "DNC" 1).
+   * Deliberately NOT here: NOTEXT (text only), Unsubscribed / LISTING_ALERT_UNSUB (email
+   * only), NOCONTACT (its own rule below). Matched case-insensitively.
+   */
+  dncSweepExemption: {
+    enabled: true,
+    tags: ["DNC REGISTERED", "Y_DNC_REGISTRY_TRUE", "DNC_Registered_Phone", "DNC"],
+    minDaysSinceTouch: 30,
+  },
+  dncSweepsToPond: true,
+  dncSweepPond: "Missed Opportunities",
 
   // ------------------------------------------------------ inbound contact
   /**
@@ -260,11 +457,162 @@ export const rules = {
   inboundCountsAsTouch: true,
 
   /**
+   * A MANUAL email counts as working a lead. An automated one does not.
+   *
+   * READ OFF BATTR'S PLAYBOOK, 23 Sep 2026: "Logged phone call (inbound or
+   * outbound), Logged text message, Logged email, Stage updated to a more
+   * advanced stage, Timeframe updated in FUB … Automated emails do NOT count —
+   * only manual activity resets the clock."
+   *
+   * This reverses the policy this engine started with, and the reversal is
+   * worth stating plainly rather than editing quietly. Email was excluded
+   * because a Follow Up Boss batch send is one click for five hundred leads,
+   * so counting it would let a single blast mark the database as worked. The
+   * reasoning was right. The conclusion — exclude the whole channel — was too
+   * blunt, because Battr already draws the line we actually wanted, between an
+   * agent writing to a lead and a machine doing it.
+   *
+   * What the blunt version cost: 281 at risk against Battr's 15 on 22 Sep. A
+   * lead an agent emailed by hand read to us as untouched.
+   *
+   * An email whose origin cannot be determined is NOT counted and NOT ignored.
+   * It marks the touch index incomplete, which turns sweeps off for the run.
+   * Counting it would reopen the batch-email hole; ignoring it would sweep a
+   * lead the agent really did write to.
+   */
+  emailCountsAsTouch: true,
+
+  /**
+   * AUTOMATED EMAIL IS NEVER WORK. Mike's decision, 28 Sep 2026:
+   *   "Stay strict: agents who let drips do the work get flagged."
+   *
+   * Battr's playbook says the same ("Automated emails do NOT count"), and the
+   * nightly control group CONFIRMED it on the 28 Sep run: 58% of the at-risk
+   * leads Battr also stamped had a drip email in their window, against 59% of
+   * the leads only we flag. Battr ignores drips exactly as we do, so this is
+   * parity, not a divergence — and a drip explains none of the gap between the
+   * two at-risk counts. Do not "fix" that gap by flipping this.
+   *
+   * Enforced in communication.mjs (foldEmailTouches folds manual email only)
+   * and pinned by the self-test.
+   */
+  automatedEmailCountsAsTouch: false,
+
+  /**
+   * Stage and timeframe updates count too, per the same page. Neither is a
+   * message, so neither appears in any communication endpoint — they are read
+   * from timestamps on the person record, and if FUB carries no such
+   * timestamp the run reports that rather than pretending the rule is live.
+   */
+  stageOrTimeframeUpdateCountsAsTouch: true,
+
+  /**
+   * Follow Up Boss's own last-email dates (`lastSentEmail`, `lastEmail`) count as
+   * a touch. Evidence, 2 Oct 2026: inside the lead's window for 31 of the 44
+   * leads Battr leaves alone and for 0 of the 16 it flagged, while 82% of those
+   * 16 had a drip email in the same window — so the fields exclude drips, which
+   * stay uncounted (automatedEmailCountsAsTouch is still false).
+   *
+   * Narrowing only: a date can move a lead's last touch forward, never back.
+   * The nightly report re-checks the evidence every run and shouts if a lead
+   * Battr flagged ever has one of these dates inside its window, which would
+   * mean the fields have started counting emails Battr ignores.
+   */
+  fubEmailActivityCountsAsTouch: true,
+
+  /**
+   * On a lead tagged `Ylopo_Reactivated`, Follow Up Boss's last-sent-inbox-app
+   * message date counts as a touch. Mike's call, 6 Oct 2026: "match Battr".
+   *
+   * Evidence, 5 Oct: all 9 leads only we flagged carried that tag AND a
+   * `lastSentInboxAppMessage` inside their window; Battr leaves them alone. So
+   * for these reactivated Ylopo leads Battr treats the message as work, which
+   * it does not for any other lead (3 of the 36 it flagged had the field in
+   * window with no such tag effect).
+   *
+   * Narrowing only, and tag-gated: it can clear a flag, never raise one, and it
+   * touches nobody without the tag. The nightly Summary counts the leads it
+   * saves and how many of them carry Battr's own stamp — which must be 0. A
+   * non-zero count means Battr does flag leads like these, and the rule is wrong.
+   */
+  ylopoReactivatedInboxCountsAsTouch: true,
+  ylopoReactivatedTag: "Ylopo_Reactivated",
+
+  /**
+   * A text sent to a Zillow-connected lead does not go out as a normal text. Follow Up
+   * Boss relays it through Zillow, so it is never written to /v1/textMessages, /v1/calls, /v1/emails,
+   * /v1/notes or /v1/events. The ONLY trace is on the person record: `lastSentInboxAppMessage`
+   * (plus `lastInboxAppMessage`, `inboxAppMessagesSent`). Nothing counted it, so an agent could
+   * text a Zillow lead and be told the next morning they had not contacted it in 55 days
+   * (an agent, 27-28 Nov 2026, lead #100081: Zillow message 27 Nov 3:29 PM PT, still listed
+   * "way overdue — no contact in 56 days").
+   *
+   * Mike, 29 Nov 2026: any Zillow text counts as its own contact attempt, equivalent to a
+   * phone call. It resets the clock for nudges and sweeps, and it clears "waiting on a
+   * call back". FUB does not record who sent the message, so an automated Zillow message
+   * also counts. Gated on the `Zillow Connected` tag, the mechanism that routes the text
+   * through Zillow, so lastSentInboxAppMessage on any other kind of lead is left alone
+   * (Ylopo reactivations have their own rule). A message sent within
+   * `zillowInboxIgnoreFirstHours` of the lead being created is an instant reply to a new
+   * inquiry, not follow-up, and does not count. Narrowing only: it can clear a flag, never
+   * raise one. The nightly Summary counts the leads it saves.
+   */
+  zillowInboxCountsAsTouch: true,
+  zillowConnectedTag: "Zillow Connected",
+  zillowInboxIgnoreFirstHours: 2,
+
+  /**
+   * Automated texts from the Grokbot texting mechanism do NOT count as a contact
+   * attempt (Mike, 29 Nov 2026). Those leads stay eligible for nudges and sweeps.
+   *
+   * The mechanism is the n8n + Twilio workflow (see the separate grok-fub-texting
+   * package). It is not live yet: APPROVAL_MODE is still on, and the Twilio send
+   * and "Log FUB textMessages" nodes are disabled. When it is turned on, each
+   * outbound text is logged with POST /v1/textMessages and:
+   *   - externalLabel: "Twilio / Grok"  (the byline on the person's timeline)
+   *   - X-System: RolandTeamGrokTexting  (returned as systemName on the row)
+   *
+   * Live FUB text rows (29 Nov 2026) already carry `externalLabel` and `systemName`;
+   * native agent texts have both empty, so this match will not ignore a hand-sent
+   * text. Inbound texts are never excluded. If the live rows use a slightly
+   * different spelling, edit the two lists below. Set
+   * `grokbotTextDoesNotCountAsTouch: false` to count them as touches after all.
+   */
+  grokbotTextDoesNotCountAsTouch: true,
+  grokbotTextExternalLabels: ["Twilio / Grok"],
+  grokbotTextSystemNames: ["RolandTeamGrokTexting"],
+
+  /**
+   * Ceiling on per-lead email lookups in the touch backfill. Same shape and
+   * same reason as maxTextBackfill: FUB will not serve /v1/emails in bulk, so
+   * the actionable shortlist is fetched one lead at a time, and a run that
+   * would need thousands of calls is abandoned rather than half-done.
+   */
+  maxEmailBackfill: 1000,
+
+  /**
    * Days after an inbound call or text with no outbound reply before the lead
    * is listed under "Inbound, never answered" in the report. Reporting only —
    * these leads are never swept for it.
    */
   unansweredInboundDays: 2,
+
+  /**
+   * Before a lead is listed as "waiting on a call back", its texts and emails are read
+   * person by person (FUB serves neither in bulk), so a text or a hand-written email the
+   * agent sent after the lead reached out clears it. Eric Graham, 24 Nov 2026: emailed
+   * two leads and was told again they had not been called back. Ceiling on lookups per
+   * night; a lead past it, or whose history cannot be read, stays listed (report only).
+   */
+  maxUnansweredLookups: 300,
+
+  /**
+   * Call rows from an AI calling system, logged on the lead under a team member's name.
+   * A 0-second INBOUND row from one of these (Speculo/Remi "Live Transfer ... Failed") is
+   * not the lead calling the team and is ignored as an inbound contact. Matched against
+   * the call's `systemName`, case-insensitively, and a note starting "Speculo AI".
+   */
+  aiCallSystems: ["Remi", "Speculo"],
 
   // ------------------------------------------------- the lead wrote back
   /**
@@ -313,12 +661,46 @@ export const rules = {
    */
   nudgeNote: (lead) =>
     `This lead is at risk - reach out and keep them going! 🙌\n\n` +
-    `${lead.daysSinceTouch} days with no outreach. Source: ${lead.source || "unknown"}.`,
+    `${lead.daysSinceTouch ?? "Several"} days with no outreach. Source: ${lead.source || "unknown"}.`,
+
+  // ------------------------------------------------ do-not-contact leads (Mike, 17 Nov 2026)
+  /**
+   * A lead tagged NOCONTACT is not nudged ("reach out!" would be wrong) and is moved
+   * to the Missed Opportunities pond instead. Limited to the early stages — a lead
+   * with an appointment, a showing or a deal is never moved on a tag. The usual
+   * exclusions all apply (never-swept sources, paused team, exempt agents, leads
+   * already in a pond), the move waits for `sweepsStartOn`, runs Tue–Fri, and is
+   * undoable like any sweep. Set `noContactPond` to null to switch it off.
+   */
+  noContactTags: ["NOCONTACT"],
+  noContactStages: ["Lead", "Attempted Contact", "Spoke with Customer", "Nurture"],
+  noContactPond: "Missed Opportunities",
+  maxNoContactMovesPerRun: 25,
+
+  /**
+   * The no-timeframe Nurture list (1163) holds ~4,100 leads that have never been
+   * warned. Nudging them all at once would write thousands of notes and put a
+   * thousand-line list in each agent's email, so only this many are nudged per
+   * night; the rest follow, oldest listing order first, and the agent digest shows
+   * only the ones that have been nudged.
+   */
+  maxNoTimeframeNudgesPerRun: 150,
+
+  /** Text of the note left when a do-not-contact lead is moved. */
+  noContactNote: (lead) =>
+    `Battr: moved to the ${lead.pondName} pond — this lead is tagged NOCONTACT (do not contact). ` +
+    `Previously assigned to ${lead.previousOwner || "unassigned"}.`,
 
   /** Text of the note recorded on the lead when it is swept. */
   sweepNote: (lead) =>
-    `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch} days with no outreach. ` +
+    `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
     `Previously assigned to ${lead.previousOwner || "unassigned"}. At Risk since ${lead.atRiskSince || "unknown"}.`,
+
+  /** Sweep note for a DNC-tagged lead. Tags are not removed; this is the reminder not to call. */
+  dncSweepNote: (lead) =>
+    `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
+    `This lead is tagged DNC — do not call. Previously assigned to ${lead.previousOwner || "unassigned"}. ` +
+    `At Risk since ${lead.atRiskSince || "unknown"}.`,
 };
 
 export default rules;

@@ -14,24 +14,30 @@ import { createServer } from "node:http";
 import { execFile } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { rmSync, readFileSync } from "node:fs";
+import { rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
 import { classify, buildTouchIndex, classifyForList, runCombinedList, isExemptAgent, readInboundEmails, findUnansweredInbound, runReportOnlyLists, foldTouches, DAY_MS } from "./classify.mjs";
 import { evaluateCondition, evaluateSet } from "./filters.mjs";
-import { normalizeContact } from "./contact.mjs";
+import { normalizeContact, warningIsCurrent } from "./contact.mjs";
 import { isDayAllowed } from "./schedule.mjs";
-import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS } from "./lists.mjs";
+import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./caps.mjs";
+import { overdueDays, renderParitySections } from "./parity.mjs";
+import { isDncSweepExempt, hasDncTag, dncSweepPondName, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
+import { confirmUnansweredInbound } from "./unanswered.mjs";
+import { emailOrigin, foldEmailTouches, isGrokbotAutomatedText } from "./communication.mjs";
+import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS, PROFILE_MEMBER_IDS } from "./lists.mjs";
 import { detectAtBats, summarizeAgents, formatRate } from "./atbats.mjs";
-import { buildAgentDigests, deliverDigests, renderDigestText, digestSubject } from "./alerts.mjs";
-import { describeError, fromAddress, mailConfigured } from "./email.mjs";
+import { buildAgentDigests, deliverDigests, renderDigestText, renderDigestHtml, digestSubject, pondSentence } from "./alerts.mjs";
+import { describeError, fromAddress, mailConfigured, sendMail } from "./email.mjs";
 import { parseCsv, findColumn, mapRows } from "./import-atbats.mjs";
 import { bucketForSource, bucketName, isSourceAudited, leadBuckets, unmappedPolicy } from "./sources.mjs";
+import { pondForLead, pondForSweep, matchPond, ageInDays } from "./ponds.mjs";
 import { FubClient } from "./fub.mjs";
 import { appendComparisons, readComparisons, drift } from "./compare.mjs";
 import { rules } from "./rules.mjs";
-import { TIMELINE, SEP_8, SEP_10, SEP_11, SEP_12, SEP_13, SEP_15, SEP_16, FUB_FIELDS, SOURCE_COUNTS, observedLists } from "./observed.mjs";
+import { OURS_SEP_25, SEP_25, TIMELINE, SEP_8, SEP_10, SEP_11, SEP_12, SEP_13, SEP_15, SEP_16, SEP_17, SEP_18, SEP_20, SEP_22, SEP_24, FUB_FIELDS, SOURCE_COUNTS, observedLists } from "./observed.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -421,13 +427,37 @@ check("Active Leads uses its own 6/9 thresholds, not Hot Leads' 2/4", () => {
   assert.equal(classifyForList(neg, activeLeads, NOW), "neglected");
 });
 
-check("only Battr's six lists feed the sweep", () => {
+check("the sweep is fed by the active profile's lists — Battr's six by default — and the extended set stays defined", () => {
   const { ids, resolved } = memberListsOf(lists.find((l) => l.audit_type === "combined_contact_lists"));
-  assert.equal(ids.length, 6);
+  assert.equal(rules.profile, "battr", "the audit runs Battr's rules until Mike says otherwise (19 Nov 2026)");
+  assert.deepEqual([...ids].sort(), [...PROFILE_MEMBER_IDS[rules.profile]].sort());
   assert.deepEqual(
     resolved.map((l) => l.name).sort(),
     ["😎 Bi-Weekly Nurture", "🌤️ Warm Back Up", "🌱 Monthly Nurture", "🌶️ Hot Leads", "🔥 Weekly Nurture", "👀 Quarterly Nurture"].sort()
   );
+  // The 17 Nov lists are not deleted: switching rules.profile to "extended" brings them back.
+  assert.equal(PROFILE_MEMBER_IDS.extended.length, 12);
+  assert.deepEqual(PROFILE_MEMBER_IDS.battr.filter((id) => !PROFILE_MEMBER_IDS.extended.includes(id)), [], "extended contains every Battr list");
+  const names = PROFILE_MEMBER_IDS.extended.map((id) => listById(id)?.name);
+  assert.ok(names.every(Boolean), "every extended list id resolves");
+  for (const n of ["📅 Appointment Set", "🤝 Met with Customer", "🏡 Showing Homes", "🕳️ Nurture — no timeframe", "💼 Submitting Offers (nudge only)", "🗣️ Spoke with Customer — no timeframe"]) {
+    assert.ok(names.includes(n), `${n} is in the extended set`);
+  }
+});
+
+check("live-pipeline lists: nudge at 5 days (3 for showings), sweepable 3 days later, and no live deal stage", () => {
+  const get = (name) => lists.find((l) => l.name === name);
+  const days = (set) => (set.groups.flat().find((c) => c.transform?.type === "days_since")).value;
+  const stageOf = (l) => l.list_filters.groups[0].find((c) => c.field === "stage_name").value;
+  assert.deepEqual([days(get("🤝 Met with Customer").at_risk_filters), days(get("🤝 Met with Customer").neglected_filters)], [5, 8]);
+  assert.deepEqual([days(get("📅 Appointment Set").at_risk_filters), days(get("📅 Appointment Set").neglected_filters)], [5, 8]);
+  assert.deepEqual([days(get("🏡 Showing Homes").at_risk_filters), days(get("🏡 Showing Homes").neglected_filters)], [3, 6]);
+  const covered = ["📅 Appointment Set", "🤝 Met with Customer", "🏡 Showing Homes"].flatMap((n) => stageOf(get(n)));
+  for (const live of ["Submitting Offers", "Listing Agreement", "Active Listing", "Under Contract", "Pending", "Closed"]) {
+    assert.ok(!covered.includes(live), `${live} is a live deal and must never be swept`);
+  }
+  // The sweep still needs the warn-first stamp.
+  assert.ok(JSON.stringify(get("🏡 Showing Homes").neglected_filters).includes("customBattrAtRiskSince"));
 });
 
 check("no report-only list can ever reach the sweep", () => {
@@ -510,9 +540,24 @@ check("an unusable touch signal holds the NUDGE, not just the sweep", () => {
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.match(
     src,
-    /const touchUsable =\s*touchIncomplete\.length === 0 \|\|\s*\(textBackfill\?\.complete === true && rules\.sweepOnBackfilledTexts === true\);/,
+    /const touchUsable =\s*touchIncomplete\.length === 0 \|\| \(backfillsComplete && rules\.sweepOnBackfilledTexts === true\);/,
     "acting is allowed only with no gaps at all, or a COMPLETE backfill plus an explicit opt-in"
   );
+
+  // EVERY backfill, not just the text one. This read `textBackfill?.complete`
+  // alone until 24 Sep, which meant an email pass that could not tell a manual
+  // send from an action-plan send pushed its gap onto `touchIncomplete` and was
+  // then overruled by texts having gone fine. The brake did not reach the
+  // pedal. It cost nothing on the night it shipped, because sweeps were off for
+  // an unrelated reason — which is how a fault like that survives to the day
+  // the flag flips.
+  assert.match(src, /const backfills = \[textBackfill, emailBackfill\]\.filter\(Boolean\);/, "both passes are considered");
+  assert.match(
+    src,
+    /backfills\.every\(\(b\) => b\.complete === true\)/,
+    "one incomplete backfill must be enough to hold every action"
+  );
+  assert.ok(!/textBackfill\?\.complete === true \|\|/.test(src), "no path may treat texts alone as sufficient");
   assert.match(
     src,
     /const nudgesAllowedToday = isDayAllowed\(rules\.nudgeDayFilter[^)]*\)[^;]*&& touchUsable;/,
@@ -537,12 +582,93 @@ check("the backfill cap cannot ration a normal night", () => {
   assert.ok(rules.maxTextBackfill >= 909, "our own 14 Sep run audited 909; the cap must clear that too");
 });
 
+check("agent digests say plainly when leads will be moved: a date, the next nightly check, or not yet", () => {
+  const base = { agent: "A", agentId: 1, atRisk: [], neglected: [{ id: 1, name: "X Lead", daysSinceTouch: 20 }], swept: [], unanswered: [] };
+  const held = renderDigestText({ ...base, sweepsStartOn: "2026-11-20" });
+  assert.match(held, /WAY OVERDUE \(1\)/);
+  assert.match(held, /moved out of your name to the team pond on the night of Fri, Nov 20/);
+  assert.doesNotMatch(held, /next nightly check/);
+  assert.match(renderDigestHtml({ ...base, sweepsStartOn: "2026-11-20" }), /Way overdue \(1\)[\s\S]*on the night of Fri, Nov 20/);
+  assert.match(renderDigestText({ ...base, sweepsStartOn: null }), /at the next nightly check/);
+  assert.doesNotMatch(held, /swept|sweeping/i, "no internal jargon in what an agent reads");
+});
+
+check("every agent email carries the sweep start date until sweeping runs, and only once", () => {
+  const quiet = { agent: "Patty Cierley", agentId: 1, atRisk: [{ id: 1, name: "A Lead", daysSinceTouch: 40 }], neglected: [], swept: [], unanswered: [] };
+  const notice = /Heads up: starting the night of Tue, Dec 1, any lead that has been flagged and still has not been contacted will be moved out of your name to the team pond\./;
+  assert.match(renderDigestText({ ...quiet, sweepsStartOn: "2026-12-01" }), notice);
+  assert.match(renderDigestHtml({ ...quiet, sweepsStartOn: "2026-12-01" }), notice);
+  // Already running, or no date: no heads-up.
+  assert.doesNotMatch(renderDigestText({ ...quiet, sweepsStartOn: null }), /Heads up/);
+  assert.doesNotMatch(renderDigestText({ ...quiet, sweepsStartOn: "2027-01-01" }), /Heads up/, "a paused date is not announced");
+  // An agent with way-overdue leads is told in that section, not twice.
+  const overdue = renderDigestText({ ...quiet, neglected: [{ id: 2, name: "Old Lead", daysSinceTouch: 90 }], sweepsStartOn: "2026-12-01" });
+  assert.doesNotMatch(overdue, /Heads up/);
+  assert.match(overdue, /on the night of Tue, Dec 1/);
+});
+
+check("Submitting Offers is nudge-only; Listing Agreement, Active Listing and Under Contract are not audited", () => {
+  const offers = lists.find((l) => l.name === "💼 Submitting Offers (nudge only)");
+  assert.deepEqual(offers.neglected_filters.groups, [], "no neglected tier, so it can never be swept");
+  assert.equal((offers.at_risk_filters.groups.flat().find((c) => c.transform?.type === "days_since")).value, 2);
+  const members = memberListsOf(lists.find((l) => l.audit_type === "combined_contact_lists")).resolved;
+  const stages = members.flatMap((l) => l.list_filters.groups.flat().filter((c) => c.field === "stage_name").flatMap((c) => c.value));
+  for (const s of ["Listing Agreement", "Active Listing", "Under Contract", "Pending", "Closed"]) {
+    assert.ok(!stages.includes(s), `${s} must not be audited`);
+  }
+});
+
+check("no-timeframe Nurture: nudged at 30 days, sweepable at 33, and the nightly nudge cap is on", () => {
+  const l = lists.find((x) => x.id === 1163);
+  const days = (set) => (set.groups.flat().find((c) => c.transform?.type === "days_since")).value;
+  assert.deepEqual([days(l.at_risk_filters), days(l.neglected_filters)], [30, 33]);
+  assert.ok(rules.maxNoTimeframeNudgesPerRun > 0 && rules.maxNoTimeframeNudgesPerRun <= 300);
+});
+
+check("NOCONTACT leads move to Missed Opportunities (early stages only) and are never nudged or emailed", () => {
+  assert.deepEqual(rules.noContactTags, ["NOCONTACT"]);
+  assert.match(rules.noContactPond, /missed opportunities/i);
+  for (const live of ["Appointment Set", "Met with Customer", "Showing Homes", "Submitting Offers", "Under Contract", "Closed"]) {
+    assert.ok(!rules.noContactStages.includes(live), `${live} must never be moved on a tag`);
+  }
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /if \(isNoContactLead\(lead\)\) continue;/, "no nudge");
+  assert.match(src, /!\(isNoContactLead\(r\) && !sweptIds\.has\(r\.id\)\)/, "not in the agent digests");
+  assert.match(src, /!sweepsOnHold && sweepsAllowedToday && only === null\) \{\n    const moPond/, "same gates as a sweep");
+  assert.match(rules.noContactNote({ pondName: "Missed Opportunities", previousOwner: "A B" }), /NOCONTACT/);
+});
+
+check("Spoke with Customer: no timeframe is 7/10, with a timeframe it follows the timeframe lists; Lead/Attempted over 10 days is 5/8", () => {
+  const days = (set) => (set.groups.flat().find((c) => c.transform?.type === "days_since")).value;
+  const spoke = lists.find((l) => l.id === 1165);
+  assert.deepEqual([days(spoke.at_risk_filters), days(spoke.neglected_filters)], [7, 10]);
+  const spokeConds = spoke.list_filters.groups[0];
+  assert.ok(spokeConds.some((c) => c.field.endsWith("system_timeframe") && c.operator === "=" && c.value === null), "only Spoke with Customer with NO timeframe");
+  const warm = lists.find((l) => l.id === 1104);
+  assert.deepEqual([days(warm.at_risk_filters), days(warm.neglected_filters)], rules.profile === "extended" ? [5, 8] : [10, 13], "Warm Back Up is Battr's 10/13 (5/8 in the extended profile)");
+  const stageOf = (id) => lists.find((l) => l.id === id).list_filters.groups[0].find((c) => c.field === "stage_name").value;
+  // With a timeframe, Spoke with Customer is judged with Nurture, as it always was.
+  for (const id of [1106, 1107, 1108, 1109]) {
+    assert.deepEqual(stageOf(id), ["Nurture", "Spoke with Customer"], `list ${id} keeps Spoke with Customer`);
+  }
+  assert.deepEqual(stageOf(1163), ["Nurture"], "no-timeframe Nurture is Nurture only");
+  assert.deepEqual([days(lists.find((l) => l.id === 1106).at_risk_filters), days(lists.find((l) => l.id === 1109).at_risk_filters)], [10, 93]);
+});
+
+check("sweeping has a start date: nudges only before it, and the gate sits beside the pinned ones", () => {
+  assert.match(rules.sweepsStartOn, /^\d{4}-\d{2}-\d{2}$/, "a PT date, or null to remove the gate");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /const sweepsOnHold = Boolean\(rules\.sweepsStartOn\) && ptDate\(AUDIT_DAY\) < rules\.sweepsStartOn;/);
+  assert.match(src, /&& !sweepsOnHold && sweepsAllowedToday && only === null\)/, "the sweep loop honours the hold");
+  assert.match(src, /sweepsRan: sweepsAllowedToday && !sweepsOnHold/, "the report says sweeps did not run");
+});
+
 check("a per-person backfill cannot switch sweeping on by itself", () => {
   // The backfill restores a complete touch index, which removes the REASON
   // sweeps are held. Turning that into permission to sweep takes the number of
   // leads that can move from zero to non-zero, so it is a human's call. This
   // asserts the opt-in is off and that a complete backfill alone is not enough.
-  assert.equal(rules.sweepOnBackfilledTexts, false, "the opt-in must ship off");
+  assert.equal(rules.sweepOnBackfilledTexts, true, "Mike turned the opt-in on 17 Nov 2026 (Battr cancelled); set it false to hold sweeps again");
 
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
 
@@ -562,10 +688,11 @@ check("a per-person backfill cannot switch sweeping on by itself", () => {
   );
   assert.ok(usable.includes("sweepOnBackfilledTexts"), "permission must depend on the opt-in");
 
-  // A partial backfill must never read as complete. `failed === 0` is the only
-  // thing that sets it, because a lead whose thread could not be read is
-  // indistinguishable from a lead with no texts.
-  assert.match(src, /complete: failed === 0/, "any failed lead makes the whole pass incomplete");
+  // A failed lookup must never read as "no contact": that lead is held as unverified,
+  // and if lookups fail wholesale (more than rules.maxUnverifiedShare) the whole night
+  // is held. (This used to be `failed === 0`, which held every lead for one failure.)
+  assert.match(src, /complete: !systemic/, "only a systemic lookup failure makes the whole pass incomplete");
+  assert.match(src, /unverified\.set\(cand\.id, why\.join/, "a failed lookup holds THAT lead, never reads as no contact");
 });
 
 check("folding touches only ever moves last-touch forward", () => {
@@ -604,15 +731,55 @@ check("an unusable touch signal WITHHOLDS the agent digests", () => {
   assert.match(src, /what: "agent alerts"/, "and the withholding is recorded as a skip, not silent");
 });
 
-check("the pond split is marked as the unconfirmed guess it is", () => {
-  // Battr's 10 Sep neglected email routed all four sweeps to Pond / Shark Tank
-  // and none to Money Time. Our 25-lead split was inferred from older mail, not
-  // read off a rule screen, and on a 45-sweep Tuesday it would send 20 leads
-  // somewhere Battr does not.
-  const src = readFileSync(join(HERE, "rules.mjs"), "utf8");
-  assert.match(src, /UNCONFIRMED/, "the pond split must stay flagged until the 8 Sep email confirms it");
-  assert.equal(rules.maxSweepsPerPond, 25, "unchanged — changing pond routing moves leads to a different agent's queue");
-  assert.equal(rules.sweepPond, "Shark Tank");
+check("sweeps route by lead age, as Battr's rule screen says", () => {
+  // "Pond Assignments", read off the screen 23 Sep 2026:
+  //     Money Time (Leads No More than 10 Days Old)   Created Days Ago < 11
+  //     Shark Tank (>10 Days)                         Created Days Ago > 10
+  // Confirmed in words by Battr's account manager the same day.
+  assert.deepEqual(rules.sweepPondRules, [
+    { pond: "Money Time", maxCreatedDaysAgo: 10 },
+    { pond: "Shark Tank", minCreatedDaysAgo: 11 },
+  ]);
+
+  const at = (days) => Date.now() - days * 86400000;
+  for (const [days, expected] of [[0, "Money Time"], [1, "Money Time"], [10, "Money Time"], [11, "Shark Tank"], [400, "Shark Tank"]]) {
+    assert.equal(pondForLead(new Date(at(days)).toISOString(), rules).pondName, expected, `${days}d old`);
+  }
+
+  // The boundary is the whole point: "no more than 10 days old" includes day
+  // 10 and excludes day 11. Off by one here puts a fresh lead in the pond of
+  // 26,900 stale ones, where nobody will look at it again.
+  assert.equal(pondForLead(new Date(at(10)).toISOString(), rules).pondName, "Money Time");
+  assert.equal(pondForLead(new Date(at(11)).toISOString(), rules).pondName, "Shark Tank");
+});
+
+check("lead age counts whole elapsed days, and never runs negative", () => {
+  // The rule reads "Created Days Ago", so a lead created 10 days and 23 hours
+  // ago is 10 days old, not 11 — flooring, not rounding. Rounding would push
+  // leads across the boundary a day early and into the wrong pond.
+  const now = Date.parse("2026-09-23T12:00:00Z");
+  assert.equal(ageInDays("2026-09-23T11:00:00Z", now), 0, "an hour old is day 0");
+  assert.equal(ageInDays("2026-09-13T13:00:00Z", now), 9, "10 days minus an hour is still day 9");
+  assert.equal(ageInDays("2026-09-13T11:00:00Z", now), 10, "10 days and an hour is day 10");
+  assert.equal(ageInDays("2026-09-12T11:00:00Z", now), 11, "and 11 days crosses into Shark Tank");
+
+  // FUB has returned future-dated records before. A negative age must not wrap
+  // into a huge number and route a brand-new lead to the stale pond.
+  assert.equal(ageInDays("2026-09-24T12:00:00Z", now), 0, "a future date clamps to 0");
+  assert.equal(pondForLead("2026-09-24T12:00:00Z", rules, now).pondName, "Money Time");
+});
+
+check("a lead with no readable creation date is not assumed to be new", () => {
+  // An age rule cannot match a lead with no age. Guessing "new" would route a
+  // stale lead into the pond reserved for fresh ones, which is the one
+  // direction this mistake actually costs something.
+  for (const bad of [null, undefined, "", "not a date"]) {
+    const routed = pondForLead(bad, rules);
+    assert.equal(routed.pondName, rules.sweepPond, `${JSON.stringify(bad)} falls back`);
+    assert.equal(routed.ageDays, null);
+    assert.match(routed.fallback, /no readable created date/, "and says why, rather than looking deliberate");
+  }
+  assert.equal(rules.sweepPond, "Shark Tank", "the fallback is the pond stale leads already go to");
 });
 
 check("a bound sweep cap is reported in the summary, not buried", () => {
@@ -747,7 +914,7 @@ check("each id carries the rules that belong to that list, not just the label", 
 
   const atRiskDays = (list) => list.at_risk_filters.groups[0][0].value;
   assert.equal(atRiskDays(listById(1144)), 2, "Hot Leads warns at 2 days");
-  assert.equal(atRiskDays(listById(1104)), 10, "Warm Back Up warns at 10 days");
+  assert.equal(atRiskDays(listById(1104)), rules.profile === "extended" ? 5 : 10, "Warm Back Up warns at 10 days (Battr's; 5 in the extended profile)");
 });
 
 check("observed.mjs agrees with lists.mjs about which id is which", () => {
@@ -842,6 +1009,12 @@ check("every sweeping list carries the warn-first interlock in its own rule", ()
 
   for (const list of resolved) {
     const groups = list.neglected_filters?.groups ?? [];
+    // A nudge-only list (Submitting Offers, 1164) has NO neglected tier on purpose:
+    // it can never be swept, so there is no sweep to interlock.
+    if (list.id === 1164) {
+      assert.equal(groups.length, 0, `${list.name} must stay nudge-only`);
+      continue;
+    }
     assert.ok(groups.length > 0, `${list.name} has no neglected tier`);
     for (const group of groups) {
       assert.ok(
@@ -1023,7 +1196,8 @@ check("the day filter plus the three-day spread explain every observed night", (
     return comm.value;
   };
   const spreads = memberListsOf(lists.find((l) => l.audit_type === "combined_contact_lists"))
-    .ids.map((id) => {
+    .ids.filter((id) => !(id >= 1160 && id <= 1165)) // ours, no Battr night to reconcile
+    .map((id) => {
       const l = listById(id);
       return {
         id,
@@ -1032,6 +1206,9 @@ check("the day filter plus the three-day spread explain every observed night", (
       };
     });
   for (const { id, name, gap } of spreads) {
+    // Our live-pipeline lists (1160-1162) are deliberately wide: a quiet week nudges,
+    // a quiet month sweeps. They have no Battr night to reconcile against.
+    if (id >= 1160 && id <= 1165) continue;
     const expected = id === 1144 ? 2 : 3;
     assert.equal(gap, expected, `${name}: Battr's observed spread is ${expected} days, not ${gap}`);
   }
@@ -1054,11 +1231,43 @@ check("the day filter plus the three-day spread explain every observed night", (
   );
 });
 
+/**
+ * Every night we have transcribed, in one place.
+ *
+ * The churn check indexes over this rather than over the seven nights with a
+ * full export, because a night has to be IN the index to declare itself an
+ * exception — and 24 Sep, the one night that needed to, was not.
+ */
+const allNights = [SEP_8, SEP_10, SEP_11, SEP_12, SEP_13, SEP_15, SEP_16, SEP_17, SEP_18, SEP_20, SEP_22, SEP_24];
+
+check("a discontinuity has to carry its own evidence", () => {
+  // `unexplainedDiscontinuity` switches off the churn bound for a night, so it
+  // is exactly the flag someone reaches for to make a failing test pass. It
+  // therefore has to cost something: the size of the drop and what it dropped
+  // from, recorded on the night itself.
+  //
+  // 24 Sep is the first to use it. Battr's audit list went 766 to 430 in one
+  // night after eight nights inside two percent, while ours moved 799 to 803.
+  const flagged = allNights.filter((n) => n.unexplainedDiscontinuity);
+  for (const night of flagged) {
+    assert.equal(typeof night.populationDropPct, "number", `${night.date} must record how far it moved`);
+    assert.equal(typeof night.populationDropFrom, "number", `${night.date} must record what it moved from`);
+    assert.ok(Math.abs(night.populationDropPct) > 10, `${night.date}: the exemption is for real breaks, not noise`);
+  }
+
+  // And it must stay rare. A bound that half the nights are exempt from is not
+  // a bound.
+  assert.ok(flagged.length <= 2, `${flagged.length} nights are exempt — the churn check is being worn away`);
+});
+
 check("every observed night reconciles with the self-draining population", () => {
   // Derived, not a literal: adding a night's export without adding it to the
   // timeline (or the reverse) fails here instead of needing a number bumped.
   const fullNights = [SEP_8, SEP_10, SEP_11, SEP_12, SEP_13, SEP_15, SEP_16];
-  const byDate = Object.fromEntries(fullNights.map((n) => [n.date, n]));
+  // Indexed over EVERY recorded night, not just the seven with a full export.
+  // The churn skip below consults this, and a night that is missing from it
+  // cannot declare its own discontinuity — which is how 24 Sep first failed.
+  const byDate = Object.fromEntries(allNights.map((n) => [n.date, n]));
   for (const night of fullNights) {
     assert.ok(
       TIMELINE.some((t) => t.date === night.date),
@@ -1100,7 +1309,8 @@ check("every observed night reconciles with the self-draining population", () =>
     // A night somebody moved leads in bulk has an explanation the arithmetic
     // cannot see. Skipping it by name keeps the bound tight for every other
     // night; widening the tolerance to absorb it would not.
-    if (byDate[cur.date]?.bulkMoveObserved || byDate[prev.date]?.bulkMoveObserved) continue;
+    const exempt = (d) => byDate[d]?.bulkMoveObserved || byDate[d]?.unexplainedDiscontinuity;
+    if (exempt(cur.date) || exempt(prev.date)) continue;
 
     pairsChecked++;
     const churn = Math.abs(cur.total - (prev.total - prev.neglected));
@@ -1134,8 +1344,8 @@ check("the At Risk Since stamp survives a lead going compliant", () => {
   // 1. Idempotency keys on the stamp EXISTING, never on the previous status.
   assert.match(
     src,
-    /const alreadyFlagged = fields\.atRiskSince \? Boolean\(person\?\.\[fields\.atRiskSince\]\) : false;/,
-    "already-flagged must be a presence test on the field"
+    /const alreadyFlagged = fields\.atRiskSince \? Boolean\(lead\.contact\?\.custom_fields\?\.fub\?\.customBattrAtRiskSince\) : false;/,
+    "already-flagged must be a presence test on the (current) stamp field"
   );
 
   // 2. The stamp is written only when absent, so a returning lead keeps its
@@ -1212,23 +1422,25 @@ check("a lead past the neglected line is neglected, sweep day or not", () => {
   // at-risk by AGEING past the neglected threshold, not by being swept — the
   // sweep is an action taken on the neglected state, not the thing that
   // produces it. Conflating the two is what made the earlier note wrong.
-  const warm = listById(1104); // 10 days to warn, 13 to sweep
+  const warm = listById(1104); // 10 days to warn, 13 to sweep (Battr's; 5/8 in the extended profile)
+  const wAt = rules.profile === "extended" ? 5 : 10;
+  const wNg = rules.profile === "extended" ? 8 : 13;
   const build = (quietDays) => {
     const c = normalizeContact(
       { id: 42, stage: "Lead", created: daysAgo(60), assignedUserId: 5, tags: [] },
       { lastOutbound: 0 }
     );
     c.custom_fields.fub.system_lastCommunication = daysAgo(quietDays);
-    c.custom_fields.fub.customBattrAtRiskSince = daysAgo(quietDays - 10);
+    c.custom_fields.fub.customBattrAtRiskSince = daysAgo(Math.max(1, quietDays - wAt));
     return c;
   };
 
-  assert.equal(classifyForList(build(11), warm, NOW), "at_risk", "inside the band");
-  assert.equal(classifyForList(build(14), warm, NOW), "neglected", "past the band — regardless of the calendar");
+  assert.equal(classifyForList(build(wAt + 1), warm, NOW), "at_risk", "inside the band");
+  assert.equal(classifyForList(build(wNg + 1), warm, NOW), "neglected", "past the band — regardless of the calendar");
 
   // The two tiers are exclusive: nothing is ever both, so a lead that becomes
   // neglected necessarily stops being reported as at-risk that same night.
-  for (const days of [9, 11, 14, 40]) {
+  for (const days of [wAt - 1, wAt + 1, wNg + 1, 40]) {
     const status = classifyForList(build(days), warm, NOW);
     assert.ok(["compliant", "at_risk", "neglected"].includes(status), `${days}d produced ${status}`);
   }
@@ -1417,32 +1629,36 @@ check("an unreadable interlock stamp is loud, not a quiet zero", () => {
   }
 });
 
-check("the count-based pond model is refuted, and recorded as refuted", () => {
-  // 15 Sep swept 19 leads — comfortably under the 25 at which maxSweepsPerPond
-  // overflows — and still sent one to Money Time. So the split is not by count,
-  // and no value of the threshold fixes it. This check exists so the model
-  // cannot drift back to looking deliberate while it is known to be wrong.
-  const targets = SEP_15.assignmentTargets.Pond;
-  assert.equal(targets["Money Time"], 1, "the night that refutes the model");
-  assert.ok(
-    SEP_15.neglected < rules.maxSweepsPerPond,
-    `${SEP_15.neglected} sweeps is below the ${rules.maxSweepsPerPond} overflow point, so our model sends all of them ` +
-      `to ${rules.sweepPond} — Battr did not`
-  );
+check("both inferred pond models are gone, not just annotated", () => {
+  // Two models died here and both were mine. Overflow — Shark Tank until it
+  // fills, then Money Time — refuted 15 Sep by a 19-sweep night that sent one
+  // lead to Money Time well under the cap. Source — direct to Money Time,
+  // portals to Shark Tank — refuted 22 Sep when Money Time took a Zillow
+  // Preferred lead. Both were plausible readings of Battr's outcomes; neither
+  // was the rule.
+  //
+  // Annotating a wrong model as wrong was the right call while the screen was
+  // unread. Now that it has been read, the model has to be GONE, or the next
+  // person finds two explanations and picks one.
+  const src = readFileSync(join(ROOT, "scripts", "battr", "rules.mjs"), "utf8");
+  assert.ok(!/overflowPond/.test(src), "the overflow pond setting must be removed, not deprecated");
+  assert.match(src, /READ OFF BATTR'S RULE SCREEN/, "and the replacement must say where it came from");
 
-  // The earlier nights, where everything did go to Shark Tank.
+  const engine = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.ok(!/usingOverflow/.test(engine), "and the engine must not still branch on it");
+  assert.match(engine, /pondForSweep\(/, "routing goes through the one tested function");
+
+  // The cap survives as a brake, but it may only HOLD a sweep, never redirect
+  // it — redirecting was the overflow model.
+  assert.equal(rules.maxSweepsPerPond, 25, "unchanged — raising it widens what can be swept");
+  assert.match(engine, /per-pond cap reached/, "the cap holds the lead back");
+
+  // Every night on record still has to be explicable by the age rule, or the
+  // screen has been misread.
+  assert.equal(SEP_15.assignmentTargets.Pond["Money Time"], 1, "15 Sep sent one lead to Money Time");
   for (const night of [SEP_10, SEP_11]) {
     assert.deepEqual(Object.keys(night.assignmentTargets.Pond), ["Shark Tank"], `${night.date}`);
   }
-
-  // The rule is deliberately NOT corrected — pond routing is only ever edited
-  // from Battr's own rule screen, and assignment rule set 41 has not been read.
-  // What is required is that the file says so, in the file someone editing the
-  // routing would be reading.
-  const src = readFileSync(join(ROOT, "scripts", "battr", "rules.mjs"), "utf8");
-  const block = src.slice(src.indexOf("Where neglected leads land"), src.indexOf("sweepPond:"));
-  assert.match(block, /REFUTED/, "a model known to be wrong must say so where it is defined");
-  assert.match(block, /NOT CHANGED, deliberately/, "and must say why it was left alone");
 });
 
 check("every modelled list carries Battr's observed numbers to check itself against", () => {
@@ -1521,7 +1737,7 @@ check("Warm Back Up picks up early-stage leads older than 10 days", () => {
   };
   assert.equal(classifyForList(build(30, 14), warm, NOW), "neglected");
   assert.equal(classifyForList(build(30, 14, false), warm, NOW), "at_risk", "Warm Back Up carries the interlock too");
-  assert.equal(classifyForList(build(30, 11), warm, NOW), "at_risk");
+  assert.equal(classifyForList(build(30, rules.profile === "extended" ? 7 : 11), warm, NOW), "at_risk");
   assert.equal(classifyForList(build(5, 14), warm, NOW), null, "younger than 10 days belongs to Hot Leads");
 });
 
@@ -1545,6 +1761,17 @@ check("neglected beats at_risk — evaluated first", () => {
 console.log("\nUnit — combined list");
 
 const teamLeads = lists.find((l) => l.audit_type === "combined_contact_lists");
+
+check("list-mode records carry the day count the notes print (no \"undefined days\")", () => {
+  const contact = quietFor(10, { created: daysAgo(30), stageId: 2, lastVisit: daysAgo(1) });
+  contact.last_communication_at = daysAgo(10); // contact.mjs sets this beside the custom field
+  const { records } = runCombinedList([contact], teamLeads, NOW);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].daysSinceTouch, 10);
+  assert.ok(!/undefined/.test(rules.nudgeNote(records[0])), "nudge note");
+  assert.ok(!/undefined/.test(rules.sweepNote({ ...records[0], pondName: "Shark Tank" })), "sweep note");
+  assert.ok(!/undefined/.test(rules.nudgeNote({ source: "x" })), "nudge note without a count");
+});
 
 check("a contact matching two member lists appears once, worst status wins", () => {
   const contact = quietFor(10, { created: daysAgo(5), stageId: 2, lastVisit: daysAgo(1) });
@@ -1763,6 +1990,10 @@ check("self-sourced prospecting is protected", () => {
 });
 
 check("inbound phone and the remaining vendors are swept", () => {
+  // `my +plus leads` was in this list until 23 Sep, on our own reading of which
+  // sources looked like lead flow. Battr's live configuration says it is
+  // excluded, so it moved to the never-swept bucket and out of this check.
+  // Our reading was the thing that was wrong, not Battr's.
   for (const src of ["my +plus leads", "Direct Call", "Inbound Call", "Sierra", "Revaluate", "LPT Rider"]) {
     assert.equal(isSourceAudited(src), true, `${src} should be in scope`);
   }
@@ -1940,10 +2171,11 @@ check("the paused owner-group gets no alerts", () => {
 check("the digest leads with the admin message and flags what is sweeping", () => {
   const [digest] = buildAgentDigests([record({ status: "neglected", name: "Long Gone" })]);
   const text = renderDigestText(digest);
-  assert.match(text, /At risk leads need to be worked ASAP/);
-  assert.match(text, /SWEEPING NEXT RUN \(1\)/);
+  assert.match(text, /too long without a call, text or email from you/);
+  assert.match(text, /WAY OVERDUE \(1\)/);
   assert.match(text, /Long Gone/);
-  assert.match(text, /only swept after it has been flagged at risk first/);
+  assert.match(text, /only moved to the pond after it has been flagged/);
+  assert.match(text, /^Hi /, "it greets the agent");
 });
 
 check("a lead already swept tonight is never listed as still savable", () => {
@@ -1959,7 +2191,7 @@ check("a lead already swept tonight is never listed as still savable", () => {
   assert.equal(digest.neglected.length, 1);
 
   const text = renderDigestText(digest);
-  assert.match(text, /SWEEPING NEXT RUN \(1\)[\s\S]*Still Yours/);
+  assert.match(text, /WAY OVERDUE \(1\)[\s\S]*Still Yours/);
   assert.match(text, /MOVED TO THE POND TONIGHT \(1\)[\s\S]*Already Gone/);
   assert.ok(
     text.indexOf("Still Yours") < text.indexOf("Already Gone"),
@@ -2014,7 +2246,7 @@ check("an unanswered lead earns an agent an email on its own", () => {
   assert.equal(digest.atRisk.length, 0);
 
   const text = renderDigestText(digest);
-  assert.match(text, /THEY CONTACTED YOU, NOBODY CAME BACK \(1\)/);
+  assert.match(text, /THEY CONTACTED YOU AND NOBODY HAS CALLED THEM BACK \(1\)/);
   assert.match(text, /waiting 5 days for a call back/);
 });
 
@@ -2133,11 +2365,11 @@ check("mailConfigured is what gates every send", () => {
 });
 
 check("the subject leads with whoever is waiting on a call back", () => {
-  const waiting = digestSubject({ atRisk: [1], neglected: [1], unanswered: [1] });
-  assert.match(waiting, /^1 lead waiting on a call back, 3 need outreach$/);
+  const waiting = digestSubject({ atRisk: [{ id: 1 }], neglected: [{ id: 2 }], unanswered: [{ id: 3 }] });
+  assert.match(waiting, /^1 lead waiting on a call back, 2 more need a call or text$/);
 
   const plain = digestSubject({ atRisk: [1, 2], neglected: [1], unanswered: [] });
-  assert.equal(plain, "3 of your leads need outreach");
+  assert.equal(plain, "3 of your leads need a call or text");
 });
 
 // ------------------------------------------------------------- CSV importer
@@ -2174,13 +2406,17 @@ check("rows without a usable id or date are dropped, not guessed at", () => {
 // ------------------------------------------------------------------ end-to-end
 
 /** A stand-in FUB API serving fixtures, so the real client code is exercised. */
-function fixtureServer() {
-  // Dates here are relative to the REAL clock, not the frozen NOW the unit tests
-  // use. The end-to-end run is a subprocess with its own Date.now(), so fixtures
-  // built from a fixed date drift a day further from their intended tier every
-  // day — this suite passed on the 3rd and failed on the 4th for no other
-  // reason. A test that rots on the calendar is worse than no test.
-  const ago = (n) => new Date(Date.now() - n * DAY_MS).toISOString();
+function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
+  // Dates here are relative to `now` (the wall clock, unless a test pins one),
+  // not the frozen NOW the unit tests use. The end-to-end run is a subprocess
+  // with its own Date.now(), so fixtures built from a fixed date drift a day
+  // further from their intended tier every day — this suite passed on the 3rd
+  // and failed on the 4th for no other reason. A test that rots on the
+  // calendar is worse than no test. Live paths that also depend on
+  // sweepsStartOn or the Tue–Fri sweep filter pass a pinned `now` and the
+  // same instant as BATTR_NOW so they stay on the evening they are testing.
+  const origin = new Date(now).getTime();
+  const ago = (n) => new Date(origin - n * DAY_MS).toISOString();
 
   // Early-stage leads older than 10 days land in Warm Back Up (at risk >10d,
   // neglected >13d), which is what these fixtures exercise.
@@ -2254,6 +2490,11 @@ function fixtureServer() {
         res.writeHead(400, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ errorMessage: "personId, threadId, phone ... must be specified" }));
       }
+      // A lead whose thread cannot be read (a real failure mode: a 4xx on one person).
+      if (failTextsFor.includes(Number(personId))) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ errorMessage: "forbidden for this person" }));
+      }
       const textmessages = textsByPerson[personId] ?? [];
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ textmessages, _metadata: { total: textmessages.length } }));
@@ -2284,6 +2525,17 @@ const run = (env) =>
     );
   });
 
+/** The same engine WITHOUT --dry, the way the nightly job runs it. */
+const runNightly = (env) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [join(ROOT, "scripts", "battr-audit.mjs")],
+      { cwd: ROOT, env: { ...process.env, GITHUB_STEP_SUMMARY: "", BATTR_LOG_DIR: SCRATCH_LOGS, ...env } },
+      (err, stdout, stderr) => (err ? reject(new Error(`${err.message}\n${stderr}`)) : resolve({ stdout, stderr }))
+    );
+  });
+
 console.log("\nEnd-to-end — engine against a fixture API");
 
 const { server, writes } = fixtureServer();
@@ -2296,6 +2548,9 @@ try {
     FUB_API_BASE: `http://127.0.0.1:${port}`,
     BATTR_LIVE: "",
   });
+
+  // Debug aid: BATTR_TEST_DUMP=/path writes the fixture run's report there so it can be read.
+  if (process.env.BATTR_TEST_DUMP) writeFileSync(process.env.BATTR_TEST_DUMP, stdout);
 
   check("the run completes and prints a report", () => {
     assert.match(stdout, /# Battr audit/);
@@ -2312,21 +2567,33 @@ try {
     // its last text 3 days ago: neglected on the first pass, compliant after
     // the backfill. Without this the sweep takes it off the agent who worked it.
     assert.match(stderr, /texts: NOT available in bulk/, "the fixture must reproduce FUB's 400");
-    assert.match(stderr, /backfilling texts for 4 actionable leads/, "only actionable leads are queried");
+    assert.match(stderr, /verifying 4 candidate leads person by person/, "only candidate leads are looked up, each one");
     assert.match(
       stderr,
-      /text backfill: 1 messages over 4 leads — at risk 1 → 1, neglected 3 → 2/,
+      /verified: 4 of 4 candidates read cleanly, 0 held as UNVERIFIED — at risk 1 → 1, neglected 3 → 2/,
       "one text moved one lead out of neglected, and moved nobody in"
     );
   });
 
-  check("a complete backfill reports the gap closed and still refuses to act", () => {
-    // Both halves matter. Reporting it closed is what makes the nightly counts
-    // comparable to Battr's; refusing to act on it is what keeps the decision
-    // to start sweeping a human one.
-    assert.match(stderr, /sweeps skipped: last-touch complete via per-person backfill, but rules\.sweepOnBackfilledTexts is off/);
-    assert.match(stderr, /nudges skipped: last-touch complete via per-person backfill/, "the nudge is held on the same terms");
-    assert.doesNotMatch(stdout, /Successfully swept/, "nothing may move");
+  check("with the opt-in on, a complete backfill lets the run act — and the notes carry real day counts", () => {
+    // The gap is reported closed, and because Mike has opted in the run now plans the
+    // nudge and (once sweeping has started) the sweep — a dry run, so nothing is
+    // written. The note text is what an agent reads: it must carry a NUMBER, never
+    // "undefined". It must NOT pin WHICH number: a nightly run starts at ~1 AM and is
+    // judged as of the previous 7 PM, so the same fixture lead reads 11 days then and
+    // 12 in the daytime. (That pinned "12" failed the first live night's self-test.)
+    assert.match(stderr, /verified: 4 of 4 candidates read cleanly/, "the gap is reported closed");
+    assert.match(stderr, /POST \/notes \{"personId":102.*\d+ days with no outreach\. Source: Zillow Preferred/, "nudge names a day count");
+    // Whether a night sweeps depends on the AUDIT instant, not the wall clock: it has a
+    // start date (rules.sweepsStartOn) and runs Tue-Fri only (a Monday-evening audit,
+    // started at 1 AM Tuesday, does not). So ask the run itself whether it was holding.
+    if (/sweeps on hold until|sweeps skipped:/.test(stderr)) {
+      assert.doesNotMatch(stderr, /POST \/notes \{"personId":103/, "no sweep note on a night that does not sweep");
+    } else {
+      assert.match(stderr, /POST \/notes \{"personId":103.*swept to the Shark Tank pond after \d+ days with no outreach/, "sweep note names a day count");
+    }
+    assert.doesNotMatch(stderr, /undefined days/, "no note may say undefined");
+    assert.doesNotMatch(stdout, /Successfully swept/, "a dry run moves nothing");
   });
 
   check("it separates at-risk from neglected", () => {
@@ -2363,12 +2630,318 @@ try {
     assert.match(stdout, /never entered the audit list/, "and it must break down by where");
     assert.match(stdout, /removed after it/);
   });
+
+  check("the report opens with tonight at a glance: mode, our count, the would-be nudges, every flagged lead's rule", () => {
+    assert.match(stdout, /## Tonight at a glance/);
+    assert.match(stdout, /\*\*Our verified at-risk count: \d+\*\*/);
+    assert.match(stdout, /Leads we could NOT verify/);
+    assert.match(stdout, /Would-be nudges tonight: \*\*\d+\*\*/);
+    // Before sweeping starts the sweep line is a preview of the first sweep night, never "tonight".
+    assert.match(stdout, /Would-be sweeps tonight|Sweep preview for the first sweep night/);
+    if (/Sweep preview for the first sweep night/.test(stdout)) assert.doesNotMatch(stdout, /Would-be sweeps tonight/);
+    assert.match(stdout, /### Every lead we flag, and the rule that flagged it/);
+    // The rule names the list, the stage, the days and the window.
+    assert.match(stdout, /Warm Back Up: [A-Za-z ]+, \d+d quiet > 10d/);
+    assert.ok(stdout.indexOf("## Tonight at a glance") < stdout.indexOf("## Summary"), "it comes first");
+  });
 } finally {
   server.close();
   // Only ever the scratch directory. Removing ROOT/battr-logs here destroyed the
   // committed audit trail and state/ownership.csv every time the suite ran.
   rmSync(SCRATCH_LOGS, { recursive: true, force: true });
 }
+
+// ---- a lead whose history cannot be read is HELD, and the kill switch holds -------
+{
+  const bad = fixtureServer({ failTextsFor: [102] });
+  await new Promise((r) => bad.server.listen(0, "127.0.0.1", r));
+  const badPort = bad.server.address().port;
+  try {
+    const { stdout, stderr } = await run({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${badPort}`, BATTR_LIVE: "" });
+
+    check("a lead whose texts cannot be read is held as unverified — never read as 'no contact'", () => {
+      assert.match(stderr, /1 held as UNVERIFIED/, "exactly the one lead whose lookup failed");
+      assert.match(stdout, /### Unverified leads — held, not acted on \(1\)/);
+      assert.match(stdout, /Going Quiet \(#102\)[^\n]*texts could not be read/, "listed with the reason");
+      assert.doesNotMatch(stderr, /POST \/notes \{"personId":102/, "an unverified lead is never nudged");
+      assert.doesNotMatch(stdout, /Every lead we flag[\s\S]*Going Quiet \(#102\)[\s\S]*## Summary/, "and is not in the flagged list");
+    });
+
+    check("one failed lookup does not hold the rest of the night", () => {
+      // Before: any failed lead made the whole pass incomplete and held every lead.
+      assert.match(stderr, /verified: 3 of 4 candidates read cleanly/);
+      assert.match(stderr, /0 at risk, 2 neglected/, "the other leads are still classified: 102 held, 103 and 104 neglected, 106 rescued by its text");
+    });
+  } finally {
+    bad.server.close();
+  }
+
+  const live = fixtureServer();
+  await new Promise((r) => live.server.listen(0, "127.0.0.1", r));
+  const livePort = live.server.address().port;
+  try {
+    // The nightly job's own settings: no --dry, BATTR_LIVE=true — plus the force-dry hook.
+    // The kill switch must still win, with zero writes.
+    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${livePort}`, BATTR_LIVE: "true", BATTR_FORCE_DRY_RUN: "true" });
+    check("the kill switch holds with BATTR_LIVE=true and no --dry: a dry run, zero writes", () => {
+      assert.match(stderr, /DRY RUN \(no writes\)/);
+      assert.match(stdout, /DRY RUN — nothing was written/);
+      assert.match(stdout, /It is forced \(/, "and the report says why");
+      assert.deepEqual(live.writes, [], "not one POST, PUT or DELETE reached Follow Up Boss");
+    });
+  } finally {
+    live.server.close();
+  }
+
+  // And the other half, which had never been tested end to end: with the switch OFF and
+  // BATTR_LIVE=true the nightly run really writes — one note and one stamp on the
+  // at-risk lead, nothing else (sweeping is on hold).
+  //
+  // Pin the clock to a Wednesday before sweepsStartOn. This test used the wall
+  // clock, so on 1 Dec 2026 (the first sweep day) it failed: lead 103 was also
+  // swept, and the run wrote two notes instead of one. (GitHub Actions run
+  // 46713635416.) The date is a daytime instant so auditDate stays on the 25th.
+  const HOLD_NOW = "2026-11-25T18:00:00.000Z"; // Wed 10:00 AM PT, before sweepsStartOn
+  const wet = fixtureServer({ now: HOLD_NOW });
+  await new Promise((r) => wet.server.listen(0, "127.0.0.1", r));
+  const wetPort = wet.server.address().port;
+  try {
+    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetPort}`, BATTR_LIVE: "true", BATTR_NOW: HOLD_NOW });
+    check("live: with the switch off and BATTR_LIVE=true the night really writes its nudge, and only its nudge", () => {
+      assert.equal(rules.forceDryRun, false, "Mike turned it live on 22 Nov 2026");
+      assert.match(stderr, /LIVE/);
+      assert.doesNotMatch(stdout, /DRY RUN — nothing was written/);
+      const notes = wet.writes.filter((w) => /^POST \/notes/.test(w));
+      assert.equal(notes.length, 1, "exactly one note: lead 102, the one verified at-risk lead");
+      assert.ok(wet.writes.some((w) => /^PUT \/people\/102/.test(w)), "and its stamp");
+      assert.ok(!wet.writes.some((w) => /\/people\/10[3-6]/.test(w)), "no other lead is touched, and nobody is swept (sweeping is paused)");
+      assert.match(stderr, /sweeps on hold until/);
+    });
+  } finally {
+    wet.server.close();
+  }
+
+  // The same live path on the first sweep day: the nudge still goes out, and
+  // the neglected lead that was already warned is actually swept.
+  const SWEEP_NOW = "2026-12-01T18:00:00.000Z"; // Tue 10:00 AM PT, first sweep day
+  const wetSweep = fixtureServer({ now: SWEEP_NOW });
+  await new Promise((r) => wetSweep.server.listen(0, "127.0.0.1", r));
+  const wetSweepPort = wetSweep.server.address().port;
+  try {
+    const { stdout, stderr } = await runNightly({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${wetSweepPort}`, BATTR_LIVE: "true", BATTR_NOW: SWEEP_NOW });
+    check("live: on the first sweep day the night writes its nudge and sweeps the warned neglected lead", () => {
+      assert.match(stderr, /LIVE/);
+      assert.doesNotMatch(stdout, /DRY RUN — nothing was written/);
+      assert.doesNotMatch(stderr, /sweeps on hold until/);
+      const notes = wetSweep.writes.filter((w) => /^POST \/notes/.test(w));
+      assert.equal(notes.length, 2, "nudge on 102 and sweep note on 103");
+      assert.ok(wetSweep.writes.some((w) => /^PUT \/people\/102/.test(w)), "at-risk stamp on 102");
+      assert.ok(wetSweep.writes.some((w) => /^PUT \/people\/103/.test(w)), "103 is swept to a pond");
+      assert.ok(!wetSweep.writes.some((w) => /\/people\/10[4-6]/.test(w)), "unworkable and recently-texted leads are not touched");
+      // Live mode does not log [dry] POST bodies; the report is the record of what ran.
+      assert.match(stdout, /## Swept to pond \(1\)/);
+      assert.match(stdout, /\| Long Gone \| Brett Smith \| Shark Tank \| 40 \|/);
+      assert.match(stdout, /Going Quiet \(#102\)/);
+    });
+  } finally {
+    wetSweep.server.close();
+  }
+}
+
+check("hard caps: over the nightly total NOTHING is done; otherwise the per-agent limit; worst first", () => {
+  const lead = (id, owner, days) => ({ id, owner, daysSinceTouch: days, name: `L${id}`, stage: "Lead", source: "Zillow" });
+
+  // Over the total: nothing, whoever owns the leads (one agent with 51 is as wrong as 51 agents).
+  const many = Array.from({ length: 51 }, (_, i) => lead(i + 1, "Agent A", 10 + i));
+  const tripped = planCaps(many, { perAgent: 10, total: 50 });
+  assert.equal(tripped.tripped, true);
+  assert.equal(tripped.send.length, 0, "nothing is sent");
+  assert.equal(tripped.held.length, 51, "the whole list is handed to Mike");
+  assert.equal(tripped.total, 51);
+
+  // Exactly at the total is allowed.
+  assert.equal(planCaps(Array.from({ length: 50 }, (_, i) => lead(i, `Agent ${i % 7}`, 5)), { perAgent: 10, total: 50 }).tripped, false);
+
+  // Under the total: 10 per agent, the most overdue first, the rest held with a reason.
+  const one = Array.from({ length: 14 }, (_, i) => lead(i + 1, "Agent A", i + 1));
+  const plan = planCaps([...one, lead(99, "Agent B", 3)], { perAgent: 10, total: 50 });
+  assert.equal(plan.tripped, false);
+  assert.equal(plan.send.filter((l) => l.owner === "Agent A").length, 10);
+  assert.equal(plan.send.filter((l) => l.owner === "Agent B").length, 1);
+  assert.equal(plan.held.length, 4);
+  assert.ok(plan.held.every((h) => /per-agent limit/.test(h.holdReason)));
+  assert.ok(Math.min(...plan.send.filter((l) => l.owner === "Agent A").map((l) => l.daysSinceTouch)) >= 5, "the 4 least overdue are the ones held");
+
+  assert.match(renderCapList(many.slice(0, 2)), /Agent A \(2\)\n  • L1 \(#1\)/);
+
+  // The limits themselves, and that both nudges and sweeps use them.
+  assert.equal(rules.maxNudgesPerAgentPerNight, 10);
+  assert.equal(rules.maxNudgesPerNight, 50);
+  assert.equal(rules.maxSweepsPerAgentPerNight, 10);
+  assert.equal(rules.maxSweepsPerNight, 50);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /for \(const lead of nudgePlan\.send\)/, "nudges iterate the capped plan");
+  assert.match(src, /if \(sweepPlan\.tripped\) break;/, "sweeps stop when the total is exceeded");
+  assert.match(src, /sendMail\(\{ to: rules\.alertEmail, subject, text \}\)/, "over the total, Mike is emailed the list");
+  assert.equal(rules.alertEmail, "mike@therolandteam.com");
+});
+
+check("a backlog is warned 50 a night, most overdue first, 10 per agent — and only a fault night trips", () => {
+  // 22 Nov 2026 (Mike, option 1). 171 leads were past their line the night this was decided.
+  const agents = ["Patty", "Quetza", "Shantele", "Nik", "Anthony", "Sylvia", "Lynda", "Jason"];
+  const backlog = Array.from({ length: 171 }, (_, i) => ({ id: i + 1, owner: agents[i % agents.length], daysSinceTouch: 10 + (i % 90), name: `L${i}`, stage: "Nurture", source: "Zillow" }));
+  const opts = { perAgent: 10, total: 50, batch: 50, ceiling: 400, rank: (l) => l.daysSinceTouch };
+  const plan = planCaps(backlog, opts);
+  assert.equal(plan.tripped, false, "a backlog is not a fault");
+  assert.equal(plan.send.length, 50, "50 tonight");
+  assert.equal(plan.held.length, 121, "the rest wait their turn");
+  for (const a of agents) assert.ok(plan.send.filter((l) => l.owner === a).length <= 10, `${a} has at most 10`);
+  assert.ok(plan.held.every((h) => /per-agent limit|waiting its turn/.test(h.holdReason)));
+  // Most overdue first: nothing held is more overdue than something sent to the same agent.
+  for (const a of agents) {
+    const sent = plan.send.filter((l) => l.owner === a).map((l) => l.daysSinceTouch);
+    const held = plan.held.filter((l) => l.owner === a).map((l) => l.daysSinceTouch);
+    if (sent.length && held.length) assert.ok(Math.min(...sent) >= Math.max(...held), `${a}: the most overdue go first`);
+  }
+  assert.ok(plan.nightsToClear >= 4 && plan.nightsToClear <= 6, `about 4-5 nights to clear 171, got ${plan.nightsToClear}`);
+
+  // The next night: the 50 warned are stamped and drop out, the next 50 follow.
+  const next = planCaps(backlog.filter((l) => !plan.sendIds.has(l.id)), opts);
+  assert.equal(next.send.length, 50);
+  assert.equal(next.send.filter((l) => plan.sendIds.has(l.id)).length, 0, "nobody is warned twice");
+
+  // A fault night (18 Nov: 1,063) still does nothing and hands over the list.
+  const fault = planCaps(Array.from({ length: 401 }, (_, i) => ({ id: i, owner: agents[i % 8], daysSinceTouch: 5 })), opts);
+  assert.equal(fault.tripped, true);
+  assert.equal(fault.send.length, 0);
+  assert.equal(fault.held.length, 401);
+
+  assert.equal(rules.maxNudgesPerNight, 50);
+  assert.equal(rules.maxNudgeBacklog, 400);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /rank: overdueDays/, "the audit ranks by days PAST the line, not raw days quiet");
+});
+
+check("overdue means days past the lead's own line: 98 days on a 93-day list is less overdue than 30 on a 10-day list", () => {
+  const rec = (listId, days) => ({ source_list_ids: [listId], daysSinceTouch: days, stage: "Nurture", contact: {} });
+  assert.equal(overdueDays(rec(1109, 98)), 5, "Quarterly: 93-day line");
+  assert.equal(overdueDays(rec(1106, 30)), 20, "Weekly: 10-day line");
+  assert.ok(overdueDays(rec(1106, 30)) > overdueDays(rec(1109, 98)));
+});
+
+{
+  // Resend allows 10 requests a second; on 23 Nov eight agents' emails died on a 429.
+  const realFetch = globalThis.fetch;
+  const oldKey = process.env.RESEND_API_KEY;
+  process.env.RESEND_API_KEY = "test-key";
+  let calls = 0;
+  let outcome;
+  try {
+    globalThis.fetch = async () => {
+      calls++;
+      return calls <= 2
+        ? new Response('{"name":"rate_limit_exceeded"}', { status: 429, headers: { "retry-after": "0" } })
+        : new Response('{"id":"x"}', { status: 200 });
+    };
+    await sendMail({ to: "a@example.com", subject: "s", text: "t" });
+    outcome = { calls };
+    calls = 0;
+    globalThis.fetch = async () => { calls++; return new Response("nope", { status: 401 }); };
+    outcome.authError = await sendMail({ to: "a@example.com", subject: "s", text: "t" }).then(() => null, (e) => e.message);
+    outcome.authCalls = calls;
+  } finally {
+    globalThis.fetch = realFetch;
+    if (oldKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = oldKey;
+  }
+  check("an email that hits Resend's rate limit is retried, not lost; a real error is not retried", () => {
+    assert.equal(outcome.calls, 3, "two 429s then success");
+    assert.match(outcome.authError, /rejected the API key/);
+    assert.equal(outcome.authCalls, 1, "a 401 is not retried");
+  });
+}
+
+check("a warning only counts for the stretch of silence it was issued in", () => {
+  const T = (iso) => Date.parse(iso);
+  // Stamped 22 Nov (audit at 7 PM PT = 03:00Z on the 23rd). Never touched since: current.
+  assert.equal(warningIsCurrent("2026-11-22", T("2026-11-10T00:00:00Z")), true);
+  assert.equal(warningIsCurrent("2026-11-22", 0), true, "never touched at all");
+  // Agent called on the 24th: that warning is spent.
+  assert.equal(warningIsCurrent("2026-11-22", T("2026-11-24T17:00:00Z")), false);
+  // Touch on the stamp day BEFORE the 7 PM audit would have kept the lead off the list;
+  // one landing in the hours before the run still counts as before the audit instant.
+  assert.equal(warningIsCurrent("2026-11-22", T("2026-11-23T01:00:00Z")), true);
+  // No stamp, or one we cannot read, is never a warning.
+  assert.equal(warningIsCurrent(null, 0), false);
+  assert.equal(warningIsCurrent("", 0), false);
+  assert.equal(warningIsCurrent("not a date", 0), false);
+  assert.equal(warningIsCurrent("2026-11-22T10:00:00Z", T("2026-11-22T11:00:00Z")), false, "a full timestamp is compared as is");
+});
+
+check("warned, worked, quiet again: the old stamp does not let the lead be swept without a fresh warning", () => {
+  const person = (extra) => ({
+    id: 900, name: "Warned Then Worked", stage: "Nurture", assignedTo: "Nicole Miller", tags: [],
+    customBattrAtRiskSince: "2026-11-22", ...extra,
+  });
+  const worked = normalizeContact(person(), { lastOutbound: Date.parse("2026-11-24T18:00:00Z") }, {});
+  assert.equal(worked.custom_fields.fub.customBattrAtRiskSince, null, "stamp from before the call is not a warning");
+  assert.equal(worked.staleWarning, true);
+
+  const stillQuiet = normalizeContact(person(), { lastOutbound: Date.parse("2026-11-01T18:00:00Z") }, {});
+  assert.equal(stillQuiet.custom_fields.fub.customBattrAtRiskSince, "2026-11-22");
+  assert.equal(stillQuiet.staleWarning, false);
+
+  // And the list rule that makes a lead neglected needs the current stamp.
+  const monthly = lists.find((l) => /Monthly Nurture/.test(l.name));
+  const later = Date.parse("2027-03-01T12:00:00Z");
+  const asNeglected = classifyForList(normalizeContact({ ...person({ timeframeId: 3 }), stage: "Nurture" }, { lastOutbound: Date.parse("2026-11-01T18:00:00Z") }, {}), monthly, later);
+  const afterWork = classifyForList(normalizeContact({ ...person({ timeframeId: 3 }), stage: "Nurture" }, { lastOutbound: Date.parse("2026-11-24T18:00:00Z") }, {}), monthly, later);
+  assert.equal(asNeglected, "neglected");
+  assert.equal(afterWork, "at_risk", "back to at risk: it gets a new warning first");
+});
+
+check("a lead nudged last night is not nudged again even when the stamp has been wiped", () => {
+  // 23-26 Nov 2026: leads carried `Battr Last Nudged` but no `Battr At Risk Since`, and were
+  // re-warned every night. The last-nudged date now stands in for the stamp.
+  const base = { id: 901, name: "Wiped Stamp", stage: "Nurture", assignedTo: "Nicole Miller", tags: [], customBattrAtRiskSince: null };
+  const quiet = { lastOutbound: Date.parse("2026-11-01T18:00:00Z") };
+  const nudged = normalizeContact({ ...base, customBattrLastNudged: "2026-11-25" }, quiet, {});
+  assert.equal(nudged.custom_fields.fub.customBattrAtRiskSince, "2026-11-25", "warned: not nudged again");
+  assert.equal(nudged.staleWarning, false);
+  const never = normalizeContact(base, quiet, {});
+  assert.equal(never.custom_fields.fub.customBattrAtRiskSince, null, "never warned: still nudged");
+  // The agent worked it after the nudge: warned again next time it goes quiet.
+  const worked = normalizeContact({ ...base, customBattrLastNudged: "2026-11-25" }, { lastOutbound: Date.parse("2026-11-27T18:00:00Z") }, {});
+  assert.equal(worked.custom_fields.fub.customBattrAtRiskSince, null);
+  assert.equal(worked.staleWarning, true);
+  // The stamp still wins when both exist.
+  const both = normalizeContact({ ...base, customBattrAtRiskSince: "2026-11-20", customBattrLastNudged: "2026-11-25" }, quiet, {});
+  assert.equal(both.custom_fields.fub.customBattrAtRiskSince, "2026-11-20");
+});
+
+check("the audit reads the CURRENT warning, not the raw stamp, for nudges and the sweep interlock", () => {
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.doesNotMatch(src, /Boolean\(person\?\.\[fields\.atRiskSince\]\)/, "no raw-stamp check left in the nudge or sweep gates");
+  assert.doesNotMatch(src, /Boolean\(peopleById\.get\(l\.id\)\?\.\[fields\.atRiskSince\]\)/);
+  assert.match(src, /lead\.contact\?\.custom_fields\?\.fub\?\.customBattrAtRiskSince/);
+});
+
+check("safeguards: Battr's rules, sweeping paused, caps and verification on; the kill switch still exists", () => {
+  assert.equal(rules.forceDryRun, false, "live since 22 Nov 2026 (Mike); set true to hold everything again");
+  assert.equal(rules.profile, "battr");
+  assert.equal(rules.sweepsStartOn, "2026-12-01", "sweeping starts with the run that audits Tue 1 Dec (Mike, 25 Nov 2026)");
+  assert.ok(rules.maxUnverifiedShare > 0 && rules.maxUnverifiedShare <= 0.5);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /rules\.forceDryRun === true \|\| process\.env\.BATTR_FORCE_DRY_RUN === "true"/, "both the in-code switch and the env hook");
+  assert.match(src, /process\.env\.BATTR_LIVE !== "true" \|\| forceDry/, "and BATTR_LIVE unset is still the fast brake");
+});
+
+check("the agent email lists only what the agent was warned about, and says plainly when sweeping is paused", () => {
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /!nudgePlan\.heldIds\.has\(r\.id\)/, "a lead still waiting its turn is not in tonight's email");
+  const base = { agent: "A", agentId: 1, atRisk: [], neglected: [{ id: 1, name: "X Lead", daysSinceTouch: 20 }], swept: [], unanswered: [] };
+  assert.match(renderDigestText({ ...base, sweepsStartOn: "2027-01-01" }), /WAY OVERDUE \(1\)[\s\S]*Nothing is being moved out of your name right now/);
+  assert.doesNotMatch(renderDigestText({ ...base, sweepsStartOn: "2027-01-01" }), /JAN/i);
+});
 
 check("the suite cannot delete the real audit trail", () => {
   // The guard for the bug above: if the e2e run is ever pointed back at the
@@ -2722,13 +3295,41 @@ await (async () => {
     );
     assert.equal(still.filter((id) => left.includes(id)).length, 0, "a lead cannot be in both");
 
-    // The load-bearing claim: they left WITHOUT being swept. If any of them is
-    // in the sweep list, "the agent worked it" is not an available reading.
-    const swept = new Set(observed.SEP_18.sweptIds);
-    for (const id of left) {
-      assert.ok(!swept.has(id), `${id} left the at-risk tier by being swept, not by being worked`);
+    // The load-bearing claim: they left WITHOUT being swept.
+    //
+    // The first version of this checked only SEP_18's sweep list, and passed
+    // while the claim was wrong. Lead 101122 was swept four nights later, on
+    // 22 Sep, still carrying its 18 Sep stamp — it had aged from at-risk into
+    // neglected and waited out three non-sweep days. A cohort claim has to be
+    // checked against EVERY sweep we know about, not the one night it was
+    // written on, or it only ever confirms itself.
+    const everSwept = new Map();
+    for (const night of nights) {
+      for (const id of night.sweptIds ?? []) if (!everSwept.has(id)) everSwept.set(id, night.date);
     }
-    assert.equal(observed.SEP_18.sweptIds.length, observed.SEP_18.records_moved, "the sweep list is complete");
+    const laterSwept = new Set(observed.SEP_20.laterSwept ?? []);
+    for (const id of left) {
+      if (everSwept.has(id)) {
+        assert.ok(
+          laterSwept.has(id),
+          `${id} was swept on ${everSwept.get(id)} but is not recorded in SEP_20.laterSwept — ` +
+            "the recovery figure is counting a lead that aged through instead"
+        );
+      }
+    }
+
+    // And the headline must move when the evidence does.
+    assert.equal(
+      observed.SEP_20.recoveredUpperBound,
+      left.length - laterSwept.size,
+      "the recovery bound must exclude every lead later found in a sweep list"
+    );
+    assert.ok(/aged past|neglected tier/i.test(observed.SEP_20.leftTierReading), "and ageing out must be one of the readings");
+
+    for (const night of nights) {
+      if (night.sweptIds === undefined || night.records_moved === undefined) continue;
+      assert.equal(night.sweptIds.length, night.records_moved, `${night.date}: the sweep list is complete`);
+    }
 
     // And the alternative reading must stay written down. A measurement that
     // records only its flattering interpretation is not a measurement.
@@ -2736,17 +3337,52 @@ await (async () => {
   });
 
   check("Money Time is a destination, not an overflow", () => {
-    // 17 sweeps is far below maxSweepsPerPond, yet two leads still went to
-    // Money Time — so the overflow model cannot explain them, and the routing
-    // rule is something else. Recorded, not implemented: pond routing is only
-    // edited to match Battr's own rule screen.
-    const { assignmentTargets, moneyTimeIds, sweptIds } = observed.SEP_18;
-    assert.equal(moneyTimeIds.length, assignmentTargets.Pond["Money Time"], "the ids match the tally");
-    assert.ok(moneyTimeIds.every((id) => sweptIds.includes(id)), "every Money Time lead was swept this night");
+    // Sweeps stayed far below maxSweepsPerPond on every night we have, yet
+    // Money Time still took leads. The overflow model cannot explain that.
+    let checked = 0;
+    for (const night of nights) {
+      const { assignmentTargets, moneyTimeIds, sweptIds } = night;
+      if (!assignmentTargets?.Pond?.["Money Time"]) continue;
+      // Earlier nights were transcribed as tallies only, before per-lead ids
+      // were worth keeping. Their cap assertion still holds; the id crosscheck
+      // simply has nothing to check.
+      if (!moneyTimeIds || !sweptIds) {
+        assert.ok(
+          Object.values(assignmentTargets.Pond).reduce((a, b) => a + b, 0) < rules.maxSweepsPerPond,
+          `${night.date}: sweeps stayed under the ${rules.maxSweepsPerPond} cap`
+        );
+        continue;
+      }
+      assert.equal(moneyTimeIds.length, assignmentTargets.Pond["Money Time"], `${night.date}: ids match the tally`);
+      assert.ok(moneyTimeIds.every((id) => sweptIds.includes(id)), `${night.date}: every Money Time lead was swept`);
+      assert.ok(
+        sweptIds.length < rules.maxSweepsPerPond,
+        `${night.date}: ${sweptIds.length} sweeps is below the ${rules.maxSweepsPerPond} cap, so nothing overflowed`
+      );
+      checked++;
+    }
+    assert.ok(checked >= 2, `only ${checked} nights sent anything to Money Time`);
+  });
+
+  check("pond routing is not explained by lead source", () => {
+    // Proposed 20 Sep from a single night — direct and organic to Money Time,
+    // portals to Shark Tank — and refuted on 22 Sep, when Money Time took a
+    // Zillow Preferred lead on a night Shark Tank took Zillow Preferred too.
+    //
+    // Nothing was implemented on the hypothesis, which is the only reason it
+    // cost a comment rather than a rollback. This check exists so the idea
+    // cannot quietly return: pond routing waits on Battr's rule screen.
+    assert.equal(observed.SEP_22.pondRoutingBySourceRefuted, true);
+    assert.equal(observed.SEP_22.sharkTankWasPortalOnly, false, "the 18 Sep pattern did not hold");
     assert.ok(
-      sweptIds.length < rules.maxSweepsPerPond,
-      `${sweptIds.length} sweeps is below the ${rules.maxSweepsPerPond} cap, so nothing overflowed`
+      observed.SEP_22.moneyTimeSources.some((src) => /zillow/i.test(src)),
+      "a portal source reached Money Time, which is what breaks the rule"
     );
+
+    // And the config must still route by name, not by anything inferred.
+    const src = readFileSync(join(HERE, "rules.mjs"), "utf8");
+    assert.match(src, /sweepPond: "Shark Tank"/);
+    assert.ok(!/moneyTimeSources|routeBySource/.test(src), "no source-based routing may have been wired in");
   });
 
   check("Battr's audit list is not pinned at its September peak", () => {
@@ -2820,4 +3456,1926 @@ await (async () => {
   });
 })();
 
+// ─── Battr's own exclusion list, no longer reverse-engineered ──────────────
+
+check("every source Battr excludes is excluded here", () => {
+  // Transcribed 23 Sep 2026 from the "Lead Sources With Battr Action
+  // Exclusions" page of Battr's playbook, which is generated from the live
+  // configuration. Pinned as data so a future edit to sources.mjs has to
+  // disagree with Battr explicitly rather than by omission.
+  const BATTR_EXCLUDES = [
+    "<unspecified>", "Import", "Imported", "Lender", "Mojo", "Mojo FSBO", "my +plus leads",
+    "Open House", "Open House (Ylopo)", "Recruiting", "Redx", "Referral",
+    "Schneider Branded Website", "Schneider Company", "Schneider Facebook", "Schneider Google LSA",
+    "Schneider Lender", "Schneider Open House", "Schneider Open House (Ylopo)", "Schneider PPC",
+    "Schneider Real Geeks", "Schneider Realtor.com", "Schneider Unspecified", "Schneider Ylopo",
+    "Schneider Ylopo Seller", "Schneider zBuyer", "Schneider Zillow", "SOI", "Sphere", "Steve Hawks",
+  ];
+  // Two of them we deliberately DO sweep, on Mike's instruction of 23 Sep.
+  // Listed by name so the divergence is a decision someone made, not a gap
+  // someone left — and so that reverting it is one line, not an archaeology
+  // exercise.
+  const SWEPT_ANYWAY = ["my +plus leads", "Steve Hawks"];
+
+  for (const source of BATTR_EXCLUDES) {
+    if (SWEPT_ANYWAY.includes(source)) {
+      assert.equal(isSourceAudited(source), true, `${source} is swept by our choice, against Battr's config`);
+      continue;
+    }
+    assert.equal(bucketForSource(source), 82, `${source} must map to the never-swept bucket`);
+    assert.equal(isSourceAudited(source), false, `${source} must not be audited`);
+  }
+
+  // And the divergence must be stated where the decision lives.
+  const src = readFileSync(join(HERE, "sources.mjs"), "utf8");
+  assert.match(src, /DELIBERATE DIVERGENCE FROM BATTR/, "a chosen difference must say it is chosen");
+  assert.match(src, /35 of 55/, "and must carry the size of it, or it reads as a detail");
+});
+
+check("our neglected count runs high against Battr, and on purpose", () => {
+  // `my +plus leads` and `Steve Hawks` are on Battr's exclusion list and we
+  // sweep them anyway. That is a decision, not a defect, and it means the one
+  // number this project is judged on — neglected — is expected to sit ABOVE
+  // Battr's rather than converge on it.
+  //
+  // Worth pinning: the next person to see our 17 against Battr's 16 and go
+  // hunting for the extra lead should find this first.
+  for (const source of ["my +plus leads", "Steve Hawks"]) {
+    assert.equal(isSourceAudited(source), true, `${source} is swept on Mike's instruction`);
+    assert.notEqual(bucketForSource(source), 82, `${source} must not be in the never-swept bucket`);
+  }
+});
+
+check("protecting a source by accident is not the same as protecting it", () => {
+  // The fifteen "Schneider …" sources were excluded only because nobody had
+  // named them, via unmappedPolicy: "exclude". That is protection by accident,
+  // and an edit to the policy would have silently removed it from all fifteen
+  // at once. They are now named.
+  const src = readFileSync(join(HERE, "sources.mjs"), "utf8");
+  for (const source of ["Schneider Zillow", "Schneider PPC", "Schneider Realtor.com"]) {
+    assert.ok(src.includes(`"${source}": 82`), `${source} must be listed explicitly, not left to the fallback`);
+  }
+  // And the fallback stays, for the source nobody has seen yet.
+  assert.equal(unmappedPolicy, "exclude", "an unknown source is still never swept");
+});
+
+check("the sweeping sources are still swept", () => {
+  // The guard on the other side: this change must not quietly widen the
+  // exclusion list into the portals the audit exists to police.
+  for (const source of ["Zillow Preferred", "Ylopo", "zbuyer.com", "Google PPC", "TheRolandTeam.com"]) {
+    assert.equal(isSourceAudited(source), true, `${source} must still be audited`);
+  }
+});
+
+// ─── What counts as working a lead, per Battr's playbook ───────────────────
+
+await (async () => {
+  const { emailOrigin, foldEmailTouches, describeEmailOrigin, profileTouchAt, STAGE_UPDATED_FIELDS } =
+    await import("./communication.mjs");
+
+  const when = (days) => new Date(Date.now() - days * DAY_MS).toISOString();
+
+  check("an action-plan email does not count as working the lead", () => {
+    // The whole reason email was excluded for three weeks: a FUB batch send is
+    // one click for five hundred leads. Battr's line is manual vs automated,
+    // not email vs no email — and an automated send still carries the agent's
+    // user id, so "has a userId" alone cannot mean hand-written.
+    assert.equal(emailOrigin({ userId: 7, actionPlanId: 22 }), "automated", "automation wins over a sender id");
+    assert.equal(emailOrigin({ userId: 7, campaignOrigin: "drip" }), "automated");
+    assert.equal(emailOrigin({ emailTemplateId: 3 }), "automated");
+    assert.equal(emailOrigin({ userId: 7 }), "manual", "an agent typed this one");
+    assert.equal(emailOrigin({}), "unknown", "and an unreadable row is never guessed at");
+    assert.equal(emailOrigin({ userId: null, actionPlanId: "" }), "unknown", "empty is not present");
+  });
+
+  check("only manual email moves the clock, and only forward", () => {
+    const index = new Map();
+    const tally = foldEmailTouches(index, [
+      { personId: 1, created: when(2), userId: 9 },                    // manual, 2 days ago
+      { personId: 1, created: when(0), actionPlanId: 4, userId: 9 },   // automated, today
+      { personId: 2, created: when(1) },                               // unknown
+    ]);
+    assert.deepEqual(tally, { manual: 1, automated: 1, unknown: 1, skipped: 0 });
+
+    // Lead 1's clock reads the MANUAL email, not the newer automated one.
+    const lead1 = index.get(1);
+    const age = Math.round((Date.now() - lead1.lastOutbound) / DAY_MS);
+    assert.equal(age, 2, "the blast must not reset the clock to today");
+    assert.ok(!index.has(2), "an undetermined row touches nothing");
+  });
+
+  check("the person id comes from the query, not from hoping the row repeats it", () => {
+    // The 24 Sep silent no-op. The report read "0 manual, 0 automated, 0
+    // undetermined" and the very next line listed four origin fields found on
+    // the sample — rows were read, and every one was dropped for lacking a
+    // personId that the caller already knew, because it had just asked
+    // /emails?personId=N for them.
+    //
+    // Zeroes that mean "nobody emailed anyone" and zeroes that mean "we threw
+    // it all away" look identical in a report. That is the failure, not the
+    // missing field.
+    const index = new Map();
+    const rows = [{ created: when(1), userId: 9 }, { created: when(3), actionPlanId: 2 }];
+
+    const blind = foldEmailTouches(new Map(), rows);
+    assert.deepEqual(blind, { manual: 0, automated: 0, unknown: 0, skipped: 2 }, "without the id, everything is skipped");
+
+    const told = foldEmailTouches(index, rows, { personId: 42 });
+    assert.equal(told.manual, 1);
+    assert.equal(told.automated, 1);
+    assert.equal(told.skipped, 0);
+    assert.ok(index.get(42).lastOutbound > 0, "and the touch lands on the lead we asked about");
+  });
+
+  check("a timestamp under another name is still a timestamp", () => {
+    // FUB is not consistent about this key across endpoints, and a missing one
+    // fails exactly as quietly as a missing id.
+    for (const key of ["created", "createdAt", "sent", "sentAt", "date"]) {
+      const t = foldEmailTouches(new Map(), [{ [key]: when(1), userId: 9 }], { personId: 7 });
+      assert.equal(t.manual, 1, `${key} must be recognised`);
+      assert.equal(t.skipped, 0);
+    }
+    const none = foldEmailTouches(new Map(), [{ userId: 9 }], { personId: 7 });
+    assert.equal(none.skipped, 1, "and a row with no timestamp at all is counted as skipped, not ignored");
+  });
+
+  check("rows read but none usable is reported as a defect, not an empty inbox", () => {
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.match(src, /tally\.rows && tally\.manual \+ tally\.automated \+ tally\.unknown === 0/, "the case must be detected");
+    assert.match(src, /row-shape problem, not an empty inbox/, "and named for what it is");
+    assert.match(src, /of \$\{emailBackfill\.rows\} row\(s\) read/, "and the report must show how many rows were read");
+  });
+
+  check("folding email is monotonic, like every other channel", () => {
+    // The property that makes a backfill safe to run before the sweep decision:
+    // it can move a lead toward compliant and never toward neglected.
+    const index = new Map([[1, { lastOutbound: Date.parse(when(1)), lastInbound: 0 }]]);
+    const beforeMs = index.get(1).lastOutbound;
+    foldEmailTouches(index, [{ personId: 1, created: when(30), userId: 9 }]);
+    assert.equal(index.get(1).lastOutbound, beforeMs, "an older email must not move last-touch backwards");
+  });
+
+  check("an inbound email is a reply, not outreach", () => {
+    const index = new Map();
+    foldEmailTouches(index, [{ personId: 5, created: when(1), userId: 9, isIncoming: true }]);
+    assert.equal(index.get(5).lastOutbound, 0, "the agent did not do this");
+    assert.ok(index.get(5).lastInbound > 0, "but the lead is alive and it counts");
+  });
+
+  check("the origin diagnostic reports field names and counts, never content", () => {
+    const d = describeEmailOrigin([{ userId: 1, subject: "x" }, { actionPlanId: 2 }, {}]);
+    assert.equal(d.rows, 3);
+    assert.deepEqual(d.fields, { actionPlanId: 1, userId: 1 });
+    const src = readFileSync(join(HERE, "communication.mjs"), "utf8");
+    assert.ok(!/row\.subject|row\.body|row\.to\b/.test(src), "no message content may reach the diagnostic");
+  });
+
+  check("a stage or timeframe update is working the lead", () => {
+    // Battr counts both. Neither is a message, so neither appears in any
+    // communication endpoint — they are timestamps on the person record.
+    assert.ok(profileTouchAt({ stageUpdated: when(1) }, STAGE_UPDATED_FIELDS) > 0);
+    assert.equal(profileTouchAt({ stageUpdated: "not a date" }, STAGE_UPDATED_FIELDS), null);
+    assert.equal(profileTouchAt({}, STAGE_UPDATED_FIELDS), null, "absent is null, not zero");
+
+    // And it reaches the classifier: a lead with no calls and no texts, whose
+    // agent advanced the stage yesterday, is not neglected.
+    const advanced = normalizeContact(
+      { id: 700, stage: "Spoke with Customer", created: daysAgo(400), assignedUserId: 5, tags: [], stageUpdated: when(1) },
+      { lastOutbound: 0, lastInbound: 0 }
+    );
+    assert.ok(advanced.last_communication_at, "the stage advance is the touch");
+    const untouched = normalizeContact(
+      { id: 701, stage: "Spoke with Customer", created: daysAgo(400), assignedUserId: 5, tags: [] },
+      { lastOutbound: 0, lastInbound: 0 }
+    );
+    assert.equal(untouched.last_communication_at, null, "and a lead with neither is still untouched");
+  });
+
+  check("an email we cannot classify holds THAT lead as unverified rather than picking a side", () => {
+    // The one genuinely dangerous outcome. Counting an unreadable row reopens the
+    // batch-email hole; ignoring it takes a lead the agent wrote to. The engine does
+    // neither: the lead whose email origin cannot be read is HELD — status
+    // "unverified", listed with the reason, never nudged or swept. (It used to mark the
+    // whole night incomplete; one such email then held every lead.)
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.match(src, /if \(t\.unknown\) why\.push\(/, "an undetermined origin must be acted on");
+    assert.match(src, /could not be told manual from automated/, "and say what could not be read");
+    assert.match(src, /status: "unverified"/, "by holding the lead");
+    // A row-shape problem is different: it hits every lead, so it still holds the night.
+    assert.match(src, /every one lacked a person id or a/, "systemic row-shape failures still hold everything");
+  });
+
+  check("the policy reversal is written down where the policy lives", () => {
+    // Email was excluded here from day one for a stated reason. Reversing that
+    // silently would leave the next person unable to tell a decision from a
+    // drift.
+    const src = readFileSync(join(HERE, "rules.mjs"), "utf8");
+    assert.equal(rules.emailCountsAsTouch, true);
+    assert.equal(rules.stageOrTimeframeUpdateCountsAsTouch, true);
+    const block = src.slice(src.indexOf("emailCountsAsTouch") - 2000, src.indexOf("emailCountsAsTouch"));
+    assert.match(block, /Automated emails do NOT count/, "it must quote the rule it now follows");
+    assert.match(block, /281 at risk against Battr's 15/, "and carry what the old policy cost");
+  });
+})();
+
+check("the email origin finding reaches the report, not the run log", () => {
+  // The whole point of the email pass is to learn which field Follow Up Boss
+  // uses to mark a message as machine-sent. On the night it shipped, that
+  // answer went to stderr — the fourth time on this project a load-bearing
+  // number has gone somewhere nobody reads, after the owner-group warning, the
+  // At Risk Since stamp and the paused-agent count.
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /passedOver, emailBackfill, forcedDry \}\);/, "the tally must be handed to the report");
+  assert.match(src, /emailBackfill = null, forcedDry = false \}\) \{/, "and the report must accept it");
+  assert.match(src, /Email counted as work/, "and print it");
+  assert.match(src, /origin fields present on the sample/, "with the field names, which is the finding");
+  assert.match(src, /none — FUB marks these rows no way we can read/, "including the answer that no field exists");
+
+  // It belongs with the counts it changed, above the paused-agent line, not
+  // appended somewhere after the reader has moved on.
+  assert.ok(
+    src.indexOf("Email counted as work") < src.indexOf("Paused agents:"),
+    "it sits with the Summary counts"
+  );
+});
+
+check("the email tally says what it moved, not just what it read", () => {
+  // "1311 manual, 6746 automated" is the finding; "at risk 204 -> 161" is the
+  // consequence, and it is the next question anyone reads the first line and
+  // asks. Both belong on the page.
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /it moved at risk \$\{before\.atRisk\} → \$\{after\.atRisk\}/);
+  assert.ok(
+    src.indexOf("it moved at risk") > src.indexOf("Email counted as work"),
+    "the effect reads under the tally that caused it"
+  );
+});
+
+check("most email in this database is machine-sent, which is why the line exists", () => {
+  // 25 Sep, the first clean read: 6,746 of 8,057 emails on the actionable
+  // shortlist were automated. Had this engine simply started counting "email",
+  // those blasts would have marked their leads as worked — the exact objection
+  // that kept email out of the touch index for three weeks.
+  //
+  // Pinned as data because it is the evidence for a policy, and a policy whose
+  // evidence lives only in a chat message gets re-argued.
+  const { email, automatedSharePct, at_risk, atRiskBeforeEmailPass } = OURS_SEP_25;
+  assert.equal(email.manual + email.automated + email.undetermined, email.rows, "every row is accounted for");
+  assert.equal(email.undetermined, 0, "nothing was guessed at");
+  assert.equal(email.unusable, 0, "and nothing was silently dropped — the 24 Sep fault");
+  assert.ok(automatedSharePct > 80, `${automatedSharePct}% automated — a blanket email rule would be worthless`);
+  assert.ok(at_risk < atRiskBeforeEmailPass, "counting manual work must reduce who looks neglected");
+});
+
+check("the 24 Sep collapse was not a reconfiguration", () => {
+  // A list that is reconfigured stays reconfigured. This one halved for one
+  // night and came back to 769 — three above where it started. That rules out
+  // the explanation everyone reaches for first, and it is the reason the
+  // discontinuity exemption on 24 Sep is recorded as unexplained rather than
+  // as "they changed the rules".
+  assert.equal(SEP_24.total, 430);
+  assert.equal(SEP_25.recoveredFrom, 430);
+  assert.ok(SEP_25.total > SEP_24.total * 1.7, "the list came back, so nothing was permanently narrowed");
+  assert.ok(Math.abs(SEP_25.total - 766) < 20, "and it came back to roughly where it was on 23 Sep");
+});
+
+check("the state Battr owns is the state that went missing", () => {
+  // Of seven leads Battr itself warned on 23 Sep, four report `Previous
+  // Status: None` on 25 Sep and two report `At Risk`. Partial, not uniform —
+  // a reset would have taken all of them.
+  //
+  // The split runs along ownership. `At Risk Since` is a custom field on the
+  // FUB contact and survived on every lead. `Previous Status` is Battr's own
+  // and is gone on two thirds.
+  assert.ok(SEP_25.previousStatusLost.length > SEP_25.previousStatusKept.length, "most lost it");
+  assert.equal(SEP_25.stateLossPartial, true, "partial loss, not a clean reset");
+  assert.equal(
+    new Set([...SEP_25.previousStatusLost, ...SEP_25.previousStatusKept]).size,
+    SEP_25.previousStatusLost.length + SEP_25.previousStatusKept.length,
+    "no lead is counted in both"
+  );
+
+  // Why this engine would have come through it: the interlock reads the stamp
+  // off the FUB contact rather than keeping its own copy. If that ever changes
+  // to a local store, this check is where the cost shows up.
+  const src = readFileSync(join(HERE, "contact.mjs"), "utf8");
+  assert.match(src, /const rawStamp = person\[atRiskSinceKey\] \|\| person\[lastNudgedKey\] \|\| null;/, "the warning stamp is read from FUB, not held here");
+});
+
+
+// ─── Battr-layout stage emails ────────────────────────────────────────────────
+{
+  const E = await import("./battr-emails.mjs");
+  const lead = (id, owner, source = "Zillow Preferred") => ({ id, name: `Lead ${id}`, owner, source });
+  const stamps = new Map([[2, "2026-09-25"], [5, "2026-09-21"]]);
+  const stampOf = (id) => stamps.get(id) ?? null;
+
+  check("stage emails: subject and summary use Battr's own wording", () => {
+    const rows = E.atRiskRows({ atRisk: [lead(1, "A"), lead(2, "B")], nudged: [lead(1, "A")], stampOf, dry: false, held: false });
+    const m = E.renderAtRiskEmail({ audited: 768, rows, excluded: { bucket: 0, group: 0 }, dry: false });
+    assert.equal(m.subject, "🥣 Success - 1 At Risk records processed from ⭐️ Team Leads (Nudges & Sweeps)");
+    for (const line of [
+      "Total records in audit:</strong> 768",
+      "At Risk records:</strong> 2",
+      "Already processed in previous audit:</strong> 1",
+      "New notes created:</strong> 1",
+      "Excluded due to lead bucket:</strong> 0",
+      "Excluded due to agent group:</strong> 0",
+      "Records to be Processed (showing first 2 of 2)",
+      "Compliance Status:</strong> At Risk",
+    ]) assert.ok(m.html.includes(line), `missing: ${line}`);
+    assert.ok(m.text.includes(" * New notes created: 1"));
+  });
+
+  check("stage emails: at-risk rows match Battr's columns, new rows bold and first", () => {
+    const rows = E.atRiskRows({ atRisk: [lead(2, "B"), lead(1, "A")], nudged: [lead(1, "A")], stampOf, dry: false, held: false });
+    assert.deepEqual(rows.map((r) => r.id), [1, 2], "new first");
+    assert.deepEqual(
+      [rows[0].previousStatus, rows[0].atRiskSince, rows[0].action],
+      ["compliant", "None", E.NOTE_CREATED]
+    );
+    assert.deepEqual(
+      [rows[1].previousStatus, rows[1].atRiskSince, rows[1].action],
+      ["At Risk", "2026-09-25", E.ALREADY_TAKEN]
+    );
+    const m = E.renderAtRiskEmail({ audited: 2, rows, excluded: { bucket: 0, group: 0 }, dry: false });
+    const heads = [...m.html.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((x) => x[1]);
+    assert.deepEqual(heads, ["Name", "Owner", "Source", "FUB ID", "Status", "Previous Status", "At Risk Since", "Action Status"]);
+    assert.ok(m.html.includes('href="https://therolandteam1.followupboss.com/2/people/view/1"'), "FUB ID links to the lead");
+    assert.equal((m.html.match(/font-weight: bold;/g) ?? []).length, 1, "only the new row is bold");
+  });
+
+  check("stage emails: neglected rows carry pond and Battr's date format", () => {
+    const swept = [{ personId: 5, pondName: "Shark Tank", atRiskSince: "2026-09-21" }];
+    const heldBack = [{ ...lead(6, "C"), holdReason: "never warned — interlock held the sweep" }];
+    const rows = E.neglectedRows({
+      neglected: [lead(6, "C"), lead(5, "B")], swept, heldBack,
+      pondOf: () => "Money Time", stampOf, dry: false, held: false,
+    });
+    assert.deepEqual(rows.map((r) => [r.id, r.targetName, r.atRiskSince, r.status]), [
+      [5, "Shark Tank", "9/21/2026", E.SWEPT],
+      [6, "Money Time", "None", "Not moved — never warned — interlock held the sweep"],
+    ]);
+    const m = E.renderNeglectedEmail({ audited: 769, rows, excluded: { bucket: 0, group: 0 }, dry: false });
+    assert.equal(m.subject, "🥣 Success - 2 Neglected records processed from ⭐️ Team Leads (Nudges & Sweeps)");
+    for (const line of ["Neglected records:</strong> 2", "Records moved:</strong> 1", "Records not moved:</strong> 1"])
+      assert.ok(m.html.includes(line), `missing: ${line}`);
+    const heads = [...m.html.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((x) => x[1]);
+    assert.deepEqual(heads, ["Name", "Owner", "Source", "FUB ID", "Assignment Target Type", "Assignment Target Name", "At Risk Since", "Status"]);
+  });
+
+  check("stage emails: a dry run never claims a write, and a held night says why", () => {
+    const at = E.atRiskRows({ atRisk: [lead(1, "A")], nudged: [lead(1, "A")], stampOf, dry: true, held: false });
+    const m = E.renderAtRiskEmail({ audited: 1, rows: at, excluded: { bucket: 0, group: 0 }, dry: true });
+    assert.ok(m.subject.startsWith("🧪 Dry run - "), "dry run in the subject");
+    assert.ok(!m.subject.includes("Success"), "a dry run is not reported as a success");
+    assert.ok(!m.html.includes(E.NOTE_CREATED), "no 'Note created in FUB' on a night nothing was written");
+    assert.ok(m.html.includes("nothing was written to Follow Up Boss"));
+
+    const sw = E.neglectedRows({
+      neglected: [lead(5, "B")], swept: [{ personId: 5, pondName: "Shark Tank" }], heldBack: [],
+      pondOf: () => "Shark Tank", stampOf, dry: true, held: false,
+    });
+    const n = E.renderNeglectedEmail({ audited: 1, rows: sw, excluded: { bucket: 0, group: 0 }, dry: true });
+    assert.ok(!n.html.includes(E.SWEPT), "no 'Successfully swept' on a dry run");
+
+    const held = E.atRiskRows({ atRisk: [lead(1, "A")], nudged: [], stampOf, dry: true, held: true });
+    const h = E.renderAtRiskEmail({ audited: 1, rows: held, excluded: { bucket: 0, group: 0 }, dry: true, heldReason: "sweepOnBackfilledTexts is off" });
+    assert.match(h.html, /Held tonight:<\/strong> sweepOnBackfilledTexts is off/);
+    assert.match(held[0].action, /held tonight/);
+    assert.ok(h.html.includes("New notes held back:</strong> 1"), "held notes are counted, not dropped");
+  });
+
+  check("stage emails: lead names are escaped, and the engine hands them over", () => {
+    const rows = E.atRiskRows({ atRisk: [{ id: 9, name: "<b>x</b> & co", owner: "A", source: "S" }], nudged: [], stampOf, dry: true, held: true });
+    const m = E.renderAtRiskEmail({ audited: 1, rows, excluded: { bucket: 0, group: 0 }, dry: true });
+    assert.ok(m.html.includes("&lt;b&gt;x&lt;/b&gt; &amp; co") && !m.html.includes("<b>x</b>"));
+    assert.equal(E.usDate("2026-09-21"), "9/21/2026");
+    assert.equal(E.isoDay("2026-09-25T00:00:00Z"), "2026-09-25");
+    assert.deepEqual(
+      E.exclusionCounts([
+        { status: "excluded", reason: "protected source (Opcity)" },
+        { status: "excluded", reason: "exempt agent (Adin Roland)" },
+        { status: "at_risk" },
+      ]),
+      { bucket: 1, group: 1 }
+    );
+    const src = readFileSync(join(HERE, "..", "battr-audit.mjs"), "utf8");
+    assert.match(src, /deliverReport\(markdown, \{ runId, dry, stageEmails \}\)/, "the engine sends them");
+    assert.match(src, /stage email failed \(\$\{message\.subject\}\)/, "a failure logs the subject (a count), never a lead name");
+  });
+}
+
+
+// ─── Why we flag more than Battr ──────────────────────────────────────────────
+{
+  const G = await import("./gap.mjs");
+  const { lists: allLists } = await import("./lists.mjs");
+  const { foldEmailTouches: fold } = await import("./communication.mjs");
+  const NOW = Date.parse("2026-09-27T12:00:00Z");
+  const ago = (d) => new Date(NOW - d * 86_400_000).toISOString();
+  const warm = allLists.find((l) => l.name.includes("Warm Back Up"));
+
+  check("gap: reads each list's own at-risk window off the rule JSON", () => {
+    assert.equal(G.atRiskDaysOf(warm), rules.profile === "extended" ? 5 : 10);
+    assert.equal(G.atRiskDaysOf(allLists.find((l) => l.name.includes("Hot Leads"))), 2);
+    assert.equal(G.atRiskDaysOf(allLists.find((l) => l.name.includes("Quarterly"))), 93);
+    assert.equal(G.atRiskDaysOf({}), null);
+  });
+
+  check("gap: every at-risk lead is tested against each explanation, inside its own window", () => {
+    const rec = (id, owner, source = "Zillow Preferred") => ({ id, owner, source, status: "at_risk", source_list_ids: [warm.id] });
+    const results = [
+      rec(1, "Agent A"),                    // automated email 3 days ago → explained
+      rec(2, "Agent A"),                    // automated email 20 days ago → outside a 10-day window
+      rec(3, "Agent B"),                    // record edited yesterday
+      rec(4, "Agent B", "my +plus leads"),  // divergent source
+      rec(5, "Agent B"),                    // nothing
+      { id: 6, owner: "Agent C", status: "compliant", source_list_ids: [warm.id] },
+    ];
+    const peopleById = new Map([
+      [1, { id: 1, updated: ago(30) }], [2, { id: 2, updated: ago(30) }], [3, { id: 3, updated: ago(1) }],
+      [4, { id: 4, updated: ago(30) }], [5, { id: 5, updated: ago(30) }], [6, { id: 6 }],
+    ]);
+    const automatedAt = new Map([[1, NOW - 3 * 86_400_000], [2, NOW - 20 * 86_400_000]]);
+    const g = G.explainAtRisk({ results, peopleById, automatedAt, now: NOW });
+    assert.equal(g.total, 5, "compliant leads are not counted");
+    assert.deepEqual(g.signals, { automatedEmail: 1, recordEdited: 1, divergentSource: 1, unexplained: 2, byRule: 1 });
+    assert.deepEqual(g.byAgent.map((a) => [a.agent, a.atRisk, a.unexplained]), [["Agent B", 3, 1], ["Agent A", 2, 1]]);
+    assert.equal(g.byList[0].days, rules.profile === "extended" ? 5 : 10);
+    assert.deepEqual(g.profileFields, { people: 6, stageField: 0, timeframeField: 0, fieldNames: {} });
+  });
+
+  check("gap: the report section says when the stage/timeframe rule reads nothing", () => {
+    const g = G.explainAtRisk({
+      results: [{ id: 1, owner: "A", source: "S", status: "at_risk", source_list_ids: [warm.id] }],
+      peopleById: new Map([[1, { id: 1 }]]),
+      now: NOW,
+    });
+    const md = G.renderGapSection(g, { battrAtRisk: 19, battrDate: "2026-09-26" }).join("\n");
+    assert.match(md, /## Why our at-risk count is higher than Battr's/);
+    assert.match(md, /against Battr's \*\*19\*\* \(2026-09-26\)/);
+    assert.match(md, /The stage\/timeframe rule is reading nothing/);
+    assert.deepEqual(G.renderGapSection({ total: 0 }), [], "nothing to explain, no section");
+  });
+
+  check("gap: automated email is measured on the side and never counted as work", () => {
+    const index = new Map();
+    const automated = new Map();
+    const t = fold(index, [
+      { created: ago(2), actionPlanId: 7 },
+      { created: ago(5), userId: 3 },
+    ], { personId: 42, automated });
+    assert.equal(t.automated, 1);
+    assert.equal(automated.get(42), NOW - 2 * 86_400_000, "the automated send is recorded for the gap section");
+    assert.equal(index.get(42).lastOutbound, NOW - 5 * 86_400_000, "only the manual send moved last-touch");
+    const plain = new Map();
+    fold(plain, [{ created: ago(2), actionPlanId: 7 }], { personId: 43 });
+    assert.equal(plain.has(43), false, "without the side map an automated send leaves no trace at all");
+  });
+
+  check("gap: the engine measures the gap and puts it in the report", () => {
+    const src = readFileSync(join(HERE, "..", "battr-audit.mjs"), "utf8");
+    assert.match(src, /foldEmailTouches\(touchIndex, rows, \{ personId: cand\.id, automated: automatedAt \}\)/);
+    assert.match(src, /explainAtRisk\(\{\s*now: AUDIT_NOW,\s*results,\s*peopleById,\s*automatedAt,\s*touchIndex,/);
+    assert.match(src, /renderGapSection\(gap/);
+  });
+}
+
+
+// ─── History must reach past the longest list window ─────────────────────────
+{
+  const L = await import("./lists.mjs");
+  const { rules: R } = await import("./rules.mjs");
+  const G = await import("./gap.mjs");
+
+  check("history: the longest window any list judges on is read off the rule JSON", () => {
+    assert.equal(L.longestCommWindowDays(), 96, "Quarterly Nurture / Sphere & Past Clients, 93/96");
+    assert.equal(L.commWindowDays({ groups: [[{ field: "custom_fields.fub.system_lastCommunication", value: 33 }]] }), 33);
+    assert.equal(L.commWindowDays({}), null);
+  });
+
+  check("history: the configured lookback covers every list window, with room to spare", () => {
+    // 45 days of history against a 93-day list made every lead last called
+    // 46-93 days ago read as never contacted: at risk on every run, unable to
+    // clear. 100 days cleared that window but cut a 90-day contact cadence
+    // short (a call just outside 100 days was invisible). Mike, 29 Nov 2026:
+    // 150 days leaves margin around a three-to-four-month cycle. Pinned so a
+    // later edit to either number cannot reopen it.
+    assert.equal(
+      R.activityLookbackDays,
+      150,
+      "Mike, 29 Nov 2026: 150 days of history around a 90-day contact cadence"
+    );
+    assert.ok(
+      R.activityLookbackDays > L.longestCommWindowDays(),
+      `lookback ${R.activityLookbackDays}d must exceed the longest list window ${L.longestCommWindowDays()}d`
+    );
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /last \*\*150 days\*\*/);
+  });
+
+  check("history: a quiet lead is described with the configured lookback, not a stale number", () => {
+    const gapSrc = readFileSync(join(HERE, "gap.mjs"), "utf8");
+    assert.match(gapSrc, /nothing in \$\{rules\.activityLookbackDays\} days/);
+    assert.equal(G.lastTouchOf(undefined, {}).via, `nothing in ${R.activityLookbackDays} days`);
+  });
+
+  check("history: the engine will not read less than the longest window, whatever rules say", () => {
+    const src = readFileSync(join(HERE, "..", "battr-audit.mjs"), "utf8");
+    assert.match(src, /Math\.max\(rules\.activityLookbackDays, longestCommWindowDays\(\) \+ 4\)/);
+    assert.match(src, /const since = new Date\(Date\.now\(\) - lookbackDays \* DAY_MS\)/);
+  });
+
+  check("history: a lead worked on a quarterly cadence is not at risk once its call is in the index", () => {
+    const quarterly = L.lists.find((l) => l.name.includes("Quarterly"));
+    const now = Date.now();
+    const person = {
+      id: 7, name: "Q", stage: "Nurture", timeframeId: 4, assignedUserId: 5, assignedTo: "A",
+      created: new Date(now - 400 * 86_400_000).toISOString(), source: "Zillow Preferred", tags: [],
+    };
+    const call = { personId: 7, created: new Date(now - 60 * 86_400_000).toISOString(), isIncoming: false };
+
+    const withCall = foldTouches(new Map(), [call]);
+    const seen = classifyForList(normalizeContact(person, withCall.get(7), {}), quarterly, now);
+    const blind = classifyForList(normalizeContact(person, undefined, {}), quarterly, now);
+    assert.notEqual(seen, null, "the fixture lead must be a Quarterly Nurture member");
+    assert.equal(seen, "compliant", "a 60-day-old call satisfies a 93-day window");
+    assert.equal(blind, "at_risk", "without it, the same lead reads as never contacted — the bug");
+  });
+}
+
+
+// ─── Battr's own stamps as the answer key ─────────────────────────────────────
+{
+  const G = await import("./gap.mjs");
+  const { lists: allLists } = await import("./lists.mjs");
+  const NOW = Date.parse("2026-09-28T08:00:00Z");
+  const DAYMS = 86_400_000;
+  const warm = allLists.find((l) => l.name.includes("Warm Back Up"));
+
+  check("battr stamps: the control group separates leads Battr agrees on from leads only we flag", () => {
+    const rec = (id, source = "Zillow Preferred") => ({ id, owner: "A", source, status: "at_risk", source_list_ids: [warm.id] });
+    const results = [rec(1), rec(2), rec(3, "my +plus leads")];
+    const peopleById = new Map([
+      [1, { id: 1, customBattrAtRiskSince: "2026-09-26" }],
+      [2, { id: 2 }],
+      [3, { id: 3 }],
+    ]);
+    const automatedAt = new Map([[1, NOW - 2 * DAYMS], [2, NOW - 2 * DAYMS]]);
+    const g = G.explainAtRisk({ results, peopleById, automatedAt, now: NOW });
+    assert.deepEqual(g.split.battrAgrees, { leads: 1, automatedEmail: 1, divergentSource: 0 });
+    assert.deepEqual(g.split.onlyUs, { leads: 2, automatedEmail: 1, divergentSource: 1 });
+    const md = G.renderGapSection(g).join("\n");
+    assert.match(md, /Battr stamped them too \(Battr agrees\) \| 1 \| 1 \(100%\)/);
+  });
+
+  check("battr stamps: a stamp dated two nights ago is still in the 3-day table (the date is the Pacific day of the 7 PM run)", () => {
+    // 5 Oct run: Battr's 10-03 stamps were read as midnight UTC, 3.08 days
+    // before the audit instant, and fell out of the table a night early.
+    const at = Date.parse("2026-10-06T02:00:00Z");
+    const peopleById = new Map([
+      [1, { id: 1, assignedTo: "A", customBattrAtRiskSince: "2026-10-05" }],
+      [2, { id: 2, assignedTo: "A", customBattrAtRiskSince: "2026-10-03" }],
+      [3, { id: 3, assignedTo: "A", customBattrAtRiskSince: "2026-10-02" }],
+      [4, { id: 4, assignedTo: "A", customBattrAtRiskSince: "2026-10-01" }],
+    ]);
+    const g = G.explainAtRisk({ results: [], peopleById, now: at });
+    assert.deepEqual(g.battrFlagged.map((r) => r.id), [1, 2, 3]);
+  });
+
+  check("battr stamps: a lead Battr flagged that we call worked names the touch we counted", () => {
+    const results = [
+      { id: 10, owner: "A", status: "compliant", source_list_ids: [warm.id] },
+      { id: 11, owner: "B", status: "at_risk", source_list_ids: [warm.id] },
+    ];
+    const peopleById = new Map([
+      [10, { id: 10, assignedTo: "A", customBattrAtRiskSince: "2026-09-27" }],
+      [11, { id: 11, assignedTo: "B", customBattrAtRiskSince: "2026-09-26" }],
+      [12, { id: 12, assignedTo: "C", customBattrAtRiskSince: "2026-09-10" }], // too old to be tonight's
+      [13, { id: 13, assignedTo: "D", customBattrAtRiskSince: "2026-09-27" }], // not on our list at all
+    ]);
+    const touchIndex = new Map([[10, { lastOutbound: NOW - 1 * DAYMS, outVia: "email", lastInbound: 0 }]]);
+    const g = G.explainAtRisk({ results, peopleById, touchIndex, now: NOW });
+    assert.deepEqual(
+      g.battrFlagged.map((r) => [r.id, r.status, r.via, r.daysAgo]),
+      [[10, "compliant", "email out", 1], [13, "not on our list", "nothing in 150 days", null], [11, "at_risk", "nothing in 150 days", null]]
+    );
+    const md = G.renderBattrFlagged(g).join("\n");
+    assert.match(md, /Battr stamped \*\*3\*\* lead\(s\)\. We agree on \*\*1\*\*/);
+    assert.match(md, /\| 10 \| A \| 2026-09-27 \| compliant \| email out, 1d ago \|/);
+    assert.ok(!/name/i.test(md.replace(/names?/gi, "")), "no lead name column");
+  });
+
+  check("battr stamps: the channel that set the latest touch is remembered, and only the latest", () => {
+    const idx = new Map();
+    foldTouches(idx, [{ personId: 1, created: new Date(NOW - 5 * DAYMS).toISOString() }], "call");
+    foldTouches(idx, [{ personId: 1, created: new Date(NOW - 9 * DAYMS).toISOString() }], "text");
+    assert.equal(idx.get(1).outVia, "call", "an older text does not relabel a newer call");
+    foldTouches(idx, [{ personId: 1, created: new Date(NOW - 1 * DAYMS).toISOString() }], "text");
+    assert.equal(idx.get(1).outVia, "text");
+    assert.equal(G.lastTouchOf(idx.get(1), {}).via, "text out");
+    assert.equal(G.lastTouchOf(undefined, { timeframeUpdated: new Date(NOW).toISOString() }).via, "timeframe change");
+  });
+
+  check("battr stamps: the report names which stage/timeframe field actually exists", () => {
+    const g = G.explainAtRisk({
+      results: [{ id: 1, owner: "A", source: "S", status: "at_risk", source_list_ids: [warm.id] }],
+      peopleById: new Map([[1, { id: 1, timeframeUpdated: "2026-09-01T00:00:00Z" }]]),
+      now: NOW,
+    });
+    assert.deepEqual(g.profileFields.fieldNames, { timeframeUpdated: 1 });
+    const md = G.renderGapSection(g).join("\n");
+    assert.match(md, /`timeframeUpdated` 1/);
+    assert.match(md, /this system dates stage changes itself by comparing each night's stages with the last/);
+  });
+}
+
+
+// ─── Stay strict: a drip is not work (Mike, 28 Sep 2026) ─────────────────────
+{
+  const { rules: R } = await import("./rules.mjs");
+  const G = await import("./gap.mjs");
+  const { lists: allLists } = await import("./lists.mjs");
+  const warm = allLists.find((l) => l.name.includes("Warm Back Up"));
+
+  check("strict: automated email never counts as working a lead — Mike's decision, pinned", () => {
+    assert.equal(R.automatedEmailCountsAsTouch, false);
+    const src = readFileSync(join(HERE, "rules.mjs"), "utf8");
+    assert.match(src, /Stay strict: agents who let drips do the work get flagged/, "the decision is recorded where the rule lives");
+    // Battr's own behaviour, measured on the 28 Sep run: it ignores drips too.
+    // Recorded as parity so nobody "fixes" the at-risk gap by flipping this.
+    assert.match(src, /CONFIRMED it on the 28 Sep run: 58%/);
+    assert.match(src, /this is\s+\* parity, not a divergence/);
+    const comm = readFileSync(join(HERE, "communication.mjs"), "utf8");
+    assert.match(comm, /if \(origin !== "manual"\) continue;/, "only a manual email reaches the touch index");
+  });
+
+  check("strict: the report separates differences you chose from differences nobody has explained", () => {
+    const NOW = Date.parse("2026-09-28T08:00:00Z");
+    const rec = (id, source = "Zillow Preferred") => ({ id, owner: "A", source, status: "at_risk", source_list_ids: [warm.id] });
+    const g = G.explainAtRisk({
+      results: [rec(1), rec(2, "Steve Hawks"), rec(3)],
+      peopleById: new Map([[1, { id: 1 }], [2, { id: 2 }], [3, { id: 3 }]]),
+      automatedAt: new Map([[1, NOW - 86_400_000]]),
+      now: NOW,
+    });
+    // Only the divergent source is a chosen difference. A drip is not: Battr
+    // ignores drips too (28 Sep control group), so it separates nothing.
+    assert.equal(g.signals.byRule, 1, "the divergent-source lead only");
+    const md = G.renderGapSection(g).join("\n");
+    assert.match(md, /\*\*1 of 3\*\* are expected differences — the two sources you chose to sweep/);
+    assert.match(md, /\*\*2\*\* are not explained by a rule you set/);
+    assert.match(md, /Battr ignores these too, so this is not the difference/);
+  });
+}
+
+
+// ─── A late-started run belongs to the evening it was scheduled for ──────────
+{
+  const S = await import("./schedule.mjs");
+  const { ptDate: pt } = await import("./classify.mjs");
+
+  check("audit day: Monday 7 PM's run, started by GitHub at 1 AM Tuesday, is still Monday's", () => {
+    // 2026-09-29 08:20 UTC = Tue 1:20 AM PDT — the real start time of a Monday-night run.
+    const lateStart = new Date("2026-09-29T08:20:00Z");
+    assert.equal(S.weekdayIn(lateStart), "Tuesday", "the wall clock is wrong about which night this is");
+    assert.equal(S.weekdayIn(S.auditDate(lateStart)), "Monday");
+    assert.equal(pt(S.auditDate(lateStart)), "2026-09-28");
+    assert.equal(S.isDayAllowed("Weekdays Excluding Monday", S.auditDate(lateStart)), false, "no sweep on Monday night, as Battr");
+  });
+
+  check("audit day: Friday night's late run still sweeps, Saturday's does not", () => {
+    const friLate = new Date("2026-10-03T08:00:00Z"); // Sat 1 AM PDT
+    const satLate = new Date("2026-10-04T08:00:00Z"); // Sun 1 AM PDT
+    assert.equal(S.isDayAllowed("Weekdays Excluding Monday", S.auditDate(friLate)), true);
+    assert.equal(S.isDayAllowed("Weekdays Excluding Monday", S.auditDate(satLate)), false);
+  });
+
+  check("audit day: an on-time 7 PM run and a daytime manual run keep their own day", () => {
+    assert.equal(pt(S.auditDate(new Date("2026-09-29T02:00:00Z"))), "2026-09-28", "7 PM PDT Monday");
+    assert.equal(pt(S.auditDate(new Date("2026-09-28T17:00:00Z"))), "2026-09-28", "10 AM PDT Monday");
+  });
+
+  check("audit day: a Monday-evening run that starts after 7 AM Tuesday belongs to Tuesday", () => {
+    // Run 46713635416: cron 02:00 UTC 1 Dec (6 PM PT Mon 30 Nov) started at
+    // 18:20 UTC (10:20 AM PT Tuesday). The 7-hour lookback lands after midnight,
+    // so the audit evening flips from Monday (no sweeps) to Tuesday (first
+    // sweep day). A start just before 7 AM PT would still have been Monday's.
+    const veryLate = new Date("2026-12-01T18:20:47Z");
+    assert.equal(pt(S.auditDate(veryLate)), "2026-12-01");
+    assert.equal(S.weekdayIn(S.auditDate(veryLate)), "Tuesday");
+    assert.equal(S.isDayAllowed("Weekdays Excluding Monday", S.auditDate(veryLate)), true);
+    assert.equal(pt(S.auditDate(new Date("2026-12-01T14:59:00Z"))), "2026-11-30", "6:59 AM PT Tuesday is still Monday evening");
+  });
+
+  check("audit day: BATTR_NOW pins the clock so tests do not depend on the wall calendar", () => {
+    const prev = process.env.BATTR_NOW;
+    process.env.BATTR_NOW = "2026-11-25T18:00:00.000Z"; // Wed 10:00 AM PT
+    try {
+      assert.equal(pt(S.auditDate()), "2026-11-25");
+      assert.equal(S.weekdayIn(S.auditDate()), "Wednesday");
+      assert.equal(S.auditInstant().toISOString(), "2026-11-25T18:00:00.000Z", "a 10 AM PT pin is a daytime run, judged at once");
+    } finally {
+      if (prev === undefined) delete process.env.BATTR_NOW;
+      else process.env.BATTR_NOW = prev;
+    }
+  });
+
+  check("audit day: the engine reads the audit evening for every date and day filter", () => {
+    const src = readFileSync(join(HERE, "..", "battr-audit.mjs"), "utf8");
+    assert.match(src, /const AUDIT_DAY = auditDate\(\);/);
+    assert.doesNotMatch(src, /ptDate\(\)/, "no date is taken from the wall clock");
+    assert.doesNotMatch(src, /isDayAllowed\([^)]*new Date\(\)/, "no day filter reads the wall clock");
+    // Three: the nudge and sweep gates, and the single-lead test's own nudge gate.
+    // Each one must read the audit evening, which is what the pattern pins.
+    assert.equal((src.match(/isDayAllowed\(rules\.\w+DayFilter, AUDIT_DAY/g) ?? []).length, 3);
+  });
+}
+
+
+// ─── Lead-level evidence for the remaining gap ───────────────────────────────
+{
+  const G = await import("./gap.mjs");
+  const { lists: allLists } = await import("./lists.mjs");
+  const NOW = Date.parse("2026-09-29T08:00:00Z");
+  const DAYMS = 86_400_000;
+  const monthly = allLists.find((l) => l.name.includes("Monthly Nurture"));
+
+  check("evidence: a Battr-flagged lead shows the exact days elapsed and its list window", () => {
+    const g = G.explainAtRisk({
+      results: [{ id: 5, owner: "A", status: "compliant", source_list_ids: [monthly.id] }],
+      peopleById: new Map([[5, { id: 5, assignedTo: "A", customBattrAtRiskSince: "2026-09-28" }]]),
+      touchIndex: new Map([[5, { lastOutbound: NOW - 33.4 * DAYMS, outVia: "call", lastInbound: 0 }]]),
+      now: NOW,
+    });
+    assert.equal(g.battrFlagged[0].elapsed, 33.4);
+    assert.equal(g.battrFlagged[0].window, 33);
+    assert.match(G.renderBattrFlagged(g).join("\n"), /\| 5 \| A \| 2026-09-28 \| compliant \| call out, 33\.4d ago \| 33d \|/);
+  });
+
+  check("evidence: leads only we flag are listed for spot-checking, minus the chosen sources and Battr's own", () => {
+    const rec = (id, source = "Zillow Preferred") => ({ id, owner: "A", source, status: "at_risk", source_list_ids: [monthly.id] });
+    const g = G.explainAtRisk({
+      results: [rec(1), rec(2, "my +plus leads"), rec(3)],
+      peopleById: new Map([[1, { id: 1 }], [2, { id: 2 }], [3, { id: 3, customBattrAtRiskSince: "2026-09-27" }]]),
+      touchIndex: new Map([[1, { lastOutbound: NOW - 40 * DAYMS, outVia: "text", lastInbound: 0 }]]),
+      now: NOW,
+    });
+    assert.deepEqual(g.onlyUsSample.map((r) => [r.id, r.via, r.elapsed, r.window]), [[1, "text out", 40, 33]]);
+    const md = G.renderOnlyUs(g).join("\n");
+    assert.match(md, /At risk here, not flagged by Battr — 1 lead\(s\)/);
+    assert.match(md, /\| 1 \| A \| 🌱 Monthly Nurture \| 33d \| — \| — \| text out, 40d ago \|/);
+  });
+}
+
+
+// ─── Count days the way Battr does (Mike, 29 Sep 2026) ───────────────────────
+{
+  const F = await import("./filters.mjs");
+  const L = await import("./lists.mjs");
+  const Src = await import("./sources.mjs");
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-09-29T08:00:00Z");
+  const ago = (d) => new Date(NOW - d * DAYMS).toISOString();
+  const monthly = L.lists.find((l) => l.name.includes("Monthly Nurture"));
+  const hot = L.lists.find((l) => l.name.includes("Hot Leads"));
+  const warm = L.lists.find((l) => l.name.includes("Warm Back Up"));
+  const lead = (extra, touchDaysAgo) =>
+    normalizeContact(
+      { id: 1, name: "X", assignedUserId: 5, assignedTo: "A", source: "Zillow Preferred", tags: [], ...extra },
+      touchDaysAgo === null ? undefined : { lastOutbound: NOW - touchDaysAgo * DAYMS, lastInbound: 0 },
+      {}
+    );
+
+  check("days: 'more than 33 days' means more than 33 days have passed — not 34", () => {
+    assert.equal(F.daysSince(ago(33.4), NOW), 33.4);
+    const nurture = { stage: "Nurture", timeframeId: 3, created: ago(400) };
+    // The 28 Sep case: Battr warned at 33.x days on the 33-day line; we did not.
+    assert.equal(classifyForList(lead(nurture, 33.4), monthly, NOW), "at_risk");
+    assert.equal(classifyForList(lead(nurture, 32.9), monthly, NOW), "compliant");
+    assert.equal(classifyForList(lead(nurture, 33), monthly, NOW), "compliant", "exactly 33 days is not more than 33");
+  });
+
+  check("days: '<' comparisons read the same as before", () => {
+    const f = { object: "battr.contact", field: "crm_created_at", operator: "<", value: 10, transform: { type: "days_since" }, value_data_type: "int" };
+    assert.equal(F.evaluateCondition(f, { crm_created_at: ago(9.9) }, NOW), true);
+    assert.equal(F.evaluateCondition(f, { crm_created_at: ago(10) }, NOW), false);
+    assert.equal(F.evaluateCondition(f, { crm_created_at: ago(10.5) }, NOW), false, "floor(10.5) = 10 was not < 10 either");
+  });
+
+  check("days: a lead 10.5 days old now belongs to Warm Back Up instead of neither list", () => {
+    const young = { stage: "Lead", created: ago(10.5) };
+    assert.equal(classifyForList(lead(young, 1), hot, NOW), null, "too old for Hot Leads");
+    assert.notEqual(classifyForList(lead(young, 1), warm, NOW), null, "old enough for Warm Back Up");
+  });
+
+  check("days: a never-contacted lead is still infinitely overdue", () => {
+    assert.equal(F.daysSince(null, NOW), Number.POSITIVE_INFINITY);
+    assert.equal(F.daysSince("not a date", NOW), Number.POSITIVE_INFINITY);
+  });
+
+  check("sources: Ylopo PPC+ is audited as a Ylopo source, as Battr does", () => {
+    assert.equal(Src.bucketForSource("Ylopo PPC+"), Src.bucketForSource("Ylopo"));
+    assert.equal(Src.isSourceAudited("Ylopo PPC+"), true);
+  });
+}
+
+
+// ─── Judge every threshold at 7 PM PT, like Battr ────────────────────────────
+{
+  const S = await import("./schedule.mjs");
+
+  check("instant: a run GitHub starts at 1 AM is judged at the 7 PM it was scheduled for", () => {
+    // Real: Monday-night run started 2026-09-29 08:20Z (1:20 AM PDT Tuesday).
+    assert.equal(S.auditInstant(new Date("2026-09-29T08:20:00Z")).toISOString(), "2026-09-29T02:00:00.000Z");
+    assert.equal(S.auditInstant(new Date("2026-09-29T03:10:00Z")).toISOString(), "2026-09-29T02:00:00.000Z", "an on-time run, 7:10 PM");
+    assert.equal(S.auditInstant(new Date("2026-09-29T14:30:00Z")).toISOString(), "2026-09-29T14:30:00.000Z", "a 7:30 AM run is past the window and has no 7 PM to align to");
+  });
+
+  check("instant: winter time moves the instant an hour, daytime manual runs are judged at once", () => {
+    assert.equal(S.auditInstant(new Date("2026-12-15T09:00:00Z")).toISOString(), "2026-12-15T03:00:00.000Z", "PST: 1 AM is 09:00Z, 7 PM is 03:00Z");
+    const tenAm = new Date("2026-09-28T17:00:00Z");
+    assert.equal(S.auditInstant(tenAm).toISOString(), tenAm.toISOString());
+  });
+
+  check("instant: the engine judges every list at that instant, and exact days make the hour matter", () => {
+    const src = readFileSync(join(HERE, "..", "battr-audit.mjs"), "utf8");
+    assert.match(src, /const AUDIT_NOW = auditInstant\(\)\.getTime\(\);/);
+    assert.match(src, /runCombinedList\(contacts, combined, AUDIT_NOW\)/);
+    assert.match(src, /runReportOnlyLists\(contacts, reportOnlyLists\(\), AUDIT_NOW\)/);
+    assert.match(src, /now: AUDIT_NOW,/);
+    assert.doesNotMatch(src, /runCombinedList\([^)]*Date\.now\(\)/);
+    // The skew this removes: a lead 33.2 days stale at 8 AM UTC was 32.95 days stale at Battr's 2 AM.
+    const D = 86_400_000;
+    const touch = Date.parse("2026-08-28T03:12:00Z");
+    assert.ok((Date.parse("2026-09-30T08:00:00Z") - touch) / D > 33);
+    assert.ok((Date.parse("2026-09-30T02:00:00Z") - touch) / D < 33);
+  });
+}
+
+
+// ─── What sets the leads only we flag apart ──────────────────────────────────
+{
+  const G = await import("./gap.mjs");
+  const { lists: allLists } = await import("./lists.mjs");
+  const NOW = Date.parse("2026-09-30T02:00:00Z");
+  const monthly = allLists.find((l) => l.name.includes("Monthly Nurture"));
+
+  check("lift: facts are labels and counts — never a name, number or address", () => {
+    const f = G.factsOf(
+      { id: 1, name: "Jane Doe", stage: "Nurture", source: "Zillow", timeframeId: 3, tags: ["YPRIORITY", "jane@x.com", "5551234567"], created: new Date(NOW - 40 * 86_400_000).toISOString(), emails: [{ value: "a@b.c" }], phones: [] },
+      { source_list_ids: [monthly.id] }, NOW
+    );
+    assert.ok(f.has("stage: Nurture") && f.has("source: Zillow") && f.has("timeframe id: 3"));
+    assert.ok(f.has("tag: YPRIORITY") && f.has("lead age: 30-90d") && f.has("list: 🌱 Monthly Nurture"));
+    assert.ok(f.has("has field: emails") && !f.has("has field: phones"), "an empty field is not present");
+    assert.ok(![...f].some((x) => /Jane|@|5551234567/.test(x)), "no name, email or number");
+  });
+
+  check("lift: a fact common on one side and rare on the other is surfaced, in both directions", () => {
+    const mk = (facts) => new Set(facts);
+    const only = [...Array(10)].map(() => mk(["tag: Drip", "stage: Nurture"]));
+    const battr = [...Array(10)].map((_, i) => mk(["stage: Nurture", i < 8 ? "tag: YPRIORITY" : "x"]));
+    const l = G.liftBetween(only, battr);
+    assert.deepEqual(l.moreInB.map((r) => r.fact), ["tag: Drip"]);
+    assert.deepEqual(l.moreInA.map((r) => r.fact), ["tag: YPRIORITY"]);
+    assert.ok(!l.moreInB.some((r) => r.fact === "stage: Nurture"), "a fact both sides share is not a difference");
+    assert.deepEqual(G.liftBetween(only.slice(0, 3), battr, { minCount: 4 }).moreInB, [], "too few leads to say anything");
+  });
+
+  check("lift: the report names the gap, and the Battr-flagged table says why a lead is off our list", () => {
+    const warm = allLists.find((l) => l.name.includes("Warm Back Up"));
+    const rec = (id) => ({ id, owner: "A", source: "Zillow Preferred", status: "at_risk", source_list_ids: [warm.id] });
+    const peopleById = new Map([
+      ...[1, 2, 3, 4, 5].map((i) => [i, { id: i, stage: "Nurture", source: "Zillow Preferred", timeframeId: 3, tags: ["Drip"] }]),
+      [9, { id: 9, assignedUserId: 5, assignedTo: "B", stage: "Nurture", source: "Ylopo", timeframeId: 5, customBattrAtRiskSince: "2026-09-29" }],
+      [10, { id: 10, assignedUserId: 5, assignedTo: "B", stage: "Lead", source: "Ylopo", timeframeId: 1, customBattrAtRiskSince: "2026-09-28" }],
+    ]);
+    const g = G.explainAtRisk({ results: [1, 2, 3, 4, 5].map(rec), peopleById, now: NOW });
+    const md = G.renderGapSection(g).join("\n");
+    assert.match(md, /### What sets the 5 leads only we flag apart from the 2 Battr stamped/);
+    assert.match(md, /Stage · timeframe id · source/);
+    assert.match(md, /\| 9 \| B \| 2026-09-29 \| not on our list \|.*\| Nurture · 5 · Ylopo \|/, "a timeframe of No Plans explains an absent lead");
+    assert.match(md, /### At risk here, not flagged by Battr — 5 lead\(s\)/);
+    assert.match(md, /\| Stage \| Source \|/);
+  });
+}
+
+
+// ─── Stage changes, dated by diffing nightly (FUB will not say when) ─────────
+{
+  const St = await import("./stages.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir: td } = await import("node:os");
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-09-30T08:00:00Z");
+  const empty = { stages: new Map(), since: null };
+  const fresh = () => [{ id: 1, stageId: 4 }, { id: 2, stageId: 4 }];
+
+  check("stages: the first night records a baseline and changes nothing", () => {
+    const people = fresh();
+    const r = St.applyStageChanges(people, empty, NOW);
+    assert.equal(r.baseline, true);
+    assert.equal(r.moved, 0);
+    assert.equal(r.tracked, 2);
+    assert.equal(r.since, "2026-09-30");
+    assert.ok(people.every((p) => p.stageUpdated === undefined), "no lead looks worked on a cold start");
+  });
+
+  check("stages: a lead whose stage moved is dated to that run; one that did not is left alone", () => {
+    const base = St.applyStageChanges(fresh(), empty, NOW - DAYMS);
+    const people = [{ id: 1, stageId: 6 }, { id: 2, stageId: 4 }, { id: 3, stageId: 4 }];
+    const r = St.applyStageChanges(people, base, NOW);
+    assert.equal(r.moved, 1);
+    assert.equal(people[0].stageUpdated, new Date(NOW).toISOString());
+    assert.equal(people[1].stageUpdated, undefined);
+    assert.equal(people[2].stageUpdated, undefined, "a lead we have never seen has no history to diff");
+    assert.equal(r.since, "2026-09-29", "tracking since the baseline night");
+  });
+
+  check("stages: a recorded change survives a rerun and is not re-dated", () => {
+    const base = St.applyStageChanges(fresh(), empty, NOW - 2 * DAYMS);
+    const moved = St.applyStageChanges([{ id: 1, stageId: 6 }], base, NOW - DAYMS);
+    const again = [{ id: 1, stageId: 6 }];
+    St.applyStageChanges(again, moved, NOW);
+    assert.equal(again[0].stageUpdated, new Date(NOW - DAYMS).toISOString(), "dated to the night it was seen, not today");
+  });
+
+  check("stages: leads missing from tonight's pull keep their record, and a date FUB supplies wins", () => {
+    const base = St.applyStageChanges(fresh(), empty, NOW - DAYMS);
+    const r = St.applyStageChanges([{ id: 1, stageId: 4 }], base, NOW);
+    assert.ok(r.stages.has(2), "a smart-list run must not forget everyone else");
+    const native = [{ id: 1, stageId: 9, stageUpdated: "2026-09-01T00:00:00Z" }];
+    St.applyStageChanges(native, base, NOW);
+    assert.equal(native[0].stageUpdated, "2026-09-01T00:00:00Z");
+  });
+
+  check("stages: the state round-trips through its file", () => {
+    const dir = mkdtempSync(join(td(), "stages-"));
+    try {
+      const path = join(dir, "state", St.STAGE_STATE_FILE);
+      const base = St.applyStageChanges(fresh(), empty, NOW - DAYMS);
+      const moved = St.applyStageChanges([{ id: 1, stageId: 6 }, { id: 2, stageId: 4 }], base, NOW);
+      St.saveStageState(path, moved.stages, moved.since);
+      const back = St.loadStageState(path);
+      assert.equal(back.since, "2026-09-29");
+      assert.deepEqual(back.stages.get(1), { stage: "#6", changedAt: NOW });
+      assert.deepEqual(back.stages.get(2), { stage: "#4", changedAt: null });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  check("stages: a recorded change clears a flag, and only ever clears one", () => {
+    const L = lists;
+    const monthly = L.find((l) => l.name.includes("Monthly Nurture"));
+    const person = { id: 7, name: "X", assignedUserId: 5, assignedTo: "A", source: "Zillow Preferred", stage: "Nurture", timeframeId: 3, created: new Date(NOW - 400 * DAYMS).toISOString(), tags: [] };
+    const touch = { lastOutbound: NOW - 40 * DAYMS, lastInbound: 0 };
+    assert.equal(classifyForList(normalizeContact(person, touch, {}), monthly, NOW), "at_risk", "40 days quiet on a 33-day list");
+    const moved = { ...person, stageUpdated: new Date(NOW - 1 * DAYMS).toISOString() };
+    assert.equal(classifyForList(normalizeContact(moved, touch, {}), monthly, NOW), "compliant", "moved yesterday");
+    const old = { ...person, stageUpdated: new Date(NOW - 60 * DAYMS).toISOString() };
+    assert.equal(classifyForList(normalizeContact(old, touch, {}), monthly, NOW), "at_risk", "an old move does not help a lead that has since gone quiet");
+  });
+
+  check("stages: the engine diffs before normalising, saves the state, and reports the count", () => {
+    const src = readFileSync(join(HERE, "..", "battr-audit.mjs"), "utf8");
+    assert.match(src, /applyStageChanges\(people, loadStageState\(stageStatePath\)\)/);
+    assert.match(src, /saveStageState\(stageStatePath, stageTracking\.stages, stageTracking\.since\)/);
+    assert.ok(src.indexOf("applyStageChanges(people") < src.indexOf("normalizeContact(p, touchIndex.get(p.id)"), "stamped before the leads are normalised");
+    assert.match(src, /Stage changes counted as work/);
+  });
+}
+
+
+// ─── Which FUB field is Battr's "last communication"? ────────────────────────
+{
+  const G = await import("./gap.mjs");
+  const { lists: allLists } = await import("./lists.mjs");
+  const NOW = Date.parse("2026-10-01T02:00:00Z");
+  const D = 86_400_000;
+  const iso = (d) => new Date(NOW - d * D).toISOString();
+  const monthly = allLists.find((l) => l.name.includes("Monthly Nurture"));
+
+  check("date fields: a field inside the window for most leads we flag, and few Battr flagged, is surfaced", () => {
+    const only = [...Array(8)].map((_, i) => ({ person: { id: i, lastSentInboxAppMessage: iso(5), lastEmail: iso(60), created: iso(2), customBattrAtRiskSince: iso(1) }, window: 33 }));
+    const battr = [...Array(6)].map((_, i) => ({ person: { id: 100 + i, lastSentInboxAppMessage: iso(70), lastEmail: iso(60), created: iso(2) }, window: 33 }));
+    const r = G.dateFieldWindows(only, battr, NOW);
+    assert.deepEqual(r.fields.map((f) => f.field), ["lastSentInboxAppMessage"]);
+    assert.deepEqual([r.fields[0].b, r.fields[0].a, r.sizeB, r.sizeA], [8, 0, 8, 6]);
+    assert.ok(!r.fields.some((f) => /created|customBattr|lastEmail/.test(f.field)), "creation date, Battr's own fields, and a field that does not separate are not candidates");
+  });
+
+  check("date fields: a lead with no list window is not judged, and values that are not dates are ignored", () => {
+    const only = [...Array(6)].map((_, i) => ({ person: { id: i, lastX: iso(1), note: "2026 plan", lastXId: 12345 }, window: i < 5 ? 33 : null }));
+    const r = G.dateFieldWindows(only, [{ person: { id: 9, lastX: iso(90) }, window: 33 }], NOW, { minCount: 4 });
+    assert.equal(r.sizeB, 5);
+    assert.deepEqual(r.fields.map((f) => f.field), ["lastX"]);
+  });
+
+  check("date fields: Battr's control group is leads still with an agent — a swept lead is a different animal", () => {
+    const rec = (id) => ({ id, owner: "A", source: "Zillow Preferred", status: "at_risk", source_list_ids: [monthly.id] });
+    const people = new Map([
+      [1, { id: 1, customBattrAtRiskSince: iso(1), assignedUserId: 5 }],
+      [2, { id: 2, customBattrAtRiskSince: iso(1), assignedUserId: 32, assignedPondId: 20 }],
+    ]);
+    const g = G.explainAtRisk({ results: [rec(1)], peopleById: people, now: NOW });
+    assert.equal(g.lift.sizeA, 1, "the pond lead is not in the control group");
+  });
+
+  check("date fields: the report says plainly when no field explains it", () => {
+    const md = G.renderDateFields({ dateFields: { sizeB: 40, sizeA: 9, fields: [] } }).join("\n");
+    assert.match(md, /No date field separates the two groups/);
+    const md2 = G.renderDateFields({ dateFields: { sizeB: 40, sizeA: 9, fields: [{ field: "lastSentEmail", b: 38, a: 1, diff: 0.84 }] } }).join("\n");
+    assert.match(md2, /\| `lastSentEmail` \| 38 of 40 \(95%\) \| 1 of 9 \(11%\) \|/);
+    assert.deepEqual(G.renderDateFields({}), []);
+  });
+}
+
+
+// ─── FUB's last-email dates count as work (found 2 Oct 2026) ─────────────────
+{
+  const C = await import("./communication.mjs");
+  const G = await import("./gap.mjs");
+  const R2 = (await import("./rules.mjs")).rules;
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-10-02T02:00:00Z");
+  const ago = (d) => new Date(NOW - d * DAYMS).toISOString();
+  const monthly = lists.find((l) => l.name.includes("Monthly Nurture"));
+  const person = (extra = {}) => ({
+    id: 7, name: "X", assignedUserId: 5, assignedTo: "A", source: "Zillow Preferred", stage: "Nurture", timeframeId: 3,
+    created: ago(400), tags: [], ...extra,
+  });
+  const touch = { lastOutbound: NOW - 40 * DAYMS, lastInbound: 0 };
+
+  check("email dates: a lead with a recent FUB email date is not at risk — and is without it", () => {
+    assert.equal(R2.fubEmailActivityCountsAsTouch, true);
+    assert.equal(classifyForList(normalizeContact(person(), touch, {}), monthly, NOW), "at_risk", "40 days quiet on a 33-day list");
+    const c = normalizeContact(person({ lastSentEmail: ago(5) }), touch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(c.touch_via, "fub email", "the report can say this lead was saved by it");
+    assert.equal(normalizeContact(person({ lastSentEmail: ago(5) }), { lastOutbound: NOW - 2 * DAYMS, lastInbound: 0 }, {}).touch_via, null, "a call that is newer wins, and takes the credit");
+  });
+
+  check("email dates: the newest of the two fields counts; an old one does not rescue a lead", () => {
+    assert.equal(C.latestProfileTouchAt({ lastSentEmail: ago(40), lastEmail: ago(3) }, C.FUB_EMAIL_FIELDS), NOW - 3 * DAYMS);
+    assert.equal(C.latestProfileTouchAt({}, C.FUB_EMAIL_FIELDS), null);
+    assert.equal(classifyForList(normalizeContact(person({ lastSentEmail: ago(50), lastEmail: ago(45) }), touch, {}), monthly, NOW), "at_risk");
+  });
+
+  check("email dates: when inbound contact does not count, a received email cannot save a lead", () => {
+    const p = person({ lastSentEmail: ago(60), lastEmail: ago(2) });
+    assert.equal(classifyForList(normalizeContact(p, touch, {}, { inboundCountsAsTouch: false }), monthly, NOW), "at_risk");
+    assert.equal(classifyForList(normalizeContact(p, touch, {}, { inboundCountsAsTouch: true }), monthly, NOW), "compliant");
+  });
+
+  check("email dates: a drip still does not count — only these dates do", () => {
+    // A lead with an automated email in the index and no FUB email date stays at risk.
+    const idx = new Map();
+    C.foldEmailTouches(idx, [{ created: ago(2), actionPlanId: 9 }], { personId: 7, automated: new Map() });
+    assert.equal(idx.has(7), false);
+    assert.equal(classifyForList(normalizeContact(person(), touch, {}), monthly, NOW), "at_risk");
+    assert.equal(R2.automatedEmailCountsAsTouch, false);
+  });
+
+  check("email dates: the report re-checks the evidence, and fails loudly if it stops holding", () => {
+    const flagged = (extra) => ({ id: 1, assignedUserId: 5, customBattrAtRiskSince: ago(1), ...extra });
+    const rec = (id) => ({ id, owner: "A", source: "Z", status: "at_risk", source_list_ids: [monthly.id] });
+    const ok = G.explainAtRisk({ results: [rec(1)], peopleById: new Map([[1, flagged({ lastSentEmail: ago(60) })]]), now: NOW });
+    assert.deepEqual(ok.emailCheck, { leads: 1, inWindow: 0 });
+    assert.match(G.renderEmailCheck(ok).join("\n"), /\*\*0 of 1\*\* leads Battr flagged have a Follow Up Boss last-email date inside their window/);
+    const bad = G.explainAtRisk({ results: [rec(1)], peopleById: new Map([[1, flagged({ lastSentEmail: ago(5) })]]), now: NOW });
+    assert.match(G.renderEmailCheck(bad).join("\n"), /Email-date rule check FAILED: 1 of 1/);
+    assert.deepEqual(G.renderEmailCheck({}), []);
+  });
+
+  check("email dates: the engine reports how many leads it saves", () => {
+    const src = readFileSync(join(HERE, "..", "battr-audit.mjs"), "utf8");
+    assert.match(src, /touch_via === "fub email"/);
+    assert.match(src, /Follow Up Boss last-email dates counted as work/);
+  });
+}
+
+
+// ─── Activity after Battr's run is not evidence about Battr ──────────────────
+{
+  const G = await import("./gap.mjs");
+  const { lists: allLists } = await import("./lists.mjs");
+  const NOW = Date.parse("2026-10-06T02:00:00Z");
+  const D = 86_400_000;
+  const iso = (d) => new Date(NOW - d * D).toISOString();
+  const monthly = allLists.find((l) => l.name.includes("Monthly Nurture"));
+
+  check("after the run: a date from the hours after 7 PM does not count as inside Battr's window", () => {
+    const only = [...Array(5)].map((_, i) => ({ person: { id: i, lastX: iso(2) }, window: 33 }));
+    // Five leads Battr flagged whose field is dated six hours AFTER the audit instant.
+    const battr = [...Array(5)].map((_, i) => ({ person: { id: 10 + i, lastX: new Date(NOW + 6 * 3_600_000).toISOString() }, window: 33 }));
+    const r = G.dateFieldWindows(only, battr, NOW);
+    assert.deepEqual([r.fields[0].field, r.fields[0].b, r.fields[0].a], ["lastX", 5, 0], "Battr's group reads 0, not 5");
+  });
+
+  check("after the run: the email-date rule check does not fail on an email Battr could not have seen", () => {
+    const rec = { id: 1, owner: "A", source: "Z", status: "at_risk", source_list_ids: [monthly.id] };
+    const late = G.explainAtRisk({
+      results: [rec],
+      peopleById: new Map([[1, { id: 1, assignedUserId: 5, customBattrAtRiskSince: iso(1), lastSentEmail: new Date(NOW + 3 * 3_600_000).toISOString() }]]),
+      now: NOW,
+    });
+    assert.deepEqual(late.emailCheck, { leads: 1, inWindow: 0 });
+    const early = G.explainAtRisk({
+      results: [rec],
+      peopleById: new Map([[1, { id: 1, assignedUserId: 5, customBattrAtRiskSince: iso(1), lastSentEmail: iso(5) }]]),
+      now: NOW,
+    });
+    assert.deepEqual(early.emailCheck, { leads: 1, inWindow: 1 }, "an email before the run still fails the check");
+  });
+
+  check("after the run: the tables say so instead of printing a negative number of days", () => {
+    const g = G.explainAtRisk({
+      results: [{ id: 1, owner: "A", status: "compliant", source_list_ids: [monthly.id] }],
+      peopleById: new Map([[1, { id: 1, assignedUserId: 5, assignedTo: "A", customBattrAtRiskSince: iso(0.5) }]]),
+      touchIndex: new Map([[1, { lastOutbound: NOW + 0.3 * D, outVia: "call", lastInbound: 0 }]]),
+      now: NOW,
+    });
+    const md = G.renderBattrFlagged(g).join("\n");
+    assert.match(md, /call out, after the 7 PM run/);
+    assert.ok(!/-0\.3d/.test(md));
+  });
+}
+
+// ─── Nightly trigger: once-per-audit-day guard + Vercel dispatch ──────────────
+{
+  const N = await import("./nightly-guard.mjs");
+  const { mkdtempSync, existsSync: exists, readFileSync: read } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
+
+  const at = (iso) => new Date(iso);
+  // Vercel cron 03:00 UTC: 7 PM PST in winter, 8 PM PDT in summer.
+  const VERCEL_WINTER = at("2026-12-03T03:00:00Z"); // Wed 2 Dec, 7 PM PST
+  const VERCEL_SUMMER = at("2027-07-15T03:00:00Z"); // Wed 14 Jul, 8 PM PDT
+  const GH_SCHEDULE_WINTER = at("2026-12-03T02:00:00Z"); // 6 PM PST
+  const GH_LATE_GHOST = at("2026-12-01T18:20:47Z"); // the 1 Dec run: 10:20 AM PT
+
+  check("nightly guard: a 7 PM PT Vercel dispatch belongs to that evening (winter and summer)", () => {
+    assert.equal(N.nightlyDay(VERCEL_WINTER), "2026-12-02");
+    assert.equal(N.nightlyDay(VERCEL_SUMMER), "2027-07-14");
+    assert.equal(N.nightlyDay(GH_SCHEDULE_WINTER), "2026-12-02");
+    assert.equal(N.nightlyDay(at("2026-12-03T10:00:00Z")), "2026-12-02", "a 2 AM PT start is still that evening");
+  });
+
+  check("nightly guard: the first automated start of the day runs", () => {
+    for (const ev of [{ event: "schedule" }, { event: "workflow_dispatch", trigger: "vercel-cron" }]) {
+      const d = N.decideNightly({ ...ev, now: VERCEL_WINTER, markerExists: false });
+      assert.equal(d.run, true);
+      assert.equal(d.day, "2026-12-02");
+    }
+  });
+
+  check("nightly guard: a second automated start for the same day skips (late schedule after Vercel, or the reverse)", () => {
+    const lateSchedule = at("2026-12-03T08:30:00Z"); // 12:30 AM PT, still Dec 2's evening
+    assert.equal(N.nightlyDay(lateSchedule), "2026-12-02");
+    assert.equal(N.decideNightly({ event: "schedule", now: lateSchedule, markerExists: true }).run, false);
+    assert.equal(N.decideNightly({ event: "workflow_dispatch", trigger: "vercel-cron", now: VERCEL_WINTER, markerExists: true }).run, false);
+    assert.match(N.decideNightly({ event: "schedule", now: lateSchedule, markerExists: true }).reason, /already ran/);
+  });
+
+  check("nightly guard: a stale GitHub schedule (7 AM-5 PM PT) skips, so it cannot take the next day's slot", () => {
+    const d = N.decideNightly({ event: "schedule", now: GH_LATE_GHOST, markerExists: false });
+    assert.equal(d.run, false);
+    assert.match(d.reason, /stale/);
+    assert.equal(N.isStaleStart(at("2026-12-02T14:59:00Z")), false, "6:59 AM PT is still last night");
+    assert.equal(N.isStaleStart(at("2026-12-02T15:00:00Z")), true, "7:00 AM PT is not");
+    assert.equal(N.isStaleStart(at("2026-12-03T00:59:00Z")), true, "4:59 PM PT is not tonight yet");
+    assert.equal(N.isStaleStart(at("2026-12-03T01:00:00Z")), false, "5 PM PT is");
+    assert.equal(N.isStaleStart(VERCEL_SUMMER), false);
+  });
+
+  check("nightly guard: a person pressing Run workflow is never blocked", () => {
+    for (const now of [GH_LATE_GHOST, VERCEL_WINTER]) {
+      const d = N.decideNightly({ event: "workflow_dispatch", trigger: "manual", now, markerExists: true });
+      assert.equal(d.run, true);
+      assert.equal(N.decideNightly({ event: "workflow_dispatch", trigger: "", now, markerExists: true }).run, true);
+    }
+  });
+
+  check("nightly guard: CLI writes the marker, then a second check for that day says skip", () => {
+    const dir = mkdtempSync(join(tmpdir(), "battr-guard-"));
+    const run = (mode, env) =>
+      execFileSync("node", [join(HERE, "nightly-guard.mjs"), mode], {
+        env: { ...process.env, BATTR_LOG_DIR: dir, BATTR_NOW: VERCEL_WINTER.toISOString(), GITHUB_EVENT_NAME: "workflow_dispatch", BATTR_TRIGGER: "vercel-cron", GITHUB_OUTPUT: join(dir, "out.txt"), ...env },
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    try {
+      run("check");
+      assert.match(read(join(dir, "out.txt"), "utf8"), /run=true\naudit_day=2026-12-02\n/);
+      run("mark", { BATTR_AUDIT_DAY: "2026-12-02", BATTR_LIVE: "true", GITHUB_RUN_ID: "123" });
+      const marker = JSON.parse(read(join(dir, "nightly", "2026-12-02.json"), "utf8"));
+      assert.equal(marker.auditDay, "2026-12-02");
+      assert.equal(marker.live, true);
+      assert.equal(marker.trigger, "vercel-cron");
+      rmSync(join(dir, "out.txt"));
+      run("check", { GITHUB_EVENT_NAME: "schedule", BATTR_TRIGGER: "", BATTR_NOW: "2026-12-03T08:00:00Z" });
+      assert.match(read(join(dir, "out.txt"), "utf8"), /run=false\naudit_day=2026-12-02\n/, "a late schedule for the same evening skips");
+      rmSync(join(dir, "out.txt"));
+      run("check", { BATTR_NOW: "2026-12-04T03:00:00Z" });
+      assert.match(read(join(dir, "out.txt"), "utf8"), /run=true\naudit_day=2026-12-03\n/, "the next evening is a new day");
+      assert.ok(exists(join(dir, "nightly", "2026-12-02.json")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  check("nightly trigger: workflow wiring — dispatch input, guard job, concurrency, schedule kept", () => {
+    const wf = read(join(ROOT, ".github", "workflows", "battr-audit.yml"), "utf8");
+    assert.match(wf, /workflow_dispatch:/);
+    assert.match(wf, /schedule:\s*\n\s*- cron: "0 2 \* \* \*"/, "the GitHub schedule stays as a backup");
+    assert.match(wf, /trigger:\s*\n\s*description:[^\n]*\n\s*type: choice\s*\n\s*default: "manual"[\s\S]*?- "vercel-cron"/);
+    assert.match(wf, /concurrency:\s*\n\s*group: battr-audit\s*\n\s*cancel-in-progress: false/);
+    assert.match(wf, /\n  guard:[\s\S]*node scripts\/battr\/nightly-guard\.mjs check/);
+    assert.match(wf, /\n  audit:\s*\n\s*needs: guard\s*\n\s*if: needs\.guard\.outputs\.run == 'true'/);
+    assert.match(wf, /node scripts\/battr\/nightly-guard\.mjs mark/);
+    // The Vercel dispatch honors the BATTR_LIVE repo variable like the schedule, and cannot go live by itself.
+    assert.match(wf, /BATTR_LIVE: \$\{\{ inputs\.mode == 'live' \|\| \(\(github\.event_name == 'schedule' \|\| inputs\.trigger == 'vercel-cron'\) && vars\.BATTR_LIVE == 'true'\) \}\}/);
+    // The marker is committed with the audit trail (it lives under battr-logs/).
+    assert.match(wf, /git add battr-logs\//);
+  });
+
+  check("nightly trigger: Vercel cron entry and endpoint are wired and secured", () => {
+    const vj = JSON.parse(read(join(ROOT, "vercel.json"), "utf8"));
+    const entry = vj.crons.find((c) => c.path === "/api/cron/battr-trigger");
+    assert.ok(entry, "vercel.json has the cron");
+    assert.equal(entry.schedule, "0 3 * * *");
+    const route = read(join(ROOT, "src", "app", "api", "cron", "battr-trigger", "route.ts"), "utf8");
+    assert.match(route, /process\.env\.CRON_SECRET/);
+    assert.match(route, /timingSafeEqual/);
+    assert.match(route, /Bearer \$\{secret\}/);
+    assert.match(route, /GITHUB_DISPATCH_TOKEN/);
+    assert.match(route, /actions\/workflows\/\$\{WORKFLOW_FILE\}\/dispatches/);
+    assert.match(route, /WORKFLOW_FILE = "battr-audit\.yml"/);
+    assert.match(route, /trigger: "vercel-cron"/);
+    assert.match(route, /DEFAULT_REF = "main"/);
+    assert.doesNotMatch(route, /searchParams/, "the secret is never accepted in the URL");
+    assert.doesNotMatch(route, /console\.(log|error)\([^)]*\$\{(token|secret)\}/, "neither secret is ever logged");
+    assert.doesNotMatch(route, /json\([^)]*\b(token|secret)\b[^)]*\)/, "neither secret is ever returned");
+  });
+}
+
+
 console.log(`\n${passed} checks passed${process.exitCode ? " — with failures above" : ""}\n`);
+
+// ─── Reactivated Ylopo leads: match Battr (Mike, 6 Oct 2026) ─────────────────
+{
+  const R3 = (await import("./rules.mjs")).rules;
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-10-06T02:00:00Z");
+  const ago = (d) => new Date(NOW - d * DAYMS).toISOString();
+  const monthly = lists.find((l) => l.name.includes("Monthly Nurture"));
+  const person = (extra = {}) => ({
+    id: 9, name: "Y", assignedUserId: 5, assignedTo: "A", source: "Ylopo", stage: "Nurture", timeframeId: 3,
+    created: ago(400), tags: ["Ylopo_Reactivated"], ...extra,
+  });
+  const touch = { lastOutbound: NOW - 40 * DAYMS, lastInbound: 0 };
+
+  check("ylopo: a reactivated lead with a recent inbox-app message is worked, and says why", () => {
+    assert.equal(R3.ylopoReactivatedInboxCountsAsTouch, true);
+    assert.equal(classifyForList(normalizeContact(person(), touch, {}), monthly, NOW), "at_risk", "no message: still at risk");
+    const c = normalizeContact(person({ lastSentInboxAppMessage: ago(4) }), touch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(c.touch_via, "ylopo inbox");
+  });
+
+  check("ylopo: the tag gates it — the same message on any other lead counts for nothing", () => {
+    const c = normalizeContact(person({ tags: ["Import"], lastSentInboxAppMessage: ago(4) }), touch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(c.touch_via, null);
+  });
+
+  check("ylopo: an old message does not rescue a lead, and a newer call takes the credit", () => {
+    assert.equal(classifyForList(normalizeContact(person({ lastSentInboxAppMessage: ago(60) }), touch, {}), monthly, NOW), "at_risk");
+    const c = normalizeContact(person({ lastSentInboxAppMessage: ago(4) }), { lastOutbound: NOW - 1 * DAYMS, lastInbound: 0 }, {});
+    assert.equal(c.touch_via, null);
+  });
+}
+
+
+// ─── Zillow texts count as a phone-call-equivalent touch; Grokbot texts do not (Mike, 29 Nov 2026) ───
+{
+  const R4 = (await import("./rules.mjs")).rules;
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse("2026-11-29T16:49:00Z");
+  const ago = (d) => new Date(NOW - d * DAYMS).toISOString();
+  const monthly = lists.find((l) => l.name.includes("Monthly Nurture"));
+  // Synthetic stand-in for the Zillow Preferred / Zillow Connected shape (no real name).
+  const zillow = (extra = {}) => ({
+    id: 200001, name: "Z", assignedUserId: 93, assignedTo: "Agent A", source: "Zillow Preferred", stage: "Nurture", timeframeId: 3,
+    created: ago(133), tags: ["Zillow Connected", "Buyer"], ...extra,
+  });
+  const quietTouch = { lastOutbound: NOW - 57 * DAYMS, lastInbound: 0 };
+
+  check("zillow: a text sent through Zillow is a touch, equal to a phone call, and says why", () => {
+    assert.equal(R4.zillowInboxCountsAsTouch, true);
+    assert.equal(classifyForList(normalizeContact(zillow(), quietTouch, {}), monthly, NOW), "at_risk", "no message: still at risk (nudge)");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(c.touch_via, "zillow inbox");
+    assert.equal(c.custom_fields.fub.system_lastCommunication, ago(1));
+    assert.equal(c._touch.lastOutbound, Date.parse(ago(1)));
+    assert.equal(c._touch.outVia, "zillow inbox");
+  });
+
+  check("zillow: a recent Zillow text also prevents a sweep of a warned, overdue lead", () => {
+    const stamp = ago(20).slice(0, 10); // after the 57-day-old call, so the warning is still current
+    const overdue = normalizeContact(zillow({ customBattrAtRiskSince: stamp }), quietTouch, {});
+    assert.equal(classifyForList(overdue, monthly, NOW), "neglected", "no Zillow text: still sweepable");
+    const rescued = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1), customBattrAtRiskSince: stamp }), quietTouch, {});
+    assert.equal(classifyForList(rescued, monthly, NOW), "compliant");
+  });
+
+  check("zillow: only Zillow-connected leads — the same message on any other lead counts for nothing", () => {
+    const c = normalizeContact(zillow({ tags: ["Buyer"], lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(c.touch_via, null);
+  });
+
+  check("zillow: an old message does not rescue a lead, and a newer call takes the credit", () => {
+    assert.equal(classifyForList(normalizeContact(zillow({ lastSentInboxAppMessage: ago(60) }), quietTouch, {}), monthly, NOW), "at_risk");
+    const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(4) }), { lastOutbound: NOW - 1 * DAYMS, lastInbound: 0 }, {});
+    assert.equal(c.touch_via, null);
+    assert.notEqual(c._touch.outVia, "zillow inbox");
+  });
+
+  check("zillow: an instant reply to a brand-new inquiry is not follow-up", () => {
+    const created = ago(40);
+    const instant = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 30 * 60_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(instant.touch_via, null, "30 minutes after the lead arrived");
+    const later = normalizeContact(zillow({ created, lastSentInboxAppMessage: new Date(Date.parse(created) + 3 * 3600_000).toISOString() }), { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(later.touch_via, "zillow inbox", "3 hours after is a person following up");
+  });
+
+  check("zillow: a Zillow text after an inbound call clears waiting-on-a-call-back, like a phone call", () => {
+    const inboundAt = NOW - 5 * DAYMS;
+    const c = normalizeContact(
+      zillow({ lastSentInboxAppMessage: ago(1) }),
+      { lastOutbound: 0, lastInbound: inboundAt },
+      {},
+    );
+    assert.equal(findUnansweredInbound([{ id: c.id, contact: c }], 2, NOW).length, 0);
+    const stillWaiting = normalizeContact(zillow(), { lastOutbound: 0, lastInbound: inboundAt }, {});
+    assert.equal(findUnansweredInbound([{ id: stillWaiting.id, contact: stillWaiting }], 2, NOW).length, 1);
+  });
+
+  check("zillow: the rule is switchable, and the Summary reports how many leads it saves", () => {
+    R4.zillowInboxCountsAsTouch = false;
+    try {
+      const c = normalizeContact(zillow({ lastSentInboxAppMessage: ago(1) }), quietTouch, {});
+      assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    } finally {
+      R4.zillowInboxCountsAsTouch = true;
+    }
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.match(src, /r\.status === "compliant" && r\.contact\?\.touch_via === "zillow inbox"/);
+  });
+
+  const person = (extra = {}) => ({
+    id: 200002, name: "G", assignedUserId: 11, assignedTo: "Agent B", source: "Realtor.com", stage: "Nurture", timeframeId: 3,
+    created: ago(200), tags: ["Buyer"], ...extra,
+  });
+
+  check("grokbot: an automated text is not a contact attempt — the lead stays at risk and still sweepable", () => {
+    assert.equal(R4.grokbotTextDoesNotCountAsTouch, true);
+    assert.deepEqual(R4.grokbotTextExternalLabels, ["Twilio / Grok"]);
+    assert.deepEqual(R4.grokbotTextSystemNames, ["RolandTeamGrokTexting"]);
+    const stamp = ago(20).slice(0, 10); // after the 57-day-old agent text, so the warning is still current
+    const grokbot = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok", isExternal: true },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person({ customBattrAtRiskSince: stamp }), grokbot.get(200002), {});
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 57 * DAYMS, "the Grokbot text does not move last communication");
+    assert.equal(classifyForList(c, monthly, NOW), "neglected", "still sweepable");
+    assert.equal(classifyForList(normalizeContact(person(), grokbot.get(200002), {}), monthly, NOW), "at_risk", "still nudged");
+  });
+
+  check("grokbot: a text marked with systemName RolandTeamGrokTexting is also ignored", () => {
+    const idx = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(1), isIncoming: false, systemName: "RolandTeamGrokTexting" },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person(), idx.get(200002), {});
+    assert.equal(classifyForList(c, monthly, NOW), "at_risk");
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 57 * DAYMS);
+  });
+
+  check("grokbot: a normal agent text still counts, and a later agent text rescues a lead that also got a Grokbot text", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, userId: 11, externalLabel: null, systemName: null }, R4), false);
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, systemName: "Texting Betty" }, R4), false, "Texting Betty is a different system and is not this rule");
+    const idx = buildTouchIndex({
+      texts: [
+        { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+        { personId: 200002, created: ago(2), isIncoming: false, externalLabel: "Twilio / Grok" },
+        { personId: 200002, created: ago(1), isIncoming: false, userId: 11 },
+      ],
+    }, { textRules: R4 });
+    const c = normalizeContact(person({ customBattrAtRiskSince: "2026-10-01" }), idx.get(200002), {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant");
+    assert.equal(Date.parse(c.custom_fields.fub.system_lastCommunication), NOW - 1 * DAYMS);
+  });
+
+  check("grokbot: an inbound text from the lead still counts, even if it carried a Grokbot label", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: true, externalLabel: "Twilio / Grok" }, R4), false);
+    const idx = buildTouchIndex({
+      texts: [{ personId: 200002, created: ago(1), isIncoming: true, externalLabel: "Twilio / Grok" }],
+    }, { textRules: R4 });
+    const c = normalizeContact(person(), idx.get(200002) ?? { lastOutbound: 0, lastInbound: 0 }, {});
+    assert.equal(classifyForList(c, monthly, NOW), "compliant", "the lead writing back is a real conversation");
+    assert.equal(idx.get(200002).lastInbound, Date.parse(ago(1)));
+    assert.equal(idx.get(200002).lastOutbound ?? 0, 0);
+  });
+
+  check("grokbot: an automated text does not clear waiting-on-a-call-back; an agent text does", () => {
+    const inboundAt = NOW - 5 * DAYMS;
+    const baseCalls = [{ personId: 200002, created: new Date(inboundAt).toISOString(), isIncoming: true, duration: 0 }];
+    const withBot = buildTouchIndex({
+      calls: baseCalls,
+      texts: [{ personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok" }],
+    }, { textRules: R4 });
+    assert.equal(findUnansweredInbound([{ id: 200002, contact: { _touch: withBot.get(200002) } }], 2, NOW).length, 1);
+    const withAgent = buildTouchIndex({
+      calls: baseCalls,
+      texts: [{ personId: 200002, created: ago(1), isIncoming: false, userId: 11 }],
+    }, { textRules: R4 });
+    assert.equal(findUnansweredInbound([{ id: 200002, contact: { _touch: withAgent.get(200002) } }], 2, NOW).length, 0);
+  });
+
+  check("grokbot: the rule is switchable, and the detector is case-insensitive on the configured markers", () => {
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, externalLabel: "twilio / grok" }, R4), true);
+    assert.equal(isGrokbotAutomatedText({ isIncoming: false, systemName: "rolandteamgroktexting" }, R4), true);
+    R4.grokbotTextDoesNotCountAsTouch = false;
+    try {
+      assert.equal(isGrokbotAutomatedText({ isIncoming: false, externalLabel: "Twilio / Grok" }, R4), false);
+      const idx = buildTouchIndex({
+        texts: [
+          { personId: 200002, created: ago(57), isIncoming: false, userId: 11 },
+          { personId: 200002, created: ago(1), isIncoming: false, externalLabel: "Twilio / Grok" },
+        ],
+      }, { textRules: R4 });
+      const c = normalizeContact(person(), idx.get(200002), {});
+      assert.equal(classifyForList(c, monthly, NOW), "compliant", "with the switch off, a Grokbot text would count");
+    } finally {
+      R4.grokbotTextDoesNotCountAsTouch = true;
+    }
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /Grokbot texting mechanism/);
+    assert.match(doc, /Twilio \/ Grok/);
+  });
+}
+
+
+// ─── The single-lead live test (--only) ──────────────────────────────────────
+{
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+
+  check("single-lead test: it can nudge the one lead and nothing else — never sweep, never email an agent", () => {
+    assert.match(src, /else if \(arg\.startsWith\("--only="\)\) a\.only = Number\(arg\.slice\(7\)\) \|\| null;/);
+    // The test gate needs a COMPLETE backfill, so it acts on the evidence a real night would.
+    assert.match(src, /const testOverride = only !== null && backfillsComplete;/);
+    assert.match(src, /if \(only !== null && lead\.id !== only\) continue;/, "every other lead is skipped in the nudge loop");
+    assert.match(src, /sweepsAllowedToday && only === null\)/, "a test never sweeps");
+    assert.match(src, /deliverDigests\(only === null \? digests : \[\]/, "a test emails no agent");
+    assert.match(src, /if \(only === null\) appendComparisons/, "a test is not a night in the running record");
+  });
+
+  check("single-lead test: the nudge is logged with its note id so undo can reverse it, and undo still refuses a dry log", () => {
+    assert.match(src, /noteId: created\?\.id \?\? null/);
+    const fn = src.slice(src.indexOf("async function undo("), src.indexOf("// ---", src.indexOf("async function undo(")));
+    assert.match(fn, /deleteNote\(nudge\.noteId\)/);
+    assert.match(fn, /Object\.fromEntries\(nudge\.fields\.map\(\(f\) => \[f, null\]\)\)/, "the stamp comes off too — it is what arms a sweep");
+    assert.ok(fn.indexOf("if (entry.dry)") < fn.indexOf("new FubClient"), "the dry-log refusal still comes first");
+  });
+
+  check("single-lead test: the workflow passes the lead id through and the client can delete a note", () => {
+    const wf = readFileSync(join(ROOT, ".github", "workflows", "battr-audit.yml"), "utf8");
+    assert.match(wf, /only_id:/);
+    assert.match(wf, /format\('--only=\{0\}', inputs\.only_id\)/);
+    const fubSrc = readFileSync(join(ROOT, "scripts", "battr", "fub.mjs"), "utf8");
+    assert.match(fubSrc, /deleteNote\(noteId\) \{\s*return this\.request\("DELETE", `\/notes\/\$\{noteId\}`\);/);
+  });
+}
+
+// ─── Run 9gwg (6 Oct): what the first single-lead dry run exposed ────────────
+{
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+
+  check("single-lead test: no stage emails, so the test lead is not buried under 'held' rows", () => {
+    assert.match(src, /const stageEmails = only !== null \? \[\] : buildStageEmails\(/);
+  });
+
+  check("ylopo self-check: only a lead we call WORKED can contradict Battr's stamp", () => {
+    // Run 9gwg counted two stamped leads that were still at risk — a false alarm
+    // that told Mike the rule was wrong. A lead the message did not save is not evidence.
+    assert.match(src, /r\.status === "compliant" && r\.contact\?\.touch_via === "ylopo inbox"/);
+  });
+}
+
+
+// ─── 28 Nov 2026: Eric's call-back notices, the sweep batch, DNC, the warning grace ──
+console.log("\nUnit — 28 Nov 2026 fixes (Eric's notices, sweep batch, DNC, warning grace)");
+
+check("email origin: campaignOrigin on every sent row is not proof of automation; FUB/Beacon one-offs are hand-sent", () => {
+  // Shapes as FUB returned them for two of Eric's leads on 27 Nov 2026.
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "FUB/Beacon", actionPlanId: null, emailTemplateId: null }), "manual");
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "FUB/Beacon", emailTemplateId: 477 }), "automated", "a template is still automated");
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "FUB Bulk" }), "automated");
+  assert.equal(emailOrigin({ userId: 59, status: "Sent", campaignOrigin: "Follow Up Boss", emailTemplateId: 486, actionPlanId: 74 }), "automated");
+});
+
+check("email direction: FUB email rows carry status, not direction — a Received row is the lead writing in", () => {
+  const index = new Map();
+  const at = (d) => `2026-11-${d}T15:00:00Z`;
+  foldEmailTouches(index, [
+    { status: "Received", userId: 59, created: at(20) },
+    { status: "Sent", userId: 59, campaignOrigin: "FUB/Beacon", created: at(24) },
+  ], { personId: 7 });
+  const t = index.get(7);
+  assert.equal(new Date(t.lastInbound).toISOString().slice(0, 10), "2026-11-20", "the reply is inbound");
+  assert.equal(new Date(t.lastOutbound).toISOString().slice(0, 10), "2026-11-24", "the agent's hand-written email is outbound");
+  assert.ok(readInboundEmails([{ status: "Received", created: at(20) }]).latest > 0, "the reply reprieve sees a Received row");
+  assert.equal(readInboundEmails([{ status: "Received", created: at(20) }]).undirected, 0);
+});
+
+check("call-back check: an answered inbound call is a conversation; a 0-second AI transfer row is not the lead calling", () => {
+  const now = Date.parse("2026-11-27T10:26:00Z");
+  // Lead A, 12 Nov: Eric called (22s), the lead called back three minutes later and Eric took it (148s).
+  const joe = buildTouchIndex({ calls: [
+    { personId: 1, created: "2026-11-12T23:02:55Z", duration: 22, userName: "Eric Graham" },
+    { personId: 1, created: "2026-11-12T23:05:23Z", isIncoming: true, duration: 148, userName: "Eric Graham" },
+  ] });
+  assert.equal(findUnansweredInbound([{ id: 1, contact: { _touch: joe.get(1) } }], 2, now).length, 0, "lead A is not waiting on a call back");
+  // Lead B, 30 Sep: Remi's AI call, then a failed live transfer logged as a 0-second inbound call.
+  const renees = buildTouchIndex({ calls: [
+    { personId: 2, created: "2026-09-30T19:20:21Z", duration: 111, systemName: "Remi" },
+    { personId: 2, created: "2026-09-30T19:21:48Z", isIncoming: true, systemName: "Remi", note: "Speculo AI Live Transfer\n\nStatus: Failed" },
+  ] });
+  assert.equal(renees.get(2).lastInbound, 0, "the AI transfer row is not an inbound contact");
+  assert.equal(findUnansweredInbound([{ id: 2, contact: { _touch: renees.get(2) } }], 2, now).length, 0);
+  // A real missed inbound call (0 seconds, no AI system) still lists the lead.
+  const missed = buildTouchIndex({ calls: [
+    { personId: 3, created: "2026-11-01T18:00:00Z", duration: 30 },
+    { personId: 3, created: "2026-11-10T18:00:00Z", isIncoming: true, duration: 0 },
+  ] });
+  assert.equal(findUnansweredInbound([{ id: 3, contact: { _touch: missed.get(3) } }], 2, now).length, 1);
+  assert.deepEqual(rules.aiCallSystems, ["Remi", "Speculo"]);
+});
+
+await check("call-back check: texts and hand-written emails are read lead by lead before a lead is listed", async () => {
+  const now = Date.parse("2026-11-27T10:26:00Z");
+  const call = (personId) => ({ personId, created: "2026-11-10T18:00:00Z", isIncoming: true, duration: 0 });
+  const index = buildTouchIndex({ calls: [call(11), call(12), call(13), call(14)] });
+  const results = [11, 12, 13, 14].map((id) => ({ id, name: `L${id}`, contact: { _touch: index.get(id) } }));
+  const emails = {
+    11: [{ status: "Sent", userId: 59, campaignOrigin: "FUB/Beacon", created: "2026-11-24T15:08:33Z" }], // Eric's hand-written email
+    12: [{ status: "Sent", userId: 59, campaignOrigin: "Follow Up Boss", emailTemplateId: 486, actionPlanId: 74, created: "2026-11-24T15:00:00Z" }], // a drip
+    13: [],
+  };
+  const texts = { 13: [{ created: "2026-11-20T18:00:00Z" }] }; // an outbound text
+  const fub = {
+    emailsForPerson: async (id) => { if (id === 14) throw new Error("boom"); return emails[id] ?? []; },
+    textsForPerson: async (id) => texts[id] ?? [],
+  };
+  const out = await confirmUnansweredInbound(results, { fub, touchIndex: index, sinceIso: "2026-08-01", days: 2, now });
+  const ids = out.unanswered.map((r) => r.id).sort();
+  assert.deepEqual(ids, [12, 14], "a hand-written email (11) and a text (13) clear it; a drip (12) does not; an unreadable lead (14) stays listed");
+  assert.equal(out.cleared, 2);
+  assert.equal(out.failed.size, 1);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /await confirmUnansweredInbound\(results,/, "the audit confirms before listing");
+});
+
+check("agent email: a lead is listed once, and the subject adds up to the body (Eric, 27 Nov: '2 waiting, 2 need a call or text')", () => {
+  const rec = (id, status, extra = {}) => ({ id, name: `L${id}`, owner: "Eric Graham", ownerId: 59, status, daysSinceTouch: 20, ...extra });
+  const [eric] = buildAgentDigests([], { unanswered: [rec(1, "compliant", { waitingDays: 57 }), rec(2, "compliant", { waitingDays: 14 })] });
+  assert.equal(digestSubject(eric), "2 leads waiting on a call back");
+  const [mixed] = buildAgentDigests([rec(3, "at_risk"), rec(4, "neglected"), rec(5, "at_risk")], { unanswered: [rec(3, "at_risk", { waitingDays: 5 }), rec(4, "neglected", { waitingDays: 9 })] });
+  assert.deepEqual(mixed.unanswered.map((r) => r.id), [3], "at risk AND waiting → listed under waiting only");
+  assert.deepEqual(mixed.atRisk.map((r) => r.id), [5]);
+  assert.deepEqual(mixed.neglected.map((r) => r.id), [4], "way overdue keeps its pond warning and is not repeated under waiting");
+  assert.equal(digestSubject(mixed), "1 lead waiting on a call back, 2 more need a call or text");
+  assert.match(renderDigestText(mixed), /hand-written email/);
+});
+
+check("sweeps are a batch, not a breaker (Mike, 28 Nov 2026): over the nightly number the most overdue go, the rest wait", () => {
+  // 27 Nov 2026: 94 leads were on the would-be sweep list and the old breaker would have moved none.
+  const agents = ["Patty", "Quetza", "Shantele", "Nik", "Anthony", "Sylvia", "Lynda", "Jason", "Misty", "Kenny"];
+  const list = Array.from({ length: 94 }, (_, i) => ({ id: i + 1, owner: agents[i % agents.length], daysSinceTouch: 20 + i, name: `L${i}`, stage: "Nurture", source: "Zillow" }));
+  const batch = Math.min(rules.maxSweepsPerNight, rules.maxSweepsPerRun);
+  const plan = planCaps(list, { perAgent: rules.maxSweepsPerAgentPerNight, total: rules.maxSweepsPerNight, batch, ceiling: rules.maxSweepBacklog ?? Infinity, batchVerb: "swept", rank: (l) => l.daysSinceTouch });
+  assert.equal(plan.tripped, false, "94 is a backlog, not a fault");
+  assert.equal(plan.send.length, batch);
+  assert.equal(plan.held.length, 94 - batch);
+  for (const a of agents) assert.ok(plan.send.filter((l) => l.owner === a).length <= rules.maxSweepsPerAgentPerNight);
+  assert.ok(Math.min(...plan.send.map((l) => l.daysSinceTouch)) >= Math.max(...plan.held.filter((h) => /waiting its turn/.test(h.holdReason)).map((l) => l.daysSinceTouch)), "most overdue first");
+  assert.ok(plan.held.some((h) => /backlog is swept \d+ a night/.test(h.holdReason)), "the hold reason says swept, not warned");
+  // The caps the decision kept.
+  assert.equal(rules.maxSweepsPerNight, 50);
+  assert.equal(rules.maxSweepsPerRun, 30);
+  assert.equal(rules.maxSweepsPerPond, 25);
+  assert.equal(rules.maxSweepsPerAgentPerNight, 10);
+  assert.equal(rules.maxSweepBacklog, null, "no fault ceiling unless Mike sets one");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /batch: sweepBatch,/);
+  assert.match(src, /const sweepOrder = \[\.\.\.sweepPlan\.send,/, "the sweep loop walks the plan, most overdue first");
+});
+
+check("the sweep line is a preview — never 'tonight' — until sweeping starts", () => {
+  const base = { results: [], dry: true, profile: "battr", rules, auditDay: new Date("2026-11-28T20:00:00Z") };
+  const plan = (onHold) => ({ send: [{ id: 1 }], held: [{ id: 2, holdReason: "waiting its turn" }], sendIds: new Set([1]), tripped: false, total: 2, nightsToClear: 2, batch: 30, onHold });
+  const actionsFor = (onHold) => ({ swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: plan(onHold) });
+  const before = renderParitySections({ ...base, actions: actionsFor(true) }).join("\n");
+  assert.match(before, new RegExp(`Sweep preview for the first sweep night \\(${rules.sweepsStartOn}\\)`));
+  assert.doesNotMatch(before, /Would-be sweeps tonight/);
+  assert.match(before, /1 more wait for later sweep nights/);
+  const after = renderParitySections({ ...base, actions: actionsFor(false) }).join("\n");
+  assert.match(after, /Would-be sweeps tonight/);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /Battr preview: \$\{plan\.total\} sweeps would be eligible on the first sweep night/, "the ceiling email is a preview before the start date");
+});
+
+check("DNC-tagged leads are swept to Missed Opportunities (Mike, 30 Nov 2026), not skipped", () => {
+  const r = (tags, days) => ({ tags, daysSinceTouch: days });
+  assert.equal(rules.dncSweepsToPond, true);
+  assert.equal(rules.dncSweepPond, "Missed Opportunities");
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 31), rules), false, "exemption yields to pond routing");
+  assert.equal(hasDncTag(r(["y_dnc_registry_true"], 45), rules), true, "case-insensitive");
+  assert.equal(hasDncTag(r(["DNC_Registered_Phone"], 100), rules), true);
+  assert.equal(hasDncTag(r(["DNC"], 12), rules), true);
+  assert.equal(hasDncTag(r(["NOTEXT", "Unsubscribed"], 90), rules), false, "text/email opt-outs are not DNC");
+  assert.deepEqual(rules.dncSweepExemption.tags, ["DNC REGISTERED", "Y_DNC_REGISTRY_TRUE", "DNC_Registered_Phone", "DNC"]);
+  assert.equal(rules.dncSweepExemption.minDaysSinceTouch, 30);
+
+  // The 28 Nov exemption still works when the pond flag is off.
+  const exemptRules = { ...rules, dncSweepsToPond: false };
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 31), exemptRules), true);
+  assert.equal(isDncSweepExempt(r(["y_dnc_registry_true"], 45), exemptRules), true, "case-insensitive");
+  assert.equal(isDncSweepExempt(r(["DNC REGISTERED"], 30), exemptRules), false, "more than 30 days, not 30");
+  assert.equal(isDncSweepExempt(r(["NOTEXT", "Unsubscribed"], 90), exemptRules), false);
+  assert.equal(isDncSweepExempt(r(["DNC"], 90), { ...exemptRules, dncSweepExemption: { ...rules.dncSweepExemption, enabled: false } }), false, "switchable");
+
+  // Routing ignores age: a 3-day-old DNC lead still goes to Missed Opportunities, not Money Time.
+  const young = { tags: ["DNC REGISTERED"], created: new Date(Date.now() - 3 * 86400000).toISOString() };
+  assert.equal(pondForSweep(young, rules).pondName, "Missed Opportunities");
+  assert.equal(pondForSweep(young, rules).rule, "dncSweepPond");
+  assert.equal(pondForLead(young.created, rules).pondName, "Money Time", "age rule alone would have sent it to Money Time");
+  const ordinary = { created: new Date(Date.now() - 3 * 86400000).toISOString() };
+  assert.equal(pondForSweep(ordinary, rules).pondName, "Money Time", "non-DNC leads still follow age rules");
+  assert.equal(dncSweepPondName(r(["DNC"], 10), rules), "Missed Opportunities");
+  assert.equal(dncSweepPondName(r(["DNC"], 10), exemptRules), null);
+
+  // The live FUB pond is named with an emoji; the configured name still matches it uniquely.
+  assert.equal(matchPond([{ id: 11, name: "Missed Opportunities \u{1F62D}" }, { id: 20, name: "Shark Tank" }], "Missed Opportunities")?.id, 11);
+  assert.equal(matchPond([{ id: 20, name: "Shark Tank" }], "Shark Tank")?.id, 20);
+  assert.equal(matchPond([{ id: 1, name: "A" }, { id: 2, name: "AB" }], "A")?.id, 1, "exact match wins over a substring");
+  assert.equal(matchPond([{ id: 1, name: "Foo Bar" }, { id: 2, name: "Foo Baz" }], "Foo"), null, "ambiguous substring matches neither");
+
+  // The agent is told the lead will move to Missed Opportunities, in the way-overdue section.
+  const [d] = buildAgentDigests(
+    [{ id: 9, name: "D", owner: "A", ownerId: 1, status: "neglected", tags: ["DNC REGISTERED"], daysSinceTouch: 40 }],
+    { rules, sweepsStartOn: "2026-12-01", auditDay: "2026-11-30" }
+  );
+  assert.equal(d.neglected.length, 1);
+  assert.equal(d.atRisk.length, 0);
+  assert.equal(d.neglected[0].pondName, "Missed Opportunities");
+  assert.match(pondSentence(d), /Missed Opportunities/);
+  assert.match(renderDigestText(d), /Missed Opportunities/);
+  assert.doesNotMatch(renderDigestText(d), /the team pond/);
+
+  // The 28 Nov exemption listing still works when the flag is off.
+  const [exemptDigest] = buildAgentDigests([{ id: 9, name: "D", owner: "A", ownerId: 1, status: "neglected", dncExempt: true }], {});
+  assert.equal(exemptDigest.neglected.length, 0);
+  assert.equal(exemptDigest.atRisk.length, 1);
+
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /dncToPond: true/, "DNC leads are marked for the Missed Opportunities pond");
+  assert.match(src, /pondForSweep\(/, "sweeps use the DNC-aware router");
+  assert.match(src, /## DNC — swept to \$\{rules\.dncSweepPond\}, tags kept/, "and the report lists them as going to that pond");
+  assert.match(src, /!l\.dncExempt &&/, "the exemption skip stays in the sweep filter for when the flag is off");
+  assert.match(src, /if \(lead\.dncExempt\) \{/, "and the sweep loop still holds exempt leads if the flag is off");
+  assert.match(src, /dncSweepNote/, "DNC sweeps leave a do-not-call note");
+  assert.match(rules.dncSweepNote({ pondName: "Missed Opportunities", previousOwner: "A", daysSinceTouch: 40, atRiskSince: "2026-11-25" }), /do not call/);
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /DNC sweeps/);
+  assert.match(doc, /Missed Opportunities/);
+  assert.match(doc, /dncSweepsToPond/);
+});
+
+check("warning grace: at least 3 days between the warning and the sweep (2 for Hot Leads)", () => {
+  const audit = new Date("2026-12-01T20:00:00Z"); // AUDIT_DAY for the run that audits Tue 1 Dec
+  assert.equal(daysSinceWarned("2026-11-28", audit), 3);
+  assert.equal(daysSinceWarned("2026-11-30T00:00:00Z", audit), 1);
+  assert.equal(daysSinceWarned(null, audit), null);
+  assert.equal(graceDaysFor({ source_list_ids: [1106] }, rules), 3);
+  assert.equal(graceDaysFor({ source_list_ids: [1144] }, rules), 2);
+  assert.equal(warningGraceHold({ source_list_ids: [1106] }, "2026-11-28", rules, audit), null, "3 days: may sweep");
+  assert.match(warningGraceHold({ source_list_ids: [1106] }, "2026-11-30", rules, audit), /warned 1 day ago/);
+  assert.equal(warningGraceHold({ source_list_ids: [1144] }, "2026-11-29", rules, audit), null, "Hot Leads: 2 days");
+  assert.equal(warningGraceHold({ source_list_ids: [1106] }, "2026-11-30", { ...rules, minDaysWarnedBeforeSweep: 0, minDaysWarnedBeforeSweepByList: {} }, audit), null, "switchable");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /!warningGraceHold\(l, stampOf\(l\), rules, AUDIT_DAY\)/, "grace-held leads are not counted as sweepable");
+  assert.match(src, /const graceHold = warningGraceHold\(lead, stampOf\(lead\), rules, AUDIT_DAY\);/);
+});
+
+check("earliest sweep date: warning plus grace, not before the start date, Tue–Fri only", () => {
+  const start = "2026-12-01";
+  const ordinary = { source_list_ids: [1106] };
+  const hot = { source_list_ids: [1144] };
+  // A lead warned 28 Nov (3-day grace) is genuinely eligible on the launch night.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-11-30", sweepsStartOn: start }), "2026-12-01");
+  // Warned the night before 1 Dec: grace runs to 2 Dec (Wednesday), not the launch date.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-29", rules, { auditDay: "2026-11-30", sweepsStartOn: start }), "2026-12-02");
+  // Hot Leads only need 2 days, so a 29 Nov warning is eligible on 1 Dec.
+  assert.equal(earliestSweepDate(hot, "2026-11-29", rules, { auditDay: "2026-11-29", sweepsStartOn: start }), "2026-12-01");
+  // After launch, a freshly warned lead is named on its own night, never 1 Dec.
+  assert.equal(earliestSweepDate(ordinary, "2026-12-08", rules, { auditDay: "2026-12-09", sweepsStartOn: start }), "2026-12-11");
+  // Eligible falling on Monday rolls forward to Tuesday.
+  assert.equal(addCalendarDays("2026-12-04", 3), "2026-12-07"); // Monday
+  assert.equal(nextAllowedSweepDay("2026-12-07", rules), "2026-12-08");
+  assert.equal(earliestSweepDate(ordinary, "2026-12-04", rules, { auditDay: "2026-12-04", sweepsStartOn: start }), "2026-12-08");
+  // Already eligible in the past: name the next upcoming sweep day, not 1 Dec.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-12-10", sweepsStartOn: start }), "2026-12-10");
+  // Paused: no date is named.
+  assert.equal(earliestSweepDate(ordinary, "2026-11-28", rules, { auditDay: "2026-11-30", sweepsStartOn: "2027-01-01" }), null);
+});
+
+check("the way-overdue email names the lead's actual first sweep night, not the December 1 launch date", () => {
+  const overdue = (over) => ({
+    id: over.id ?? 1,
+    name: over.name ?? "X Lead",
+    owner: "A",
+    ownerId: 1,
+    status: "neglected",
+    daysSinceTouch: 20,
+    source_list_ids: over.source_list_ids ?? [1106],
+    contact: { owner_group_ids: [], custom_fields: { fub: { customBattrAtRiskSince: over.stamp } } },
+  });
+  const digestOf = (lead, auditDay) =>
+    buildAgentDigests([lead], { sweepsStartOn: "2026-12-01", auditDay, rules })[0];
+
+  // True date after Dec 1: warned 29 Nov, 3-day grace → Wed, Dec 2.
+  const later = digestOf(overdue({ stamp: "2026-11-29", name: "Later Lead" }), "2026-11-30");
+  assert.equal(later.neglected[0].sweepOn, "2026-12-02");
+  const laterText = renderDigestText(later);
+  const laterHtml = renderDigestHtml(later);
+  assert.match(laterText, /WAY OVERDUE \(1\)[\s\S]*on the night of Wed, Dec 2/);
+  assert.match(laterHtml, /Way overdue \(1\)[\s\S]*on the night of Wed, Dec 2/);
+  assert.doesNotMatch(laterText, /\bDec 1\b/);
+  assert.doesNotMatch(laterHtml, /\bDec 1\b/);
+  assert.doesNotMatch(laterText, /swept|sweeping/i, "no internal jargon in what an agent reads");
+
+  // True date genuinely falls on Dec 1: warned 28 Nov, 3-day grace.
+  const onLaunch = digestOf(overdue({ stamp: "2026-11-28", name: "Launch Lead" }), "2026-11-30");
+  assert.equal(onLaunch.neglected[0].sweepOn, "2026-12-01");
+  assert.match(renderDigestText(onLaunch), /on the night of Tue, Dec 1/);
+  assert.match(renderDigestHtml(onLaunch), /on the night of Tue, Dec 1/);
+
+  // Live sweep (audit day after the launch): a lead warned 8 Dec moves 11 Dec, not 1 Dec.
+  const live = digestOf(overdue({ stamp: "2026-12-08", name: "Live Lead" }), "2026-12-09");
+  assert.equal(live.neglected[0].sweepOn, "2026-12-11");
+  const liveText = renderDigestText(live);
+  assert.match(liveText, /on the night of Fri, Dec 11/);
+  assert.doesNotMatch(liveText, /\bDec 1\b/);
+  assert.doesNotMatch(liveText, /Heads up/, "no launch heads-up once sweeping is running");
+
+  // Two leads, two nights: the date sits on each line, not a single Dec 1 sentence.
+  const mixed = buildAgentDigests(
+    [overdue({ id: 1, name: "Launch Lead", stamp: "2026-11-28" }), overdue({ id: 2, name: "Later Lead", stamp: "2026-11-29" })],
+    { sweepsStartOn: "2026-12-01", auditDay: "2026-11-30", rules }
+  )[0];
+  const mixedText = renderDigestText(mixed);
+  const mixedHtml = renderDigestHtml(mixed);
+  assert.match(mixedText, /on the night shown next to each lead/);
+  assert.match(mixedText, /Launch Lead — no contact in 20 days — moves the night of Tue, Dec 1/);
+  assert.match(mixedText, /Later Lead — no contact in 20 days — moves the night of Wed, Dec 2/);
+  assert.match(mixedHtml, /moves the night of Tue, Dec 1/);
+  assert.match(mixedHtml, /moves the night of Wed, Dec 2/);
+});
+
+check("the launch heads-up stays until sweeping starts, and the audit names each lead's own night", () => {
+  const quiet = { agent: "A", agentId: 1, atRisk: [{ id: 1, name: "A Lead", daysSinceTouch: 40 }], neglected: [], swept: [], unanswered: [], sweepsStartOn: "2026-12-01" };
+  assert.match(renderDigestText({ ...quiet, auditDay: "2026-11-30" }), /Heads up: starting the night of Tue, Dec 1/);
+  assert.doesNotMatch(renderDigestText({ ...quiet, auditDay: "2026-12-01" }), /Heads up/, "no heads-up on the first sweep night");
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /sweepsStartOn: rules\.sweepsStartOn,/, "the start date is passed even after sweeping begins");
+  assert.match(src, /auditDay: today,/);
+  assert.match(src, /customBattrAtRiskSince = today/, "a lead flagged tonight has its stamp in memory for the email date");
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /actual first sweep night/);
+});
+
+check("SOI sweep priority (Mike, 30 Nov 2026): SOI-owned leads go first only through the until date, then most overdue first; caps still bind", () => {
+  assert.deepEqual(rules.soiAgents, [
+    "Angel Angelov",
+    "Nicole Miller",
+    "Kate Frihse",
+    "Liza Rivera",
+    "Lynda Hwang",
+    "Susette Hein",
+    "Karen Lakes",
+    "Jamie Zahorobsky",
+    "Tamika Rutledge",
+    "Tamyra Roberts",
+  ]);
+  assert.equal(rules.prioritizeSoiSweepsUntil, "2026-12-04", "four opening sweep nights, then it turns itself off");
+  assert.equal(isSoiAgent("Nicole Miller", rules), true);
+  assert.equal(isSoiAgent("nicole miller", rules), true, "case-insensitive");
+  assert.equal(isSoiAgent("Patty Cierley", rules), false, "Team Agents are ordinary priority");
+  assert.equal(isSoiAgent("Adin Roland", rules), false, "unlisted accounts are ordinary priority");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-01"), true, "first sweep night is inside the window");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-04"), true, "the until date is inclusive");
+  assert.equal(prioritizeSoiSweepsOn(rules, "2026-12-05"), false, "the next audit day reverts to most overdue first");
+  assert.equal(prioritizeSoiSweepsOn({ ...rules, prioritizeSoiSweepsUntil: null }, "2026-12-01"), false, "null turns it off immediately");
+  assert.equal(prioritizeSoiSweepsOn(rules, new Date("2026-12-05T07:59:59Z")), true, "still 4 Dec in Pacific time");
+  assert.equal(prioritizeSoiSweepsOn(rules, new Date("2026-12-05T08:00:00Z")), false, "5 Dec 00:00 PT is outside the window");
+
+  const lead = (id, owner, days) => ({ id, owner, daysSinceTouch: days, name: `L${id}`, stage: "Nurture", source: "Zillow" });
+  const optsFor = (day) => {
+    const soiFirst = prioritizeSoiSweepsOn(rules, day);
+    return {
+      perAgent: rules.maxSweepsPerAgentPerNight,
+      total: rules.maxSweepsPerNight,
+      batch: Math.min(rules.maxSweepsPerNight, rules.maxSweepsPerRun),
+      ceiling: rules.maxSweepBacklog ?? Infinity,
+      batchVerb: "swept",
+      rank: (l) => l.daysSinceTouch,
+      priority: soiFirst ? (l) => (isSoiAgent(l.owner, rules) ? 1 : 0) : () => 0,
+      orderNote: soiFirst ? "SOI agents first, then most overdue" : "most overdue first",
+    };
+  };
+
+  // A less-overdue SOI lead still goes before a more-overdue Team lead during the window.
+  const mixed = [
+    lead(1, "Patty Cierley", 200),
+    lead(2, "Nicole Miller", 40),
+    lead(3, "Eric Graham", 180),
+    lead(4, "Lynda Hwang", 35),
+    lead(5, "Nik Sharapov", 150),
+  ];
+  const firstNight = planCaps(mixed, optsFor("2026-12-01"));
+  assert.deepEqual(firstNight.send.map((l) => l.id), [2, 4, 1, 3, 5], "SOI first even when less overdue, then most overdue");
+  assert.equal(firstNight.send.filter((l) => isSoiAgent(l.owner, rules)).length, 2);
+
+  // After the window: the 200-day Team lead outranks the 40-day SOI lead.
+  const after = planCaps(mixed, optsFor("2026-12-05"));
+  assert.deepEqual(after.send.map((l) => l.id), [1, 3, 5, 2, 4], "most overdue first across everyone once the date passes");
+
+  // Caps still bind during the window: one SOI agent cannot exceed 10, and the nightly 30 still holds.
+  const oneSoi = Array.from({ length: 15 }, (_, i) => lead(100 + i, "Nicole Miller", 20 + i));
+  const patty = Array.from({ length: 15 }, (_, i) => lead(200 + i, "Patty Cierley", 100 + i));
+  const eric = Array.from({ length: 15 }, (_, i) => lead(300 + i, "Eric Graham", 80 + i));
+  const kenny = Array.from({ length: 15 }, (_, i) => lead(400 + i, "Kenny Chung", 60 + i));
+  const capped = planCaps([...oneSoi, ...patty, ...eric, ...kenny], optsFor("2026-12-04"));
+  assert.equal(capped.send.length, 30, "per-run / nightly batch cap of 30");
+  assert.equal(capped.send.filter((l) => l.owner === "Nicole Miller").length, 10, "per-agent cap of 10 still binds for SOI");
+  assert.equal(capped.send.filter((l) => l.owner === "Patty Cierley").length, 10, "per-agent cap of 10 still binds for Team Agents");
+  assert.equal(capped.send.filter((l) => l.owner === "Eric Graham").length, 10);
+  assert.equal(capped.send.filter((l) => l.owner === "Kenny Chung").length, 0, "Kenny is less overdue than Patty and Eric, so he waits");
+  assert.ok(capped.held.some((h) => /per-agent limit/.test(h.holdReason)));
+  assert.ok(capped.held.some((h) => /SOI agents first, then most overdue/.test(h.holdReason)));
+
+  // Nudges do not take the SOI priority: the audit only passes it on the sweep plan.
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /priority: soiFirst \? \(l\) => \(isSoiAgent\(l\.owner, rules\) \? 1 : 0\) : \(\) => 0/, "sweeps use the SOI priority while the window is on");
+  assert.doesNotMatch(src, /planCaps\(nudgeQueue, \{[^}]*priority/, "nudges are not reordered by SOI");
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /prioritizeSoiSweepsUntil/);
+  assert.match(doc, /After 4 Dec the order reverts/);
+
+  // The nightly report names the window and how many of the batch are SOI-owned.
+  const base = { results: [], dry: true, profile: "battr", rules, auditDay: new Date("2026-12-01T20:00:00Z") };
+  const plan = {
+    send: [lead(2, "Nicole Miller", 40), lead(1, "Patty Cierley", 200)],
+    held: [lead(3, "Eric Graham", 180)],
+    sendIds: new Set([2, 1]),
+    tripped: false,
+    total: 3,
+    nightsToClear: 2,
+    batch: 30,
+    onHold: true,
+    soiFirst: true,
+  };
+  const preview = renderParitySections({ ...base, actions: { swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: plan } }).join("\n");
+  assert.match(preview, /Sweep preview for the first sweep night/);
+  assert.match(preview, /SOI agents first through 2026-12-04/);
+  assert.match(preview, /1 of the 2 in tonight's batch are SOI-owned/);
+  const reverted = renderParitySections({
+    ...base,
+    auditDay: new Date("2026-12-05T20:00:00Z"),
+    actions: { swept: [], nudgePlan: { send: [], held: [], tripped: false, total: 0 }, sweepPlan: { ...plan, soiFirst: false, onHold: false } },
+  }).join("\n");
+  assert.doesNotMatch(reverted, /SOI agents first/);
+  assert.match(reverted, /most overdue first/);
+});

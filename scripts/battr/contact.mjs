@@ -14,6 +14,13 @@ import { bucketForSource } from "./sources.mjs";
 import { rules } from "./rules.mjs";
 import { TIMEFRAME_IDS } from "./lists.mjs";
 import { PAUSED_GROUP_MARKER } from "./paused.mjs";
+import {
+  profileTouchAt,
+  latestProfileTouchAt,
+  STAGE_UPDATED_FIELDS,
+  TIMEFRAME_UPDATED_FIELDS,
+  FUB_EMAIL_FIELDS,
+} from "./communication.mjs";
 
 /** Shared so the default never becomes a per-call allocation in a 54k loop. */
 const EMPTY_SET = new Set();
@@ -26,6 +33,32 @@ const resolveTimeframe = (person) => {
 };
 
 const first = (...values) => values.find((v) => v !== undefined && v !== null && v !== "");
+
+/**
+ * Is the "At Risk Since" warning still the warning for THIS stretch of silence?
+ *
+ * The stamp is written once and never cleared. If the agent worked the lead after it was
+ * warned, that warning belongs to an earlier stretch: when the lead goes quiet again it
+ * must be warned again, not swept on the strength of a stamp from months ago.
+ *
+ * A stamp is a date ("2026-11-22"), written by the run that audits as of 7 PM PT that
+ * day, so a touch counts as AFTER it only once it is later than that moment. Anything
+ * unreadable is treated as not current: the safe direction is another warning, never a
+ * sweep nobody was told about.
+ *
+ * @param stamp        the raw stamp value ("2026-11-22" or a full timestamp)
+ * @param lastTouchMs  the lead's latest agent touch, in ms (0/null when none)
+ */
+export function warningIsCurrent(stamp, lastTouchMs) {
+  if (stamp === null || stamp === undefined || stamp === "") return false;
+  const text = String(stamp).trim();
+  let stampedAt = Date.parse(text);
+  if (!Number.isFinite(stampedAt)) return false;
+  // Date-only stamp: the audit instant is 7 PM Pacific that day, i.e. 02:00-03:00 UTC the
+  // next day. 27 hours past midnight UTC covers it with the later (standard-time) bound.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) stampedAt += 27 * 3600 * 1000;
+  return !(Number.isFinite(lastTouchMs) && lastTouchMs > stampedAt);
+}
 
 /**
  * @param person   raw FUB person
@@ -57,10 +90,77 @@ export function normalizeContact(
   // and is never called back is caught by the report's unanswered-inbound
   // section instead — visible, rather than swept or hidden.
   const inbound = inboundCountsAsTouch ? (touch?.lastInbound ?? 0) : 0;
-  const lastTouchMs = Math.max(touch?.lastOutbound ?? 0, inbound);
+
+  // Battr counts a stage advance and a timeframe change as working the lead,
+  // and neither is a message — they live on the person record, not in any
+  // communication endpoint. A null here means FUB carries no such timestamp on
+  // this account, which the run reports rather than treating as "never".
+  const profileTouch = rules.stageOrTimeframeUpdateCountsAsTouch
+    ? Math.max(
+        profileTouchAt(person, STAGE_UPDATED_FIELDS) ?? 0,
+        profileTouchAt(person, TIMEFRAME_UPDATED_FIELDS) ?? 0
+      )
+    : 0;
+
+  // Follow Up Boss's own last-email dates. See FUB_EMAIL_FIELDS: they separate the
+  // leads Battr flags from the ones it leaves alone better than any other field,
+  // and they do not count drips.
+  const emailFields = inboundCountsAsTouch ? FUB_EMAIL_FIELDS : ["lastSentEmail"];
+  const emailActivity = rules.fubEmailActivityCountsAsTouch ? (latestProfileTouchAt(person, emailFields) ?? 0) : 0;
+
+  // A reactivated Ylopo lead's inbox-app message, which Battr counts as work on
+  // that tag alone. See rules.ylopoReactivatedInboxCountsAsTouch.
+  const ylopoTag = String(rules.ylopoReactivatedTag ?? "").toLowerCase();
+  const ylopoActivity =
+    rules.ylopoReactivatedInboxCountsAsTouch && ylopoTag && tags.some((t) => String(t).toLowerCase() === ylopoTag)
+      ? (profileTouchAt(person, ["lastSentInboxAppMessage"]) ?? 0)
+      : 0;
+
+  // A text sent to a Zillow-connected lead goes out through Zillow, so FUB keeps no text row for it:
+  // the only trace is `lastSentInboxAppMessage` on the person. See rules.zillowInboxCountsAsTouch.
+  // Counts as a contact attempt equivalent to a phone call (Mike, 29 Nov 2026): it resets the
+  // at-risk clock for nudges and sweeps, and it clears "waiting on a call back".
+  const zillowTag = String(rules.zillowConnectedTag ?? "").toLowerCase();
+  let zillowActivity = 0;
+  if (rules.zillowInboxCountsAsTouch && zillowTag && tags.some((t) => String(t).toLowerCase() === zillowTag)) {
+    const sentAt = profileTouchAt(person, ["lastSentInboxAppMessage"]) ?? 0;
+    const createdAt = Date.parse(person.created ?? "");
+    const instantReply =
+      Number.isFinite(createdAt) && sentAt - createdAt < (rules.zillowInboxIgnoreFirstHours ?? 0) * 3600 * 1000;
+    if (sentAt && !instantReply) zillowActivity = sentAt;
+  }
+
+  const otherTouch = Math.max(touch?.lastOutbound ?? 0, inbound, profileTouch);
+  const lastTouchMs = Math.max(otherTouch, emailActivity, ylopoActivity, zillowActivity);
   const lastCommunication = lastTouchMs ? new Date(lastTouchMs).toISOString() : null;
+  // Reported, so a silent no-op here cannot hide: how many leads this field is what saves.
+  const touchVia =
+    zillowActivity && zillowActivity > Math.max(otherTouch, emailActivity, ylopoActivity)
+      ? "zillow inbox"
+      : ylopoActivity && ylopoActivity > Math.max(otherTouch, emailActivity)
+        ? "ylopo inbox"
+        : emailActivity && emailActivity > otherTouch
+          ? "fub email"
+          : null;
+
+  // Equivalent to a phone call: write a Zillow text onto the touch record so the
+  // unanswered-inbound check sees it as an outbound reply, same as a call or agent text.
+  const mergedTouch = { ...(touch ?? { lastOutbound: 0, lastInbound: 0 }) };
+  if (zillowActivity > (mergedTouch.lastOutbound ?? 0)) {
+    mergedTouch.lastOutbound = zillowActivity;
+    mergedTouch.outVia = "zillow inbox";
+  }
 
   const atRiskSinceKey = stamps.atRiskSince || "customBattrAtRiskSince";
+  const lastNudgedKey = stamps.lastNudged || "customBattrLastNudged";
+  // The warning is the stamp, or failing that the date we last nudged. Something outside this
+  // engine clears `Battr At Risk Since` on leads after they are warned (seen 23-26 Nov 2026:
+  // the stamp was null on leads nudged the night before, so the same leads were warned again
+  // every night, and nothing could ever become sweepable). `Battr Last Nudged` is ours alone and
+  // survives, so it stands in for the stamp. A lead is still re-warned once the agent has worked it.
+  const rawStamp = person[atRiskSinceKey] || person[lastNudgedKey] || null;
+  // The stamp the rules see: only a warning that is still current for this stretch of silence.
+  const currentStamp = warningIsCurrent(rawStamp, lastTouchMs) ? rawStamp : null;
 
   return {
     // identity
@@ -106,6 +206,7 @@ export function normalizeContact(
     crm_created_at: first(person.created, person.createdAt, null),
     last_activity_at: first(person.lastActivity, person.lastActivityAt, null),
     last_communication_at: lastCommunication,
+    touch_via: touchVia,
     /**
      * A WEBSITE VISIT, not any activity. The fallback to `lastActivity` used to
      * be here and it made "visited the site in the last 10 days" mean "did
@@ -134,7 +235,7 @@ export function normalizeContact(
         // unresolved and shows up in the diagnostic rather than being invented.
         system_timeframe: first(person.timeframe, person.timeframeName, resolveTimeframe(person), null),
         system_timeframeId: first(person.timeframeId, null) ?? null,
-        customBattrAtRiskSince: person[atRiskSinceKey] ?? null,
+        customBattrAtRiskSince: currentStamp,
       },
     },
 
@@ -154,8 +255,11 @@ export function normalizeContact(
       person.timeframeId !== undefined &&
       TIMEFRAME_IDS[person.timeframeId] === undefined,
 
+    /** A stamp exists but the agent worked the lead after it: the lead needs a fresh warning. */
+    staleWarning: Boolean(rawStamp) && !currentStamp,
+
     // carried through for reporting and actions, not addressed by rules
     _raw: person,
-    _touch: touch ?? { lastOutbound: 0, lastInbound: 0 },
+    _touch: mergedTouch,
   };
 }

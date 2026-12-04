@@ -10,8 +10,11 @@
  */
 import { formatRate } from "./atbats.mjs";
 import { sendMail, mailConfigured } from "./email.mjs";
+import { ptDate } from "./classify.mjs";
+import { earliestSweepDate, dncSweepPondName } from "./sweep-gates.mjs";
 
-export const ADMIN_MESSAGE = "At risk leads need to be worked ASAP or they will be swept to the pond.";
+export const ADMIN_MESSAGE =
+  "These leads have gone too long without a call, text or email from you. Please reach out to each one today.";
 
 /**
  * Group this run's non-compliant records by owning agent.
@@ -21,7 +24,7 @@ export const ADMIN_MESSAGE = "At risk leads need to be worked ASAP or they will 
  */
 export function buildAgentDigests(
   results,
-  { sendWhen = "any_non_compliant", excludeGroupIds = [], sweepDays, sweptIds = new Set(), unanswered = [] } = {}
+  { sendWhen = "any_non_compliant", excludeGroupIds = [], sweepDays, sweptIds = new Set(), unanswered = [], sweepsStartOn = null, auditDay = null, rules: digestRules = null } = {}
 ) {
   const byAgent = new Map();
   const excluded = new Set(excludeGroupIds.map(Number));
@@ -53,7 +56,10 @@ export function buildAgentDigests(
     // Three buckets, not two. A lead already moved tonight must never be listed
     // as "reach out today to keep this" — the agent would call a lead they no
     // longer own, and the next alert they get is one they don't read.
-    if (record.status === "at_risk") row.atRisk.push(record);
+    // A DNC-exempt lead (only when rules.dncSweepsToPond is off) is never moved,
+    // so it is listed as at risk — "way overdue … will be moved" would be untrue.
+    // DNC leads routed to Missed Opportunities (dncToPond) are listed as way overdue.
+    if (record.status === "at_risk" || (record.dncExempt && !record.dncToPond && !gone.has(record.id))) row.atRisk.push(record);
     else if (gone.has(record.id)) row.swept.push(record);
     else row.neglected.push(record);
   }
@@ -61,42 +67,162 @@ export function buildAgentDigests(
   // A lead who called and got no call back is compliant on the clock and still
   // the most urgent thing on the agent's board. It goes at the top of their
   // email, and it is enough on its own to earn them one.
+  //
+  // Each lead is listed ONCE. "Way overdue" and "moved tonight" win (they carry the
+  // pond warning / the record of the move); otherwise the call-back section wins over
+  // "at risk".
   for (const record of unanswered) {
     const row = admit(record);
-    if (row) row.unanswered.push(record);
+    if (!row) continue;
+    if (row.neglected.some((r) => r.id === record.id) || row.swept.some((r) => r.id === record.id)) continue;
+    row.atRisk = row.atRisk.filter((r) => r.id !== record.id);
+    row.unanswered.push(record);
   }
 
   const digests = [...byAgent.values()];
   const total = (d) => d.atRisk.length + d.neglected.length + d.swept.length + d.unanswered.length;
+  const finish = (d) => ({
+    ...d,
+    sweepDays,
+    sweepsStartOn,
+    auditDay: dayOf(auditDay),
+    neglected: d.neglected.map((r) => {
+      const sweepOn = earliestSweepDate(r, stampOf(r), digestRules, { auditDay, sweepsStartOn });
+      const pondName = dncSweepPondName(r, digestRules);
+      return { ...r, ...(sweepOn ? { sweepOn } : {}), ...(pondName ? { pondName } : {}) };
+    }),
+    atRisk: d.atRisk.map((r) => {
+      const pondName = dncSweepPondName(r, digestRules);
+      return pondName ? { ...r, pondName } : r;
+    }),
+  });
   if (sendWhen === "any_non_compliant") {
-    return digests.filter((d) => total(d) > 0).map((d) => ({ ...d, sweepDays }));
+    return digests.filter((d) => total(d) > 0).map(finish);
   }
-  return digests.map((d) => ({ ...d, sweepDays }));
+  return digests.map(finish);
 }
 
-const line = (r) =>
-  `  • ${r.name}${r.daysSinceTouch !== undefined ? ` — ${r.daysSinceTouch} days quiet` : ""}${r.source ? ` (${r.source})` : ""}`;
+const stampOf = (r) =>
+  r?.atRiskSince ?? r?.contact?.custom_fields?.fub?.customBattrAtRiskSince ?? null;
 
-/** Plain-text digest. Short on purpose — agents read this on a phone. */
+const dayOf = (d) => {
+  if (!d) return null;
+  if (typeof d === "string") {
+    const s = d.slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+  }
+  if (d instanceof Date && !Number.isNaN(d.getTime())) return ptDate(d);
+  return null;
+};
+
+/** A YYYY-MM-DD as "Tue, Dec 1" — the form agents already see in these emails. */
+export function formatNight(ymd) {
+  return new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short", month: "short", day: "numeric", timeZone: "UTC",
+  });
+}
+
+const sweepDatesOf = (digest) =>
+  [...new Set((digest.neglected ?? []).map((r) => r.sweepOn).filter(Boolean))];
+
+const mixedSweepDates = (digest) => sweepDatesOf(digest).length > 1;
+
+/**
+ * When leads in the "way overdue" section actually leave the agent, in plain words.
+ * The night named is each lead's first sweep night (warning + grace, not before
+ * sweepsStartOn, Tue–Fri only) — never the launch date just because it is the
+ * launch date. Sweeping can be paused; the agent must never be told their leads
+ * go tonight when they do not, nor that nothing will ever happen.
+ */
+const pondDestinationsOf = (digest) =>
+  [...new Set((digest.neglected ?? []).map((r) => r.pondName || "the team pond"))];
+
+const mixedPonds = (digest) => pondDestinationsOf(digest).length > 1;
+
+/** "Missed Opportunities" when every way-overdue lead in this email goes there; otherwise "the team pond". */
+export function pondDestination(digest) {
+  const ponds = pondDestinationsOf(digest);
+  return ponds.length === 1 ? ponds[0] : "the pond named next to each lead";
+}
+
+export function pondSentence(digest) {
+  const dest = pondDestination(digest);
+  if (digest.sweepsStartOn && digest.sweepsStartOn > "2026-12-31") {
+    return `Nothing is being moved out of your name right now. These are the leads that will be moved to ${dest} first once that starts, and you will be told the date before it does.`;
+  }
+  const dates = sweepDatesOf(digest);
+  if (dates.length === 1) {
+    return `If you do not contact these, they will be moved out of your name to ${dest} on the night of ${formatNight(dates[0])}.`;
+  }
+  if (dates.length > 1) {
+    return `If you do not contact these, they will be moved out of your name to ${dest} on the night shown next to each lead.`;
+  }
+  if (!digest.sweepsStartOn) {
+    return `If you do not contact these, they will be moved out of your name to ${dest} at the next nightly check.`;
+  }
+  return `If you do not contact these, they will be moved out of your name to ${dest} on the night of ${formatNight(digest.sweepsStartOn)}.`;
+}
+
+/**
+ * The heads-up every agent gets until sweeping starts: the launch date, in plain words.
+ * Agents whose email already has a "way overdue" section are told the night for those
+ * leads there, so they are not told twice. Nothing when sweeping is already running
+ * (audit day on or after the start date), or when no date has been set.
+ */
+export function sweepNotice(digest) {
+  if (!digest.sweepsStartOn || digest.sweepsStartOn > "2026-12-31") return "";
+  const audit = dayOf(digest.auditDay);
+  if (audit && audit >= digest.sweepsStartOn) return "";
+  if (digest.neglected?.length) return "";
+  const flagged = [...(digest.atRisk ?? []), ...(digest.neglected ?? [])];
+  const dests = [...new Set(flagged.map((r) => r.pondName || "the team pond"))];
+  const dest = dests.length === 1 ? dests[0] : dests.length === 0 ? "the team pond" : "the team pond (DNC-tagged leads go to Missed Opportunities)";
+  return `Heads up: starting the night of ${formatNight(digest.sweepsStartOn)}, any lead that has been flagged and still has not been contacted will be moved out of your name to ${dest}.`;
+}
+
+const firstName = (digest) => String(digest.agent ?? "").trim().split(/\s+/)[0] || "there";
+
+const quiet = (r) =>
+  r.daysSinceTouch !== undefined ? ` — no contact in ${r.daysSinceTouch} days` : "";
+
+const moveNight = (r, digest) => {
+  const night = mixedSweepDates(digest) && r.sweepOn ? ` — moves the night of ${formatNight(r.sweepOn)}` : "";
+  const pond = mixedPonds(digest) && r.pondName ? ` — to ${r.pondName}` : "";
+  return `${night}${pond}`;
+};
+
+const line = (r, digest) => `  • ${r.name}${quiet(r)}${r.source ? ` (${r.source})` : ""}${moveNight(r, digest)}`;
+
 const waitLine = (r) =>
   `  • ${r.name} — waiting ${r.waitingDays ?? "?"} days for a call back${r.source ? ` (${r.source})` : ""}`;
 
+const HOW_IT_WORKS = [
+  "How this works:",
+  "  • \"At risk\" means it has been longer than the follow-up time for that lead since you last called, texted or emailed them.",
+  "  • When a lead is flagged, we add a note to it in Follow Up Boss.",
+  "  • A call, text or hand-written email you log on the lead resets the clock and clears it from this list. Automatic emails (action plans, drips, bulk sends) do not count.",
+  "  • A lead is only moved to the pond after it has been flagged and still has not been contacted.",
+];
+
+/** Plain-text digest. Short on purpose — agents read this on a phone. */
 export function renderDigestText(digest) {
-  const parts = [ADMIN_MESSAGE, ""];
+  const parts = [`Hi ${firstName(digest)},`, "", ADMIN_MESSAGE, ""];
+  if (sweepNotice(digest)) parts.push(sweepNotice(digest), "");
 
   // Ordered by urgency: someone who reached out and heard nothing, then the
-  // ones about to go, then the ones on the clock, then — last, as a record —
+  // ones furthest behind, then the ones on the clock, then — last, as a record —
   // the ones already gone.
   if (digest.unanswered?.length) {
-    parts.push(`THEY CONTACTED YOU, NOBODY CAME BACK (${digest.unanswered.length}) — call these first:`);
+    parts.push(`THEY CONTACTED YOU AND NOBODY HAS CALLED THEM BACK (${digest.unanswered.length}) — call these first (a call, text or hand-written email back clears them):`);
     parts.push(...digest.unanswered.map(waitLine), "");
   }
   if (digest.neglected.length) {
-    parts.push(`SWEEPING NEXT RUN (${digest.neglected.length}) — reach out today to keep these:`);
-    parts.push(...digest.neglected.map(line), "");
+    parts.push(`WAY OVERDUE (${digest.neglected.length}) — reach out to these today:`);
+    parts.push(pondSentence(digest), "");
+    parts.push(...digest.neglected.map((r) => line(r, digest)), "");
   }
   if (digest.atRisk.length) {
-    parts.push(`AT RISK (${digest.atRisk.length}):`);
+    parts.push(`AT RISK (${digest.atRisk.length}) — it has been too long since you contacted these:`);
     parts.push(...digest.atRisk.map(line), "");
   }
   if (digest.swept?.length) {
@@ -104,16 +230,16 @@ export function renderDigestText(digest) {
     parts.push(...digest.swept.map(line), "");
   }
 
-  parts.push("A lead is only swept after it has been flagged at risk first. Working it clears the flag.");
+  parts.push(...HOW_IT_WORKS);
   return parts.join("\n");
 }
 
 export function renderDigestHtml(digest) {
   const esc = (s) =>
     String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
-  const list = (rows) =>
+  const list = (rows, digest = null) =>
     `<ul>${rows
-      .map((r) => `<li><strong>${esc(r.name)}</strong>${r.daysSinceTouch !== undefined ? ` — ${r.daysSinceTouch} days quiet` : ""}${r.source ? ` <em>(${esc(r.source)})</em>` : ""}</li>`)
+      .map((r) => `<li><strong>${esc(r.name)}</strong>${quiet(r)}${r.source ? ` <em>(${esc(r.source)})</em>` : ""}${digest ? moveNight(r, digest) : ""}</li>`)
       .join("")}</ul>`;
 
   const waitList = (rows) =>
@@ -122,16 +248,22 @@ export function renderDigestHtml(digest) {
       .join("")}</ul>`;
 
   return [
+    `<p>Hi ${esc(firstName(digest))},</p>`,
     `<p><strong>${esc(ADMIN_MESSAGE)}</strong></p>`,
+    sweepNotice(digest) ? `<p>${esc(sweepNotice(digest))}</p>` : "",
     digest.unanswered?.length
-      ? `<h3>They contacted you, nobody came back (${digest.unanswered.length})</h3><p style="color:#666">Call these first.</p>${waitList(digest.unanswered)}</p>`
+      ? `<h3>They contacted you and nobody has called them back (${digest.unanswered.length})</h3><p style="color:#666">Call these first. A call, text or hand-written email back clears them.</p>${waitList(digest.unanswered)}`
       : "",
-    digest.neglected.length ? `<h3>Sweeping next run (${digest.neglected.length})</h3>${list(digest.neglected)}` : "",
-    digest.atRisk.length ? `<h3>At risk (${digest.atRisk.length})</h3>${list(digest.atRisk)}` : "",
+    digest.neglected.length
+      ? `<h3>Way overdue (${digest.neglected.length})</h3><p>${esc(pondSentence(digest))}</p>${list(digest.neglected, digest)}`
+      : "",
+    digest.atRisk.length
+      ? `<h3>At risk (${digest.atRisk.length})</h3><p style="color:#666">It has been too long since you contacted these.</p>${list(digest.atRisk)}`
+      : "",
     digest.swept?.length
       ? `<h3>Moved to the pond tonight (${digest.swept.length})</h3><p style="color:#666">No longer assigned to you.</p>${list(digest.swept)}`
       : "",
-    `<p style="color:#666">A lead is only swept after it has been flagged at risk first. Working it clears the flag.</p>`,
+    `<p style="color:#666"><strong>How this works:</strong> &ldquo;At risk&rdquo; means it has been longer than the follow-up time for that lead since you last called, texted or emailed them. When a lead is flagged, we add a note to it in Follow Up Boss. A call, text or hand-written email you log on the lead resets the clock and clears it from this list. Automatic emails (action plans, drips, bulk sends) do not count. A lead is only moved to the pond after it has been flagged and still has not been contacted.</p>`,
   ].join("");
 }
 
@@ -181,10 +313,10 @@ export async function deliverDigests(digests, { channel = "report_only", fub, us
           [...digest.neglected, ...digest.atRisk].sort((a, b) => (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0))[0];
         if (!anchor) continue;
 
-        const total = digest.atRisk.length + digest.neglected.length + (digest.unanswered?.length ?? 0);
+        const total = new Set([...digest.atRisk, ...digest.neglected, ...(digest.unanswered ?? [])].map((r) => r.id ?? r)).size;
         const name =
-          `Battr: ${total} of your leads need outreach` +
-          (digest.neglected.length ? ` (${digest.neglected.length} sweeping next run)` : "");
+          `Battr: ${total} of your leads need a call or text` +
+          (digest.neglected.length ? ` (${digest.neglected.length} way overdue)` : "");
 
         if (!dry) {
           await fub.request("POST", "/tasks", {
@@ -207,9 +339,13 @@ export async function deliverDigests(digests, { channel = "report_only", fub, us
 
 export function digestSubject(digest) {
   const waiting = digest.unanswered?.length ?? 0;
-  const total = digest.atRisk.length + digest.neglected.length + waiting;
-  if (waiting) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back, ${total} need outreach`;
-  return `${total} of your leads need outreach`;
+  // Count each lead once, and never count the waiting leads inside "need a call or text":
+  // they are a separate section, so the subject must add up to the body.
+  const waitingIds = new Set((digest.unanswered ?? []).map((r) => r.id ?? r));
+  const others = [...digest.atRisk, ...digest.neglected].filter((r) => !waitingIds.has(r.id ?? r)).length;
+  if (waiting && others) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back, ${others} more need a call or text`;
+  if (waiting) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back`;
+  return `${others} of your leads need a call or text`;
 }
 
 async function sendEmail(to, digest) {

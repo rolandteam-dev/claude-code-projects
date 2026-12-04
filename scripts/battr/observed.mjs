@@ -959,7 +959,24 @@ export const SEP_20 = {
    * intervening day — so they left the tier without being swept.
    */
   leftTierWithoutSweep: [62608, 101034, 101122, 99468],
-  leftTierReading: "worked by the agent, or moved out of the audit list by a stage change — the emails cannot distinguish these",
+  /**
+   * CORRECTED 22 Sep. This originally read "worked by the agent, or moved out
+   * of the audit list by a stage change", and both readings were too kind.
+   *
+   * A lead also leaves the at-risk tier by AGEING PAST the neglected threshold
+   * — a mechanism confirmed on 12 Sep and which I failed to carry into these
+   * two readings. 101122 did exactly that: absent from the at-risk list on
+   * 20 Sep, swept to Money Time on 22 Sep still carrying its 18 Sep stamp. It
+   * was never worked. It sat in the neglected tier through Saturday, Sunday
+   * and Monday, none of which are sweep days, and went on the first Tuesday.
+   */
+  leftTierReading:
+    "worked by the agent, moved out of the audit list by a stage change, or aged past the at-risk " +
+    "threshold into the neglected tier — the emails cannot distinguish these",
+  /** Confirmed swept later, so NOT recovered. See SEP_22. */
+  laterSwept: [101122],
+  /** The upper bound on recovery from this cohort, once 101122 is removed. */
+  recoveredUpperBound: 3,
 
   /**
    * The stamp survives across nights, again. Four leads carry At Risk Since
@@ -1041,6 +1058,339 @@ export const OURS_SEP_21 = {
   branchLive: false,
 };
 
+/**
+ * TUESDAY 22 SEPTEMBER. 780 audited, 15 at risk (2 new, 13 already flagged),
+ * 16 neglected, all 16 moved, nothing held back.
+ *
+ * Our run the same night found 17 neglected against this 16 — the closest that
+ * number has ever been, on the one tier that actually takes leads off agents.
+ *
+ * TWO THINGS THIS NIGHT OVERTURNS.
+ *
+ * 1. POND ROUTING IS NOT BY SOURCE. On 18 Sep the two Money Time leads came
+ *    from LPT Rider and TheRolandTeam.com while all fifteen Shark Tank leads
+ *    came from portals, and the obvious reading was "direct and organic to
+ *    Money Time, portals to Shark Tank". Tonight Money Time took a Zillow
+ *    Preferred lead and a Noah Cash Offer lead, while Shark Tank took Zillow
+ *    Preferred, Zillow.com, Trulia, Ylopo, Google PPC, zBuyer, ISA Transfer,
+ *    TheRolandTeam.com and a Direct Call. Every axis available in these emails
+ *    — source, owner, At Risk Since, id range — now appears on both sides.
+ *
+ *    The hypothesis is REFUTED, not weakened. Nothing was implemented on it,
+ *    which is the only reason this costs a comment rather than a rollback, and
+ *    it is the argument for waiting on the "Pond Assignments" rule screen
+ *    instead of inferring the rule from outcomes.
+ *
+ * 2. "FOUR OF EIGHT WARNED LEADS WERE ACTED ON" WAS TOO HIGH. Lead 101122 was
+ *    one of the four I recorded on 20 Sep as having left the at-risk tier
+ *    without being swept. It was swept tonight, to Money Time, carrying its
+ *    original 18 Sep stamp.
+ *
+ *    It never recovered. It aged out of the at-risk tier into the neglected
+ *    one — a mechanism this project confirmed on 12 Sep and which I then left
+ *    out of the two readings I wrote down on 20 Sep. Sweeps do not run Sat,
+ *    Sun or Mon, so it sat neglected for four days with nowhere to go, and the
+ *    first sweep day that came round took it.
+ *
+ *    The honest count is THREE of eight, and even that is an upper bound: the
+ *    remaining three were not swept on the only sweep day available, so they
+ *    are not sitting in the neglected tier, but "worked by the agent" and
+ *    "left the audit list some other way" still cannot be told apart from an
+ *    email.
+ */
+export const SEP_22 = {
+  date: "2026-09-22",
+  weekday: "Tuesday",
+  total: 780,
+  at_risk: 15,
+  at_risk_new_notes: 2,
+  at_risk_already_flagged: 13,
+  neglected: 16,
+  records_moved: 16,
+  records_not_moved: 0,
+  excluded_lead_bucket: 0,
+  excluded_agent_group: 0,
+  assignmentTargets: { Pond: { "Shark Tank": 14, "Money Time": 2 } },
+  sweptIds: [
+    75704, 70734, 63970, 50545, 44659, 74408, 79119, 44882,
+    72773, 65492, 74825, 64791, 47673, 98505, 101122, 101129,
+  ],
+  moneyTimeIds: [101122, 101129],
+
+  /**
+   * Both sides of the pond split, for anyone tempted to re-derive the rule from
+   * source. Zillow Preferred appears in BOTH lists on the same night.
+   */
+  moneyTimeSources: ["Zillow Preferred", "Noah Cash Offer"],
+  sharkTankWasPortalOnly: false,
+  pondRoutingBySourceRefuted: true,
+
+  /** Of the eight warned on 18 Sep, this one aged through and was swept here. */
+  sweptFrom18SepWarnCohort: [101122],
+};
+
+/**
+ * OUR RUN THE SAME NIGHT (2026-09-22-wjlc). 813 audited, 281 at risk,
+ * 17 neglected.
+ *
+ *   population    813 vs 780   +4.2%
+ *   NEGLECTED      17 vs  16   the closest this number has ever been
+ *
+ * Neglected is the tier that actually takes a lead off an agent. Getting it
+ * within one is worth more than any of the report-only lists matching exactly.
+ *
+ * First run on the merged engine, and all three fixes are visible: the
+ * "AN EXCLUSION PROTECTS NOBODY" banner is gone, every drift row is marked
+ * with the age of the Battr figure it compares against, and the combined list
+ * reads +4.6% against 777 rather than −7.6% against a five-day-old 880.
+ *
+ * One number moved that should not have: Excluded went 823 → 10. Not a safety
+ * change — both nights audited exactly 813 leads across the same 23 agents
+ * with identical per-agent counts. Leads owned by an exempt agent used to
+ * enter the list and be marked excluded afterwards; they now carry the paused
+ * marker and are filtered at membership, so the count never sees them. Fixed
+ * by reporting both halves.
+ */
+export const OURS_SEP_22 = {
+  date: "2026-09-22",
+  runId: "2026-09-22-wjlc",
+  audited: 813,
+  at_risk: 281,
+  neglected: 17,
+  populationDriftVsSameNight: 4.2,
+  /** 17 against 16. The tier that moves leads is effectively matched. */
+  neglectedDriftVsSameNight: 6.3,
+  firstRunOnMergedEngine: true,
+  bannerGone: true,
+  staleMarkingLive: true,
+};
+
+/**
+ * THURSDAY 24 SEPTEMBER — BATTR'S AUDIT LIST HALVED OVERNIGHT.
+ *
+ *     15 Sep  880
+ *     16 Sep  786   -10.7%
+ *     17 Sep  796    +1.3%
+ *     18 Sep  790    -0.8%
+ *     20 Sep  777    -1.6%
+ *     22 Sep  780    +0.4%
+ *     23 Sep  766    -1.8%
+ *     24 Sep  430   -43.9%   <-- this
+ *
+ * Eight nights of drift inside two percent, then a 336-lead drop in one day.
+ *
+ * OURS DID NOT MOVE: 813 on 22 Sep, 799 on 23rd, 803 on 24th. So whatever
+ * this is, it happened on Battr's side of the comparison, to Battr's list,
+ * and not to the Follow Up Boss database both systems read. That is the one
+ * thing these emails can establish on their own, and it is worth establishing
+ * before anybody goes looking for a defect in this engine.
+ *
+ * The at-risk shape changed with it: 18 new notes in a night that had been
+ * running 2 to 7. A list that shrinks by 44% while WARNING three times as
+ * many people is not the same list with fewer leads in it — its membership
+ * changed. Different leads are in it now.
+ *
+ * CAUSES NOT DISTINGUISHABLE FROM AN EMAIL. A member list could have been
+ * edited, a threshold changed, or a bulk stage or pond move in FUB could have
+ * emptied part of the population. Battr's own numbers rule out one of them:
+ * "Excluded due to lead bucket: 0" and "Excluded due to agent group: 0", the
+ * same as every other night, so nothing was newly excluded by those filters.
+ *
+ * WHAT IT MEANS FOR THE COMPARISON. The combined-list drift goes from +4.8%
+ * against 23 Sep to +86.7% against 24 Sep, and neither number is now evidence
+ * about this engine. Until the cause is known, the population comparison is
+ * measuring a change in Battr, and the honest reading of tonight's report is
+ * that the row is uninterpretable rather than bad.
+ *
+ * Context worth recording alongside it, as sequence and not as cause: Mike
+ * asked Battr for a full account of everything running on the account on
+ * 23 Sep, said he was deciding on renewal, and got the playbook back the same
+ * day. The list halved the following night. That is a coincidence in time and
+ * nothing more unless Battr says otherwise — which is a question for Gabby,
+ * not an inference to make here.
+ */
+export const SEP_24 = {
+  date: "2026-09-24",
+  weekday: "Thursday",
+  total: 430,
+  at_risk: 20,
+  at_risk_new_notes: 18,
+  at_risk_already_flagged: 2,
+  neglected: 3,
+  records_moved: 3,
+  records_not_moved: 0,
+  excluded_lead_bucket: 0,
+  excluded_agent_group: 0,
+  assignmentTargets: { Pond: { "Shark Tank": 3 } },
+  sweptIds: [97413, 62624, 101049],
+
+  /** The discontinuity, flagged as data rather than left to be noticed. */
+  populationDropPct: -43.9,
+  populationDropFrom: 766,
+  unexplainedDiscontinuity: true,
+  /** A list that shrinks 44% while warning 3x as many leads has changed membership. */
+  newNotesSpike: true,
+};
+
+/**
+ * OUR RUN THE SAME NIGHT (2026-09-24-sq7n). 803 audited, 204 at risk,
+ * 10 neglected. Stable against 799 the night before.
+ *
+ * AND THE EMAIL PASS DID NOTHING, which this run is how we found out:
+ *
+ *     - Email counted as work: 0 manual, 0 automated, 0 undetermined
+ *       - origin fields present on the sample: actionPlanId, campaignOrigin,
+ *         emailTemplateId, userId
+ *
+ * Rows came back carrying all four origin fields and not one was counted —
+ * every row was dropped for lacking a person id that the caller already knew,
+ * because it had just asked /emails?personId=N for them. Fixed on 25 Sep.
+ *
+ * So 204 against Battr's 20 is not evidence about the email policy either.
+ * The change meant to close that gap has not yet run.
+ */
+export const OURS_SEP_24 = {
+  date: "2026-09-24",
+  runId: "2026-09-24-sq7n",
+  audited: 803,
+  at_risk: 204,
+  neglected: 10,
+  /** Uninterpretable: Battr's side of it moved 44% for reasons unknown. */
+  populationDriftVsSameNight: 86.7,
+  comparisonUsable: false,
+  emailPassWasNoOp: true,
+};
+
+/**
+ * OUR RUN, FRIDAY 25 SEPTEMBER (2026-09-25-9pay) — THE EMAIL PASS WORKS.
+ *
+ *     Email counted as work: 1311 manual, 6746 automated (ignored),
+ *     0 undetermined — of 8057 rows read, 0 unusable
+ *
+ * Every row read, every row classified, nothing thrown away and nothing
+ * guessed at. The previous night read the same shape of data and folded
+ * literally none of it.
+ *
+ * AND THE SPLIT IS THE WHOLE ARGUMENT. 84% of the email on the actionable
+ * shortlist is machine-sent — 6,746 messages from action plans, campaigns and
+ * templates against 1,311 an agent actually wrote. If this engine had simply
+ * started counting "email", those 6,746 blasts would have marked their leads
+ * as worked, which is exactly the objection that kept email out of the touch
+ * index for three weeks.
+ *
+ * So the original instinct was right and the original fix was too blunt. The
+ * line Battr draws — manual counts, automated does not — is the one worth
+ * having, and it needed the distinction to be readable before it was safe.
+ *
+ * At risk fell 204 → 161, a fifth. Neglected 13.
+ *
+ * WHAT THIS STILL DOES NOT SETTLE. 161 against Battr's 20 is not a comparison
+ * any more: Battr's audit list halved on 24 Sep for reasons nobody has
+ * explained, so its at-risk count is drawn from a population less than half
+ * the size of ours. Until that is understood, the at-risk gap has no
+ * denominator and the honest position is that it is unmeasured, not that it
+ * is large.
+ */
+export const OURS_SEP_25 = {
+  date: "2026-09-25",
+  runId: "2026-09-25-9pay",
+  audited: 804,
+  at_risk: 161,
+  neglected: 13,
+
+  email: { rows: 8057, manual: 1311, automated: 6746, undetermined: 0, unusable: 0 },
+  /** The number that justifies the manual/automated line rather than a blanket rule. */
+  automatedSharePct: 83.7,
+  atRiskBeforeEmailPass: 204,
+
+  /** Battr's side halved on 24 Sep, so the population comparison has no denominator. */
+  comparisonUsable: false,
+};
+
+/**
+ * FRIDAY 25 SEPTEMBER — THE LIST CAME BACK, AND THE STATE DID NOT.
+ *
+ *     23 Sep  766
+ *     24 Sep  430   -43.9%
+ *     25 Sep  769   back to where it was
+ *
+ * So the 24 Sep collapse was not a configuration change. A list that is
+ * reconfigured stays reconfigured; this one halved for one night and returned
+ * to 769, three above where it started. That rules out the explanation
+ * everyone would reach for first.
+ *
+ * WHAT REPLACES IT IS WORSE, AND THE PER-LEAD ROWS SHOW IT.
+ *
+ * Battr's at-risk email carries a `Previous Status` for every record. On
+ * 25 Sep it reads "None" for leads that demonstrably had one. Of the seven
+ * leads Battr itself warned on 23 Sep:
+ *
+ *     Roel Briones             prev=None     At Risk Since=2026-09-23
+ *     Miranda Lam              prev=None     At Risk Since=2026-09-23
+ *     Maria Masongsong Chacon  prev=None     At Risk Since=2026-09-23
+ *     Sara Avalos              prev=None     At Risk Since=2026-09-23
+ *     Norma Holloway           prev=At Risk  At Risk Since=2026-09-23
+ *     Emilio De Leon Rivera    prev=At Risk  At Risk Since=2026-09-23
+ *
+ * Four of six lost it. Two kept it. That is not a reset — a reset is uniform.
+ * It is partial loss.
+ *
+ * AND THE SPLIT IS ALONG THE LINE OF WHO OWNS THE DATA. `At Risk Since`
+ * survived on every single lead, because it is a custom field on the FUB
+ * contact. `Previous Status` is Battr's own record of what it thought about
+ * that lead, and on two thirds of them it is gone.
+ *
+ * The same shape explains 24 Sep without needing anything else: a list that
+ * shrinks 44% while issuing 18 new warnings — nearly three times its normal
+ * night — is a system that has forgotten which leads it had already warned.
+ *
+ * WHAT THIS IS NOT. It is not proof of what happened inside Battr, and no
+ * email can be. It is evidence that Battr's own per-lead state is not
+ * reliably durable, and that the parts of this system that live in Follow Up
+ * Boss came through it intact while the parts that live in Battr did not.
+ *
+ * WHAT IT MEANS FOR US. Two things, and they point the same way.
+ *
+ * First, our warn-first interlock reads `customBattrAtRiskSince` from the FUB
+ * contact rather than keeping its own copy. That was chosen so the rule JSON
+ * pasted from Battr would match without being rewritten. It also means this
+ * engine would have come through 24 Sep with its warning history intact.
+ *
+ * Second: At Bats. That history lives inside Battr, exactly like
+ * `Previous Status` does, and it is the one thing on this project that cannot
+ * be rebuilt from Follow Up Boss afterwards. The argument for exporting it
+ * before the renewal was already the strongest on the list; this is the week
+ * that showed why.
+ */
+export const SEP_25 = {
+  date: "2026-09-25",
+  weekday: "Friday",
+  total: 769,
+  at_risk: 35,
+  at_risk_new_notes: 13,
+  at_risk_already_flagged: 22,
+  neglected: 3,
+  records_moved: 3,
+  records_not_moved: 0,
+  excluded_lead_bucket: 0,
+  excluded_agent_group: 0,
+  assignmentTargets: { Pond: { "Shark Tank": 3 } },
+  sweptIds: [98561, 70515, 86007],
+
+  /** 430 was a one-night dip, not a new configuration. */
+  recoveredFrom: 430,
+  recoveredTo: 769,
+
+  /**
+   * Leads Battr warned on 23 Sep whose `Previous Status` reads "None" on
+   * 25 Sep. Their `At Risk Since` survived — that field lives in FUB.
+   */
+  previousStatusLost: [58451, 99947, 43933, 100479],
+  previousStatusKept: [40330, 99644],
+  /** Partial, not uniform: a reset would have taken all six. */
+  stateLossPartial: true,
+};
+
 /** The observations in order, for anything that wants the trend. */
 export const TIMELINE = [
   { date: "2026-09-02", weekday: "Wed", total: 866, at_risk: 17, neglected: 7 },
@@ -1063,6 +1413,17 @@ export const TIMELINE = [
   // 19 Sep (Sat) not captured, though eight leads carry its stamp. Sunday's
   // `neglected: 0` is the day filter again — nothing was allowed to move.
   { date: "2026-09-20", weekday: "Sun", total: 777, at_risk: 19, neglected: 0 },
+  // 21 Sep (Mon) not captured — Monday is excluded from sweeps by the rule
+  // screen, so the backlog from Sat/Sun/Mon all clears on this Tuesday.
+  { date: "2026-09-22", weekday: "Tue", total: 780, at_risk: 15, neglected: 16 },
+  { date: "2026-09-23", weekday: "Wed", total: 766, at_risk: 14, neglected: 4 },
+  // -43.9% in one night after eight nights inside two percent. Ours did not
+  // move. See SEP_24 — the population comparison is not evidence until the
+  // cause is known.
+  { date: "2026-09-24", weekday: "Thu", total: 430, at_risk: 20, neglected: 3 },
+  // Back to 769 the next night, which is what rules out a config change and
+  // leaves partial state loss as the reading. See SEP_25.
+  { date: "2026-09-25", weekday: "Fri", total: 769, at_risk: 35, neglected: 3 },
 ];
 
 export const observedLists = [

@@ -14,6 +14,8 @@
  * the Postgres driver (next slice).
  */
 
+import { isEligible } from "./eligibility";
+
 export type EstimatePoint = {
   /** ISO date, e.g. "2026-07-01" */
   date: string;
@@ -51,6 +53,31 @@ export type Homeowner = {
   views: string[];
   /** last automated value email send (ISO), if any */
   lastEmailedAt?: string;
+  /** first automated email send (ISO), if any */
+  firstEmailedAt?: string;
+  /** total automated emails sent to this homeowner (accurate from when this was
+   * added; older records may show fewer than were actually sent) */
+  emailCount?: number;
+  /** Explicit opt-in to ongoing marketing / value emails (captured on web forms).
+   * `undefined` = unknown (legacy/imported → treated as an existing relationship,
+   * still mailable); `false` = declined, and the value digest skips them. */
+  emailConsent?: boolean;
+  /** Explicit permission to call or text (captured on web forms). Informational
+   * for agents / FUB; the app itself sends no SMS. */
+  callTextConsent?: boolean;
+  /** On the Do Not Call registry, or flagged email-only. When true the contact is
+   * email-only — no calls or texts. Set by a DNC scrub, import, or admin. */
+  dnc?: boolean;
+};
+
+/** Exact pipeline counts across the WHOLE database (not a sample). */
+export type PipelineStats = {
+  total: number;
+  eligible: number;
+  subscribed: number;
+  /** eligible + subscribed + last email older than the interval (or never) — the real mailable-due set */
+  dueNow: number;
+  emailed7d: number;
 };
 
 export interface HomeownerStore {
@@ -59,8 +86,14 @@ export interface HomeownerStore {
   list(limit?: number): Promise<Homeowner[]>;
   /** Total tracked homeowners. */
   count(): Promise<number>;
-  /** records whose last email is older than `intervalDays` (or never sent) and still subscribed */
-  listDueForEmail(intervalDays: number): Promise<Homeowner[]>;
+  /** Exact pipeline aggregates over every record (light columns only). */
+  pipelineStats(intervalDays: number): Promise<PipelineStats>;
+  /** records whose last email is older than `intervalDays` (or never sent) and still subscribed, engaged contacts first; `limit` caps the working set */
+  listDueForEmail(intervalDays: number, limit?: number): Promise<Homeowner[]>;
+  /** Eligible homeowners (NV ZIP, valid email) that have no estimate yet — the re-value backfill target. */
+  listNeedingValue(limit?: number): Promise<Homeowner[]>;
+  /** Count of eligible homeowners with no estimate — for a backfill cost preview. */
+  countNeedingValue(): Promise<number>;
   upsert(h: Homeowner): Promise<Homeowner>;
   /** Bulk contact upsert for imports — preserves estimates/views/subscribed on conflict. */
   upsertContacts(records: Homeowner[]): Promise<void>;
@@ -70,11 +103,80 @@ export interface HomeownerStore {
   updateFacts(token: string, facts: { beds?: number; baths?: number; sqft?: number }): Promise<void>;
   markEmailed(token: string, at?: string): Promise<void>;
   unsubscribe(token: string): Promise<void>;
+  /**
+   * Mark every homeowner whose email matches (case-insensitively) as
+   * unsubscribed, so the value digest and seller path stop mailing them. Used by
+   * the Resend bounce/complaint webhook and the FUB suppression sync — neither
+   * has a dashboard token, only the address that bounced or complained. Returns
+   * how many rows were flipped (rows already unsubscribed are not counted).
+   */
+  suppressByEmail(email: string): Promise<{ matched: number }>;
+  /** Admin: re-subscribe a contact — undo an unsubscribe or a bounce/complaint suppression. */
+  resubscribe(token: string): Promise<void>;
+  /**
+   * Admin hard delete: remove the homeowner row AND remember the token on a
+   * block-list so the automated Follow Up Boss import (weekly sync, 30-min poll,
+   * real-time webhook — all via `upsertContacts`) never re-adds them. Deliberate
+   * single writes (a person self-submitting their address on the site) are not
+   * blocked, so a genuine fresh opt-in can still return.
+   */
+  deleteAndBlock(token: string): Promise<{ deleted: boolean }>;
+  /** Mark homeowners whose phone (normalized to its last 10 digits) is in
+   * `phones` as DNC. `apply:false` (default) counts matches without writing. */
+  markDnc(phones: string[], opts?: { apply?: boolean }): Promise<{ matched: number; applied: number }>;
+  /**
+   * Atomically take one slot from today's (Pacific) seller-report send budget.
+   * Returns false once `limit` slots are taken — the caller must not send.
+   */
+  claimSellerSend(limit: number): Promise<boolean>;
+  /** Give back a slot claimed by claimSellerSend when the send did not happen. */
+  releaseSellerSend(): Promise<void>;
+  /**
+   * Atomically claim the one-and-only seller-report send for a FUB person.
+   * True for exactly one caller, ever — concurrent webhook/poll runs for the
+   * same contact cannot both win, so nobody is mailed twice.
+   */
+  claimSellerPerson(personId: string): Promise<boolean>;
+  /** Undo claimSellerPerson when the send did not happen, so it can be retried. */
+  releaseSellerPerson(personId: string): Promise<void>;
+}
+
+/** Calendar day in Las Vegas time (YYYY-MM-DD) — the daily send budget resets at local midnight. */
+export function pacificDay(d: Date = new Date()): string {
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
 }
 
 const now = () => new Date().toISOString();
 const daysAgoISO = (d: number) =>
   new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Exact pipeline aggregates from light rows (email/state/zip/subscribed/
+ * lastEmailedAt). Shared by both drivers so "eligible" uses the real isEligible
+ * rule rather than a re-implemented SQL approximation.
+ */
+export function computePipelineStats(
+  rows: Array<{ email?: string; state?: string; zip?: string; subscribed?: boolean; lastEmailedAt?: string | null }>,
+  intervalDays: number,
+): PipelineStats {
+  const cutoff = Date.now() - Math.max(1, intervalDays) * 86_400_000;
+  const sevenDays = Date.now() - 7 * 86_400_000;
+  let total = 0;
+  let eligible = 0;
+  let subscribed = 0;
+  let dueNow = 0;
+  let emailed7d = 0;
+  for (const r of rows) {
+    total++;
+    const elig = isEligible({ email: r.email, state: r.state, zip: r.zip });
+    if (elig) eligible++;
+    if (r.subscribed) subscribed++;
+    const last = r.lastEmailedAt ? new Date(r.lastEmailedAt).getTime() : null;
+    if (elig && r.subscribed && (last === null || last < cutoff)) dueNow++;
+    if (last !== null && last >= sevenDays) emailed7d++;
+  }
+  return { total, eligible, subscribed, dueNow, emailed7d };
+}
 
 /* ---------------- In-memory driver (dev / build / UI verification) ---------------- */
 
@@ -115,6 +217,12 @@ function seed(): Map<string, Homeowner> {
 const g = globalThis as unknown as { __homeownerStore?: Map<string, Homeowner> };
 const mem: Map<string, Homeowner> = g.__homeownerStore ?? (g.__homeownerStore = seed());
 
+const sellerSends = new Map<string, number>();
+const sellerPeople = new Set<string>();
+// Tokens hard-deleted by an admin: the FUB import (upsertContacts) skips these so
+// a permanently-deleted contact is not re-created by the next sync.
+const blockedTokens = new Set<string>();
+
 const memoryStore: HomeownerStore = {
   async getByToken(token) {
     return mem.get(token) ?? null;
@@ -126,11 +234,40 @@ const memoryStore: HomeownerStore = {
   async count() {
     return mem.size;
   },
-  async listDueForEmail(intervalDays) {
+  async pipelineStats(intervalDays) {
+    return computePipelineStats([...mem.values()], intervalDays);
+  },
+  async listDueForEmail(intervalDays, limit) {
     const cutoff = Date.now() - intervalDays * 86_400_000;
-    return [...mem.values()].filter(
-      (h) => h.subscribed && (!h.lastEmailedAt || new Date(h.lastEmailedAt).getTime() < cutoff)
+    const due = [...mem.values()].filter(
+      (h) =>
+        h.subscribed &&
+        h.emailConsent !== false && // honor an explicit email opt-out
+        (!h.lastEmailedAt || new Date(h.lastEmailedAt).getTime() < cutoff)
     );
+    // Engaged contacts first (dashboard views / clicks, never opens), then
+    // most-recently-updated — warm-up reputation is built by mailing the
+    // engaged first.
+    due.sort((a, b) => {
+      const ea = hasEngaged(a) ? 1 : 0;
+      const eb = hasEngaged(b) ? 1 : 0;
+      if (ea !== eb) return eb - ea;
+      return a.updatedAt < b.updatedAt ? 1 : -1;
+    });
+    return limit && limit > 0 ? due.slice(0, limit) : due;
+  },
+  async listNeedingValue(limit) {
+    const out = [...mem.values()].filter(
+      (h) => (h.estimates?.length ?? 0) === 0 && isEligible({ email: h.email, state: h.state, zip: h.zip }),
+    );
+    return limit && limit > 0 ? out.slice(0, limit) : out;
+  },
+  async countNeedingValue() {
+    let n = 0;
+    for (const h of mem.values()) {
+      if ((h.estimates?.length ?? 0) === 0 && isEligible({ email: h.email, state: h.state, zip: h.zip })) n++;
+    }
+    return n;
   },
   async upsert(h) {
     mem.set(h.token, { ...h, updatedAt: now() });
@@ -138,6 +275,7 @@ const memoryStore: HomeownerStore = {
   },
   async upsertContacts(records) {
     for (const h of records) {
+      if (blockedTokens.has(h.token)) continue; // permanently-deleted — never re-import
       const existing = mem.get(h.token);
       mem.set(h.token, {
         ...h,
@@ -147,6 +285,8 @@ const memoryStore: HomeownerStore = {
         subscribed: existing?.subscribed ?? h.subscribed,
         createdAt: existing?.createdAt ?? h.createdAt,
         lastEmailedAt: existing?.lastEmailedAt ?? h.lastEmailedAt,
+        firstEmailedAt: existing?.firstEmailedAt ?? h.firstEmailedAt,
+        emailCount: existing?.emailCount ?? h.emailCount,
         updatedAt: now(),
       });
     }
@@ -173,11 +313,77 @@ const memoryStore: HomeownerStore = {
   },
   async markEmailed(token, at) {
     const h = mem.get(token);
-    if (h) h.lastEmailedAt = at ?? now();
+    if (h) {
+      const when = at ?? now();
+      h.lastEmailedAt = when;
+      if (!h.firstEmailedAt) h.firstEmailedAt = when;
+      h.emailCount = (h.emailCount ?? 0) + 1;
+    }
   },
   async unsubscribe(token) {
     const h = mem.get(token);
     if (h) h.subscribed = false;
+  },
+  async suppressByEmail(email) {
+    const want = email.trim().toLowerCase();
+    if (!want) return { matched: 0 };
+    let matched = 0;
+    for (const h of mem.values()) {
+      if (h.subscribed && h.email.trim().toLowerCase() === want) {
+        h.subscribed = false;
+        h.updatedAt = now();
+        matched++;
+      }
+    }
+    return { matched };
+  },
+  async resubscribe(token) {
+    const h = mem.get(token);
+    if (h) {
+      h.subscribed = true;
+      h.updatedAt = now();
+    }
+  },
+  async deleteAndBlock(token) {
+    const existed = mem.delete(token);
+    blockedTokens.add(token); // block even if the row was already gone
+    return { deleted: existed };
+  },
+  async markDnc(phones, opts) {
+    const set = new Set(phones.filter(Boolean));
+    let matched = 0;
+    let applied = 0;
+    for (const h of mem.values()) {
+      const p = normPhone(h.phone);
+      if (p && set.has(p)) {
+        matched++;
+        if (opts?.apply) {
+          h.dnc = true;
+          h.updatedAt = now();
+          applied++;
+        }
+      }
+    }
+    return { matched, applied };
+  },
+  async claimSellerSend(limit) {
+    const day = pacificDay();
+    const n = sellerSends.get(day) ?? 0;
+    if (n >= limit) return false;
+    sellerSends.set(day, n + 1);
+    return true;
+  },
+  async releaseSellerSend() {
+    const day = pacificDay();
+    sellerSends.set(day, Math.max(0, (sellerSends.get(day) ?? 0) - 1));
+  },
+  async claimSellerPerson(personId) {
+    if (sellerPeople.has(personId)) return false;
+    sellerPeople.add(personId);
+    return true;
+  },
+  async releaseSellerPerson(personId) {
+    sellerPeople.delete(personId);
   },
 };
 
@@ -195,6 +401,25 @@ export function homeownerStore(): HomeownerStore {
     return (require("./postgres") as typeof import("./postgres")).postgresStore;
   }
   return memoryStore;
+}
+
+/**
+ * Which driver is active: "postgres" means homeowner data persists; "memory"
+ * means the in-memory fallback is in use and NOTHING persists across requests
+ * (no DATABASE_URL/POSTGRES_URL set). Surfaced on the admin status page so a
+ * missing database is obvious at a glance.
+ */
+export function storeDriver(): "postgres" | "memory" {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_DATABASE_URL
+    ? "postgres"
+    : "memory";
+}
+
+/** Digits-only last-10 of a US phone, or "" when it doesn't hold 10 digits.
+ * The match key for DNC scrubs (formatting varies: "(702) 555-1234" vs "702...". */
+export function normPhone(s?: string | null): string {
+  const d = (s ?? "").replace(/\D/g, "");
+  return d.length >= 10 ? d.slice(-10) : "";
 }
 
 /** Unguessable token for dashboard URLs. */
@@ -237,4 +462,16 @@ export function engagementScore(h: Homeowner): number {
     else score += 2;
   }
   return Math.min(100, Math.round(score));
+}
+
+/**
+ * The engagement signal behind the warm-up guardrail: has this contact shown
+ * real interest? True when they've opened their DASHBOARD (a recorded view),
+ * which also captures the email's CTA clicks — the value email's main link lands
+ * on the dashboard, so a click becomes a view. Deliberately NOT email opens:
+ * opens are unreliable (Apple Mail Privacy pre-fetches them) and are never
+ * recorded here. Clicks, replies-to-inbox, or dashboard views — never opens.
+ */
+export function hasEngaged(h: Homeowner): boolean {
+  return (h.views?.length ?? 0) > 0;
 }
