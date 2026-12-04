@@ -8,8 +8,9 @@
 import assert from "node:assert/strict";
 import { agentPages } from "../../src/content/agentPages.ts";
 import {
-  AGENT_LEAD_CONFIRM_PARAGRAPH,
   AGENT_LEAD_CONFIRM_TEAM,
+  HOME_VALUE_URL,
+  HOMES_URL,
   agentLeadConfirmHtml,
   agentLeadConfirmSubject,
   agentLeadConfirmText,
@@ -62,38 +63,58 @@ test("every agent has the mailbox from the roster", () => {
   }
 });
 
-test("plain text matches the note exactly", () => {
+function assertCleanCopy(label, value) {
+  const prose = value.split(HOME_VALUE_URL).join("").replace(/ style="[^"]*"/g, "");
+  assert.equal(prose.includes("-"), false, `${label} has a dash outside the home value URL`);
+  assert.equal(value.includes("—") || value.includes("–"), false, `${label} has an em dash`);
+  assert.equal(/\bbroker(?:ed)?\b/i.test(value), false, `${label} says broker`);
+  assert.equal(/\b\d{5}\b/.test(value), false, `${label} has a street ZIP`);
+  assert.equal(/[\u{1F300}-\u{1FAFF}]/u.test(value), false, `${label} has an emoji`);
+}
+
+test("plain text matches the welcome note exactly", () => {
   const text = agentLeadConfirmText("Jane", "Eric Graham", "eric@therolandteam.com");
   assert.equal(
     text,
     [
       "Hi Jane,",
       "",
-      AGENT_LEAD_CONFIRM_PARAGRAPH,
+      "Welcome to The Roland Team website, and thanks for signing up. I am glad you are here.",
+      "",
+      `You can browse every home for sale at ${HOMES_URL}. To save favorites, first create your free account on the site using this same email. Then when a home catches your eye, tap the heart to save it. I can see what you save, so I will know what you like and can keep an eye out for you.`,
+      "",
+      `Whenever you are ready, you can schedule a tour right from any listing, or request a home evaluation at ${HOME_VALUE_URL} to see what your place is worth.`,
+      "",
+      "Questions anytime? Just reply to this email.",
       "",
       "Eric Graham",
       AGENT_LEAD_CONFIRM_TEAM,
       "eric@therolandteam.com",
     ].join("\n"),
   );
-  assert.equal(text.includes("-"), false);
-  assert.equal(/\bbroker\b/i.test(text), false);
-  assert.equal(/\d{5}/.test(text), false);
+  assertCleanCopy("text", text);
+  assert.equal(text.includes(HOMES_URL), true);
+  assert.equal(text.includes(HOME_VALUE_URL), true);
 });
 
-test("subject uses the lead's first name", () => {
-  assert.equal(agentLeadConfirmSubject("Jane"), "Thanks for reaching out, Jane");
-  assert.equal(agentLeadConfirmSubject("Ann\nLee"), "Thanks for reaching out, Ann Lee");
+test("subject welcomes the lead by first name", () => {
+  assert.equal(agentLeadConfirmSubject("Jane"), "Welcome, Jane");
+  assert.equal(agentLeadConfirmSubject("Ann\nLee"), "Welcome, Ann Lee");
 });
 
-test("html is the same note, with markup escaped", () => {
+test("html is the same note, with the two site links", () => {
   const html = agentLeadConfirmHtml("Jane", "Eric Graham", "Eric@TheRolandTeam.com");
-  assert.match(html, /<p>Hi Jane,<\/p>/);
-  assert.match(html, new RegExp(AGENT_LEAD_CONFIRM_PARAGRAPH));
+  assert.match(html, /Hi Jane,/);
+  assert.match(html, /Welcome to The Roland Team website, and thanks for signing up\. I am glad you are here\./);
+  assert.match(html, new RegExp(`href="${HOMES_URL}"`));
+  assert.match(html, new RegExp(`href="${HOME_VALUE_URL}"`));
+  assert.match(html, />https:\/\/www\.therolandteam\.com\/homes</);
+  assert.match(html, />https:\/\/www\.therolandteam\.com\/home-value</);
+  assert.match(html, /To save favorites, first create your free account on the site using this same email\./);
   assert.match(html, /Eric Graham<br>The Roland Team at LPT Realty<br>/);
   assert.match(html, /href="mailto:eric@therolandteam.com"/);
-  assert.equal(/\bbroker\b/i.test(html), false);
-  assert.equal(html.includes("-"), false);
+  assert.equal(html.includes("<img"), false);
+  assertCleanCopy("html", html);
 
   const nasty = agentLeadConfirmHtml('Ann <img alt="x">', "Eric Graham", "eric@therolandteam.com");
   assert.equal(nasty.includes("<img"), false);
