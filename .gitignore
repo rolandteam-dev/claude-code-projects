@@ -45,3 +45,5 @@ next-env.d.ts
 # admin endpoints) into one document. Share them directly, not via git.
 HOMEOWNER_ENGINE_BRIEFING.md
 GROK_HANDOFF.md
+ROOSTER_BRIEFING.md
+ROOSTER_PHASE1_FINDINGS.md
