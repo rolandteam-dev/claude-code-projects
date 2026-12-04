@@ -62,6 +62,8 @@ function ensureSchema(): Promise<void> {
       .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS email_consent boolean`)
       .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS call_text_consent boolean`)
       .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS dnc boolean`)
+      // Re-value backfill cooldown: when a home was last tried-and-couldn't-be-valued.
+      .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS value_checked_at timestamptz`)
       // Permanently-deleted contacts: the FUB import skips any token listed here,
       // so a hard delete is not undone by the next sync.
       .then(
@@ -105,6 +107,7 @@ function rowToHomeowner(r: any): Homeowner {
     emailConsent: r.email_consent ?? undefined,
     callTextConsent: r.call_text_consent ?? undefined,
     dnc: r.dnc ?? undefined,
+    valueCheckedAt: r.value_checked_at ? new Date(r.value_checked_at).toISOString() : undefined,
     estimates: (r.estimates ?? []) as EstimatePoint[],
     views: (r.views ?? []) as string[],
   };
@@ -182,8 +185,9 @@ export const postgresStore: HomeownerStore = {
     return rows.map(rowToHomeowner);
   },
 
-  async listNeedingValue(limit) {
+  async listNeedingValue(limit, recheckCutoffIso) {
     await ensureSchema();
+    const cutoff = recheckCutoffIso ?? null;
     const rows =
       limit && limit > 0
         ? await sql()`
@@ -193,6 +197,7 @@ export const postgresStore: HomeownerStore = {
               AND email LIKE '%@%.%'
               AND email NOT LIKE 'noemail-%'
               AND email NOT LIKE '%@notvalidemail.com'
+              AND (value_checked_at IS NULL OR ${cutoff}::timestamptz IS NULL OR value_checked_at <= ${cutoff}::timestamptz)
             ORDER BY updated_at DESC
             LIMIT ${limit}
           `
@@ -203,13 +208,15 @@ export const postgresStore: HomeownerStore = {
               AND email LIKE '%@%.%'
               AND email NOT LIKE 'noemail-%'
               AND email NOT LIKE '%@notvalidemail.com'
+              AND (value_checked_at IS NULL OR ${cutoff}::timestamptz IS NULL OR value_checked_at <= ${cutoff}::timestamptz)
             ORDER BY updated_at DESC
           `;
     return rows.map(rowToHomeowner);
   },
 
-  async countNeedingValue() {
+  async countNeedingValue(recheckCutoffIso) {
     await ensureSchema();
+    const cutoff = recheckCutoffIso ?? null;
     const rows = await sql()`
       SELECT count(*)::int AS n FROM homeowners
       WHERE jsonb_array_length(COALESCE(estimates, '[]'::jsonb)) = 0
@@ -217,6 +224,7 @@ export const postgresStore: HomeownerStore = {
         AND email LIKE '%@%.%'
         AND email NOT LIKE 'noemail-%'
         AND email NOT LIKE '%@notvalidemail.com'
+        AND (value_checked_at IS NULL OR ${cutoff}::timestamptz IS NULL OR value_checked_at <= ${cutoff}::timestamptz)
     `;
     return (rows[0]?.n as number) ?? 0;
   },
@@ -326,6 +334,11 @@ export const postgresStore: HomeownerStore = {
           email_count = COALESCE(email_count, 0) + 1
       WHERE token = ${token}
     `;
+  },
+
+  async markValueChecked(token) {
+    await ensureSchema();
+    await sql()`UPDATE homeowners SET value_checked_at = now() WHERE token = ${token}`;
   },
 
   async unsubscribe(token) {

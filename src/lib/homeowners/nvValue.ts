@@ -11,7 +11,7 @@
  */
 import type { EstimatePoint, Homeowner } from "./store";
 import { estimateHomeValue } from "@/lib/idx/estimate";
-import { resolvePropertyFromPublicRecords, publicRecordsAvm } from "@/lib/idx/publicRecords";
+import { resolvePropertyFromPublicRecords, publicRecordsAvm, ProviderUnavailableError } from "@/lib/idx/publicRecords";
 
 const API_BASE = "https://api.repliers.io";
 const DEFAULT_BOARD_ID = "193";
@@ -121,8 +121,18 @@ export async function resolveProperty(
 
 export type PropertyFacts = { beds: number; baths: number; sqft: number };
 
-/** Why valueHome has (or doesn't have) a number — lets the dashboard respond precisely. */
-export type ValueReason = "resolved" | "insufficient_comps" | "out_of_state" | "not_in_mls";
+/**
+ * Why valueHome has (or doesn't have) a number — lets the dashboard respond precisely.
+ * "provider_unavailable" is a TRANSIENT failure (MLS/public-records/AVM provider was
+ * rate-limited, erroring, timed out, or the key is bad) — NOT a definitive "no value."
+ * Batch jobs must not treat it as a reason to stop re-trying the home (see backfillAction).
+ */
+export type ValueReason =
+  | "resolved"
+  | "insufficient_comps"
+  | "out_of_state"
+  | "not_in_mls"
+  | "provider_unavailable";
 
 /** Where the subject home's beds/baths/sqft came from. */
 export type ValueSource = "mls" | "public_records" | "avm";
@@ -146,16 +156,28 @@ export type ValueResult = {
 export async function valueHome(h: Homeowner): Promise<ValueResult> {
   if (!isNevada(h)) return { estimate: null, facts: null, reason: "out_of_state" };
   let source: ValueSource = "mls";
+  // A TRANSIENT provider failure (rate limit / error / timeout / bad key) is kept
+  // separate from a definitive no-record, so the result says "provider_unavailable"
+  // (retry later) rather than "not_in_mls" (don't bother) — the difference the
+  // re-value backfill keys on to avoid starting a cooldown on an outage.
+  let providerUnavailable = false;
+  let providerDetail: string | undefined;
+
   let prop = await resolveProperty({ address: h.address, zip: h.zip });
   // Not on the MLS (never listed/sold) — fall back to public-records / assessor
   // data for the beds/baths/sqft, then value with the SAME comp engine below.
   // No-op unless PROPERTY_DATA_PROVIDER + key are configured, so the MLS path is
   // unchanged by default.
   if (!prop || prop.sqft <= 0 || prop.beds <= 0) {
-    const pr = await resolvePropertyFromPublicRecords({ address: h.address, city: h.city, state: h.state, zip: h.zip });
-    if (pr && pr.sqft > 0 && pr.beds > 0) {
-      source = "public_records";
-      prop = { beds: pr.beds, baths: pr.baths, sqft: pr.sqft, propertyType: pr.propertyType, style: pr.style, matchedBy: pr.source };
+    try {
+      const pr = await resolvePropertyFromPublicRecords({ address: h.address, city: h.city, state: h.state, zip: h.zip });
+      if (pr && pr.sqft > 0 && pr.beds > 0) {
+        source = "public_records";
+        prop = { beds: pr.beds, baths: pr.baths, sqft: pr.sqft, propertyType: pr.propertyType, style: pr.style, matchedBy: pr.source };
+      }
+    } catch (e) {
+      if (e instanceof ProviderUnavailableError) { providerUnavailable = true; providerDetail ??= e.message; }
+      else throw e;
     }
   }
   // With real facts, value with the comp engine (one consistent, explainable
@@ -166,19 +188,38 @@ export async function valueHome(h: Homeowner): Promise<ValueResult> {
       { zip: h.zip, city: h.city, beds: prop.beds, baths: prop.baths, sqft: prop.sqft, propertyType: prop.style || prop.propertyType },
     );
     if (r.estimate) return { ...r, source };
+    // A transient comp-engine (Repliers) outage surfaces as provider_unavailable too.
+    if (r.reason === "provider_unavailable") { providerUnavailable = true; providerDetail ??= r.detail; }
     compResult = { ...r, source };
   }
 
   // Last resort: the provider's own AVM (needs only an address, so it can value a
   // home we have no facts for). No-op unless configured. A different model than
   // our comp number, so it's tagged source "avm".
-  const avm = await publicRecordsAvm({ address: h.address, city: h.city, state: h.state, zip: h.zip });
-  if (avm) {
+  try {
+    const avm = await publicRecordsAvm({ address: h.address, city: h.city, state: h.state, zip: h.zip });
+    if (avm) {
+      return {
+        estimate: { date: new Date().toISOString().slice(0, 10), value: avm.value, low: avm.low, high: avm.high },
+        facts: prop && prop.sqft > 0 ? { beds: prop.beds, baths: prop.baths, sqft: prop.sqft } : null,
+        reason: "resolved",
+        source: "avm",
+      };
+    }
+  } catch (e) {
+    if (e instanceof ProviderUnavailableError) { providerUnavailable = true; providerDetail ??= e.message; }
+    else throw e;
+  }
+
+  // A provider was unavailable AND nothing else produced a number — report the
+  // transient failure so callers retry later instead of recording a no-value.
+  if (providerUnavailable) {
     return {
-      estimate: { date: new Date().toISOString().slice(0, 10), value: avm.value, low: avm.low, high: avm.high },
+      estimate: null,
       facts: prop && prop.sqft > 0 ? { beds: prop.beds, baths: prop.baths, sqft: prop.sqft } : null,
-      reason: "resolved",
-      source: "avm",
+      reason: "provider_unavailable",
+      source: prop ? source : undefined,
+      detail: providerDetail,
     };
   }
 
@@ -209,7 +250,12 @@ export async function estimateFrom(input: {
     sqft: input.sqft,
   });
   if (!r.ok) {
-    const reason: ValueReason = r.reason === "insufficient_comps" ? "insufficient_comps" : "not_in_mls";
+    // upstream_error = Repliers down/erroring → transient, surface as provider_unavailable.
+    // insufficient_comps / invalid_input / not_configured → definitive "no comp number".
+    const reason: ValueReason =
+      r.reason === "insufficient_comps" ? "insufficient_comps"
+      : r.reason === "upstream_error" ? "provider_unavailable"
+      : "not_in_mls";
     return { estimate: null, facts, reason, detail: r.reason === "upstream_error" ? r.detail : undefined };
   }
   return {
@@ -222,4 +268,26 @@ export async function estimateFrom(input: {
     facts,
     reason: "resolved",
   };
+}
+
+/** What the re-value backfill should do with a home, given its valueHome result. */
+export type BackfillAction = "value" | "cooldown" | "abort" | "skip";
+
+/**
+ * Decide the backfill's handling of one home from its valueHome result. Pure, so
+ * it's unit-tested in isolation (scripts/revalue/selftest.mjs).
+ *
+ *   - "value"    — got an estimate → store it; the home leaves the un-valued set.
+ *   - "abort"    — provider_unavailable (rate limit / error / timeout / bad key):
+ *                  STOP the run and do NOT mark, so a transient outage never starts
+ *                  a 90-day cooldown and never burns the batch.
+ *   - "cooldown" — a DEFINITIVE no-value for this home (not_in_mls / insufficient_comps):
+ *                  mark value_checked_at so we don't re-look-it-up (and re-pay) each run.
+ *   - "skip"     — anything else (e.g. out_of_state): leave the row untouched.
+ */
+export function backfillAction(r: Pick<ValueResult, "estimate" | "reason">): BackfillAction {
+  if (r.estimate) return "value";
+  if (r.reason === "provider_unavailable") return "abort";
+  if (r.reason === "not_in_mls" || r.reason === "insufficient_comps") return "cooldown";
+  return "skip";
 }

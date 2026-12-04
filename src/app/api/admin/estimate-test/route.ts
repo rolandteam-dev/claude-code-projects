@@ -112,7 +112,15 @@ export async function GET(req: Request) {
   const resolved = await resolveProperty({ address, zip });
   // Public-records fallback probe — what we'd use when the MLS has no record.
   // No-op (null) unless PROPERTY_DATA_PROVIDER + key are configured.
-  const publicRecords = await resolvePropertyFromPublicRecords({ address, city, state, zip });
+  // The probe now throws on a transient provider failure (rate limit / error /
+  // timeout / bad key) rather than masking it as "no record" — surface that here.
+  let publicRecords = null;
+  let publicRecordsError: string | null = null;
+  try {
+    publicRecords = await resolvePropertyFromPublicRecords({ address, city, state, zip });
+  } catch (e) {
+    publicRecordsError = String(e).slice(0, 200);
+  }
 
   // Each value: MLS first, then user-supplied (?beds=/&baths=/&sqft=/&propertyType=/&style=),
   // else missing. NEVER a hardcoded default.
@@ -184,6 +192,7 @@ export async function GET(req: Request) {
     resolved: resolved ?? null, // null = not found in MLS → public-records probe below
     publicRecordsProvider: publicRecordsProvider() || "off",
     publicRecords: publicRecords ?? null, // beds/baths/sqft from public records when the MLS misses
+    publicRecordsError, // non-null when the provider was unavailable (not a clean "no record")
     inputs, // per-value { value, source: mls | user | missing }
     estimate, // AVM probe (not used in production; comp engine is)
     listings,
