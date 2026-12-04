@@ -21,6 +21,16 @@ The engine stores homeowners + value history here.
 *(Any Postgres works — Neon, Supabase, etc. If you use one of those instead, add its
 pooled connection string as `DATABASE_URL` in Vercel.)*
 
+**There is no fallback in production.** With no connection string set, a production
+deployment does not quietly serve homeowner data from memory: every read and write
+throws `StoreUnconfiguredError`, and `sendBlock()` refuses every email. The reason is
+suppression — an unsubscribe, a hard bounce and a spam complaint are all *writes*, and
+in memory they do not outlive the serverless instance that took them, so the next run
+mails the person who just opted out. Dev and tests still use the in-memory driver
+normally; to click through the admin UI against a production build without a database,
+set `HOMEOWNER_STORE=memory` to ask for it by name. `/admin/status` shows which driver
+is live and renders even when the store is throwing.
+
 ## 2. Email sending (automated value updates) — required for emails
 - [ ] Create a **Resend** account (resend.com).
 - [ ] **Verify your sending domain** `therolandteam.com` (Resend gives you DNS records

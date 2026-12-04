@@ -23,7 +23,7 @@ import {
   footerAddress,
   postalAddressBlock,
 } from "./brand";
-import { latestEstimate, appreciation, type Homeowner } from "./store";
+import { latestEstimate, appreciation, persistenceBlock, type Homeowner } from "./store";
 
 const money = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -274,10 +274,12 @@ const DISABLED = {
  * The one gate every homeowner send passes through. Returns null when the send
  * may proceed, or the {sent:false, reason} to hand straight back to the caller.
  *
- * It checks the master switch AND the CAN-SPAM postal address, because a
- * commercial email without a physical postal address is not a send we are
- * allowed to make — so a missing address has to stop the send rather than
- * quietly drop a line from the footer. Centralised here rather than per sender
+ * It checks the master switch, the CAN-SPAM postal address, and (in
+ * production) a persistent store. A commercial email without a physical postal
+ * address is not a send we are allowed to make, so a missing address stops the
+ * send rather than quietly dropping a line from the footer; and mailing anyone
+ * without a database means the next unsubscribe, bounce or complaint we take
+ * does not outlive the instance that took it. Centralised here rather than per sender
  * for the reason in this file's header: two of the three senders fire from live
  * public funnels, not just the cron, so the mailer is the only choke point that
  * catches all of them.
@@ -286,6 +288,8 @@ export function sendBlock(): { sent: false; reason: string } | null {
   if (!sendingEnabled()) return DISABLED;
   const noPostalAddress = postalAddressBlock();
   if (noPostalAddress) return { sent: false, reason: noPostalAddress };
+  const noPersistence = persistenceBlock();
+  if (noPersistence) return { sent: false, reason: noPersistence };
   return null;
 }
 
