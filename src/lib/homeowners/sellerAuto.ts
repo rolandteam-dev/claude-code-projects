@@ -18,6 +18,9 @@
  *     poll/updated paths only consider recently created contacts.
  *   - Reuses the standing eligibility rule (valid email + Nevada ZIP), the
  *     HOMEOWNER_EMAIL_ENABLED master switch, and the unsubscribe flag.
+ *   - Skips any contact carrying a FUB do-not-mail tag (Bounced, NO_MARKETING,
+ *     NOCONTACT, Unsubscribed, LISTING_ALERT_UNSUB, NO_EMAIL, ...) — see
+ *     suppression.ts. Checked before anything is claimed, stored or sent.
  *   - Hard daily budget (SELLER_AUTO_DAILY_CAP, default 40 per Las Vegas day)
  *     plus a per-run cap (SELLER_AUTO_MAX_PER_RUN) to protect the sending
  *     domain. Leads over budget wait for the next day.
@@ -27,6 +30,7 @@ import { FUB_BASE, fubHeaders, personToHomeowner } from "./fubMap";
 import { valueHome } from "./nvValue";
 import { sendWelcomeEmail } from "./email";
 import { dashboardUrl } from "./brand";
+import { suppressionReason } from "./suppression";
 
 export const SENT_TAG = "Home Report Sent";
 
@@ -70,6 +74,8 @@ function hasTag(person: any, tag: string): boolean {
 export function isSellerCandidate(person: any, manual: boolean): boolean {
   if (!hasTag(person, sellerTag())) return false;
   if (hasTag(person, SENT_TAG)) return false;
+  // A suppressed lead is not a candidate, so it never uses up a run's cap.
+  if (suppressionReason(person)) return false;
   if (manual) return true;
   const created = person?.created ? Date.parse(person.created) : NaN;
   if (!Number.isFinite(created)) return false;
@@ -177,6 +183,10 @@ export async function maybeSendSellerReport(
   if (!personId) return skip("no person id");
   if (!hasTag(person, sellerTag())) return skip(`no "${sellerTag()}" tag`);
   if (hasTag(person, SENT_TAG)) return skip("already sent");
+  // Before anything is claimed, stored or mailed: a bounced, unsubscribed or
+  // do-not-contact lead stays out, even when an agent adds the Seller tag by hand.
+  const blocked = suppressionReason(person);
+  if (blocked) return skip(blocked);
   if (!isSellerCandidate(person, opts.manual)) return skip("not a new lead (created outside window)");
   if (process.env.HOMEOWNER_EMAIL_ENABLED !== "true") return skip("sending disabled (HOMEOWNER_EMAIL_ENABLED)");
 

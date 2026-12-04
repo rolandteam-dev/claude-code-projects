@@ -11,7 +11,8 @@
     "battr:dry": "node scripts/battr-audit.mjs --dry",
     "battr:sources": "node scripts/battr/sources.mjs --discover",
     "battr:census": "node scripts/battr/census.mjs",
-    "battr:test-email": "node scripts/battr/test-email.mjs"
+    "battr:test-email": "node scripts/battr/test-email.mjs",
+    "homeowners:test": "node scripts/homeowners-selftest.mjs"
   },
   "dependencies": {
     "next": "16.2.12",
