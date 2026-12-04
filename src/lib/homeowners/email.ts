@@ -20,6 +20,8 @@ import {
   unsubscribeUrl,
   listUnsubscribeHeaders,
   listUnsubscribeMailtoHeaders,
+  footerAddress,
+  postalAddressBlock,
 } from "./brand";
 import { latestEstimate, appreciation, type Homeowner } from "./store";
 
@@ -81,7 +83,7 @@ function html(h: Homeowner): string {
       <p style="margin:16px 0 0;font-size:14px;color:#3a3a3a;">— Mike Roland</p>
     </div>
     <div style="padding:16px 8px;text-align:center;font-size:11px;color:#9a9a9a;line-height:1.6;">
-      ${homeownerBrand.legalName} · ${homeownerBrand.postalAddress}<br/>
+      ${homeownerBrand.legalName} · ${footerAddress()}<br/>
       Automated estimate, not an appraisal. Equal Housing Opportunity.<br/>
       <a href="${unsub}" style="color:#9a9a9a;">Unsubscribe from home value updates</a>
     </div>
@@ -129,7 +131,7 @@ function valueText(h: Homeowner): string {
     "",
     "— Mike Roland",
     "",
-    `${homeownerBrand.legalName} · ${homeownerBrand.postalAddress}`,
+    `${homeownerBrand.legalName} · ${footerAddress()}`,
     "Automated estimate, not an appraisal. Equal Housing Opportunity.",
     `Unsubscribe from home value updates: ${unsubscribeUrl(h.token)}`,
   );
@@ -172,7 +174,7 @@ function welcomeText(h: Homeowner, reason: "requested" | "seller-lead" = "reques
     "",
     "— Mike Roland",
     "",
-    `${homeownerBrand.legalName} · ${homeownerBrand.postalAddress}`,
+    `${homeownerBrand.legalName} · ${footerAddress()}`,
     "Automated estimate, not an appraisal. Equal Housing Opportunity.",
     reason === "seller-lead"
       ? `You're receiving this because you asked about selling your home with ${homeownerBrand.name}.`
@@ -192,7 +194,7 @@ function cashOfferText(to: { firstName?: string; address?: string }): string {
     "",
     "— Mike Roland",
     "",
-    `${homeownerBrand.legalName} · ${homeownerBrand.postalAddress}`,
+    `${homeownerBrand.legalName} · ${footerAddress()}`,
     "Equal Housing Opportunity.",
   ].join("\n");
 }
@@ -237,7 +239,7 @@ function welcomeHtml(h: Homeowner, reason: "requested" | "seller-lead" = "reques
       <p style="margin:14px 0 0;font-size:14px;color:#3a3a3a;">— Mike Roland</p>
     </div>
     <div style="padding:16px 8px;text-align:center;font-size:11px;color:#9a9a9a;line-height:1.6;">
-      ${homeownerBrand.legalName} · ${homeownerBrand.postalAddress}<br/>
+      ${homeownerBrand.legalName} · ${footerAddress()}<br/>
       Automated estimate, not an appraisal. Equal Housing Opportunity.<br/>
       ${
         reason === "seller-lead"
@@ -268,11 +270,31 @@ const DISABLED = {
   reason: "sending disabled (HOMEOWNER_EMAIL_ENABLED is not \"true\")",
 } as const;
 
+/**
+ * The one gate every homeowner send passes through. Returns null when the send
+ * may proceed, or the {sent:false, reason} to hand straight back to the caller.
+ *
+ * It checks the master switch AND the CAN-SPAM postal address, because a
+ * commercial email without a physical postal address is not a send we are
+ * allowed to make — so a missing address has to stop the send rather than
+ * quietly drop a line from the footer. Centralised here rather than per sender
+ * for the reason in this file's header: two of the three senders fire from live
+ * public funnels, not just the cron, so the mailer is the only choke point that
+ * catches all of them.
+ */
+export function sendBlock(): { sent: false; reason: string } | null {
+  if (!sendingEnabled()) return DISABLED;
+  const noPostalAddress = postalAddressBlock();
+  if (noPostalAddress) return { sent: false, reason: noPostalAddress };
+  return null;
+}
+
 export async function sendWelcomeEmail(
   h: Homeowner,
   opts: { reason?: "requested" | "seller-lead" } = {}
 ): Promise<{ sent: boolean; reason?: string }> {
-  if (!sendingEnabled()) return DISABLED;
+  const blocked = sendBlock();
+  if (blocked) return blocked;
   const key = process.env.RESEND_API_KEY;
   const from = homeownerFrom();
   if (!key || !from) return { sent: false, reason: "email not configured" };
@@ -302,7 +324,8 @@ export async function sendCashOfferEmail(to: {
   firstName?: string;
   address?: string;
 }): Promise<{ sent: boolean; reason?: string }> {
-  if (!sendingEnabled()) return DISABLED;
+  const blocked = sendBlock();
+  if (blocked) return blocked;
   const key = process.env.RESEND_API_KEY;
   const from = homeownerFrom();
   if (!key || !from) return { sent: false, reason: "email not configured" };
@@ -325,7 +348,7 @@ export async function sendCashOfferEmail(to: {
       <p style="margin:16px 0 0;font-size:14px;color:#3a3a3a;">— Mike Roland</p>
     </div>
     <div style="padding:16px 8px;text-align:center;font-size:11px;color:#9a9a9a;line-height:1.6;">
-      ${homeownerBrand.legalName} · ${homeownerBrand.postalAddress}<br/>
+      ${homeownerBrand.legalName} · ${footerAddress()}<br/>
       Equal Housing Opportunity.
     </div>
   </div>`;
@@ -348,7 +371,8 @@ export async function sendCashOfferEmail(to: {
 }
 
 export async function sendValueEmail(h: Homeowner): Promise<{ sent: boolean; reason?: string }> {
-  if (!sendingEnabled()) return DISABLED;
+  const blocked = sendBlock();
+  if (blocked) return blocked;
   const key = process.env.RESEND_API_KEY;
   const from = homeownerFrom(); // single env var: HOMEOWNER_FROM_EMAIL
   if (!key || !from) return { sent: false, reason: "email not configured" };

@@ -60,16 +60,51 @@ export const homeownerBrand = {
    * and an unset/blank value can never point links at a dead host.
    */
   baseUrl: resolveBaseUrl(),
-  /**
-   * Physical postal address printed in every homeowner email footer. CAN-SPAM
-   * requires a valid physical postal address in each commercial email; a brand
-   * name alone ("The Roland Team | LPT Realty") does not satisfy it.
-   * HOMEOWNER_POSTAL_ADDRESS overrides the default without a code change.
-   */
-  postalAddress:
-    (process.env.HOMEOWNER_POSTAL_ADDRESS ?? "").trim() ||
-    `${site.address.streetAddress}, Unit 300, ${site.address.addressLocality}, ${site.address.addressRegion} ${site.address.postalCode}`,
 } as const;
+
+/**
+ * Physical postal address printed in every commercial homeowner email footer.
+ * CAN-SPAM requires a valid physical postal address in each one; a brand name
+ * alone ("The Roland Team | LPT Realty") does not satisfy it.
+ *
+ * There is deliberately NO fallback. This used to default to the office street
+ * address from site.ts, which is the failure mode that matters: the lease on
+ * that suite ends, the env var is still unset, and every email keeps printing
+ * an address the team no longer occupies — silently, and wrongly, for as long
+ * as nobody notices. An unset value now blocks the send instead (see
+ * postalAddressBlock), which is the safe direction to fail.
+ *
+ * Set HOMEOWNER_POSTAL_ADDRESS, or the shared POSTAL_ADDRESS when a second
+ * engine mails from the same program, to a mailing address the team actually
+ * receives mail at. A PO box or private mailbox is exactly what CAN-SPAM
+ * contemplates and is fine here.
+ */
+export function postalAddress(): string {
+  return (
+    (process.env.HOMEOWNER_POSTAL_ADDRESS ?? "").trim() ||
+    (process.env.POSTAL_ADDRESS ?? "").trim()
+  );
+}
+
+export const POSTAL_ADDRESS_MISSING =
+  "no postal address configured — set HOMEOWNER_POSTAL_ADDRESS (CAN-SPAM requires a physical address in every commercial email)";
+
+/**
+ * null when a commercial email may go out, else the reason it must not. Every
+ * homeowner send runs through this; see sendBlock() in ./email.
+ */
+export function postalAddressBlock(): string | null {
+  return postalAddress() ? null : POSTAL_ADDRESS_MISSING;
+}
+
+/**
+ * The address as a footer renders it. Sends are already gated, so an unset
+ * value only reaches a template through a preview or a dry run — where a loud
+ * placeholder is far more useful than a footer that quietly loses a line.
+ */
+export function footerAddress(): string {
+  return postalAddress() || "[POSTAL ADDRESS NOT SET]";
+}
 
 export function dashboardUrl(token: string): string {
   return `${homeownerBrand.baseUrl.replace(/\/$/, "")}/dashboard/${token}`;
