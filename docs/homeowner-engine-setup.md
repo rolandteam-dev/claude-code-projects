@@ -108,6 +108,16 @@ Then, and only then:
 
 - [ ] Vercel → Environment Variables → `HOMEOWNER_EMAIL_ENABLED` = `true`, then redeploy.
 
+**Do-not-mail tags.** The seller report, seller-lead welcome and weekly digest never
+mail a contact tagged `Bounced`, `NO_MARKETING`, `NOCONTACT`, `Do_Not_Contact`,
+`Unsubscribed`, `LISTING_ALERT_UNSUB`, `NO_EMAIL` and similar (full list and the
+`SELLER_SUPPRESS_TAGS_EXTRA` / `_IGNORE` overrides are in `CLAUDE.md`). The flag is
+stored on each homeowner when FUB syncs, so before turning the **digest** on for the
+imported database, run the FUB import once (Seller Radar → Import, or loop
+`/api/cron/fub-sync?key=ADMIN_TOKEN`) so every record carries its current flag. Do
+a dry run first (`/api/cron/homeowner-digest?key=ADMIN_TOKEN`) and check
+`skippedSuppressed` and `unverified` in the response.
+
 The digest cron is **already scheduled** in `vercel.json` —
 `{ "path": "/api/cron/homeowner-digest", "schedule": "0 17 * * *" }` (daily, 10am PT,
 50/run via the route default). It is dormant until `HOMEOWNER_EMAIL_ENABLED` is `true`;

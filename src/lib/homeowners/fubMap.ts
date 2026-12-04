@@ -10,6 +10,7 @@
 import { createHmac } from "crypto";
 import type { Homeowner } from "./store";
 import { isEligible } from "./eligibility";
+import { suppressionReason } from "./suppression";
 
 export const FUB_BASE = "https://api.followupboss.com";
 
@@ -83,6 +84,10 @@ export function personToHomeowner(person: any): Homeowner | null {
     subscribed: true,
     source: "fub",
     fubPersonId: String(person.id),
+    // Stored, not dropped: a bounced or unsubscribed contact still gets a
+    // dashboard record, but no automated email, and the flag clears itself
+    // when the tag is removed and FUB next syncs.
+    suppressedReason: suppressionReason(person) ?? undefined,
     createdAt: now,
     updatedAt: now,
     estimates: [],

@@ -49,7 +49,10 @@ function ensureSchema(): Promise<void> {
         estimates jsonb NOT NULL DEFAULT '[]'::jsonb,
         views jsonb NOT NULL DEFAULT '[]'::jsonb
       )
-    `.then(() => undefined);
+    `
+      // Added after launch: why a contact must not be mailed (FUB tags). Idempotent.
+      .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS suppressed_reason text`)
+      .then(() => undefined);
   }
   return ready;
 }
@@ -76,6 +79,7 @@ function rowToHomeowner(r: any): Homeowner {
     createdAt: new Date(r.created_at).toISOString(),
     updatedAt: new Date(r.updated_at).toISOString(),
     lastEmailedAt: r.last_emailed_at ? new Date(r.last_emailed_at).toISOString() : undefined,
+    suppressedReason: r.suppressed_reason ?? undefined,
     estimates: (r.estimates ?? []) as EstimatePoint[],
     views: (r.views ?? []) as string[],
   };
@@ -113,6 +117,7 @@ export const postgresStore: HomeownerStore = {
         ? await sql()`
             SELECT * FROM homeowners
             WHERE subscribed = true
+              AND suppressed_reason IS NULL
               AND (last_emailed_at IS NULL OR last_emailed_at < now() - (${intervalDays} * interval '1 day'))
               AND zip ~ '^89[0-9]{3}$'
               AND email LIKE '%@%.%'
@@ -124,6 +129,7 @@ export const postgresStore: HomeownerStore = {
         : await sql()`
             SELECT * FROM homeowners
             WHERE subscribed = true
+              AND suppressed_reason IS NULL
               AND (last_emailed_at IS NULL OR last_emailed_at < now() - (${intervalDays} * interval '1 day'))
               AND zip ~ '^89[0-9]{3}$'
               AND email LIKE '%@%.%'
@@ -170,19 +176,20 @@ export const postgresStore: HomeownerStore = {
         INSERT INTO homeowners (
           id, token, first_name, last_name, email, phone, address, city, state, zip,
           beds, baths, sqft, subscribed, source, fub_person_id, created_at, updated_at,
-          estimates, views
+          estimates, views, suppressed_reason
         ) VALUES (
           ${h.id}, ${h.token}, ${h.firstName}, ${h.lastName}, ${h.email}, ${h.phone ?? null},
           ${h.address}, ${h.city}, ${h.state}, ${h.zip}, ${h.beds ?? null}, ${h.baths ?? null},
           ${h.sqft ?? null}, true, ${h.source}, ${h.fubPersonId ?? null},
-          ${h.createdAt}, now(), '[]'::jsonb, '[]'::jsonb
+          ${h.createdAt}, now(), '[]'::jsonb, '[]'::jsonb, ${h.suppressedReason ?? null}
         )
         ON CONFLICT (token) DO UPDATE SET
           first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
           email = EXCLUDED.email, phone = EXCLUDED.phone, address = EXCLUDED.address,
           city = EXCLUDED.city, state = EXCLUDED.state, zip = EXCLUDED.zip,
           beds = EXCLUDED.beds, baths = EXCLUDED.baths, sqft = EXCLUDED.sqft,
-          source = EXCLUDED.source, fub_person_id = EXCLUDED.fub_person_id, updated_at = now()
+          source = EXCLUDED.source, fub_person_id = EXCLUDED.fub_person_id,
+          suppressed_reason = EXCLUDED.suppressed_reason, updated_at = now()
       `;
     }
   },
@@ -228,6 +235,11 @@ export const postgresStore: HomeownerStore = {
   async unsubscribe(token) {
     await ensureSchema();
     await sql()`UPDATE homeowners SET subscribed = false WHERE token = ${token}`;
+  },
+
+  async setSuppressed(token, reason) {
+    await ensureSchema();
+    await sql()`UPDATE homeowners SET suppressed_reason = ${reason} WHERE token = ${token}`;
   },
 
   async claimSellerSend(limit) {

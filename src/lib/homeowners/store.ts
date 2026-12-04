@@ -51,6 +51,13 @@ export type Homeowner = {
   views: string[];
   /** last automated value email send (ISO), if any */
   lastEmailedAt?: string;
+  /**
+   * Why this contact must not be mailed automated email, from their Follow Up
+   * Boss tags/stage (see suppression.ts) — e.g. `suppressed by tag "Bounced"`.
+   * Refreshed on every FUB import and webhook; unset means nothing blocks it.
+   * Distinct from `subscribed`, which only the homeowner's own unsubscribe sets.
+   */
+  suppressedReason?: string;
 };
 
 export interface HomeownerStore {
@@ -70,6 +77,8 @@ export interface HomeownerStore {
   updateFacts(token: string, facts: { beds?: number; baths?: number; sqft?: number }): Promise<void>;
   markEmailed(token: string, at?: string): Promise<void>;
   unsubscribe(token: string): Promise<void>;
+  /** Record (or, with null, clear) why a contact must not be mailed. Does not touch `subscribed`. */
+  setSuppressed(token: string, reason: string | null): Promise<void>;
   /**
    * Atomically take one slot from today's (Pacific) seller-report send budget.
    * Returns false once `limit` slots are taken — the caller must not send.
@@ -152,7 +161,7 @@ const memoryStore: HomeownerStore = {
   async listDueForEmail(intervalDays, limit) {
     const cutoff = Date.now() - intervalDays * 86_400_000;
     const due = [...mem.values()].filter(
-      (h) => h.subscribed && (!h.lastEmailedAt || new Date(h.lastEmailedAt).getTime() < cutoff)
+      (h) => h.subscribed && !h.suppressedReason && (!h.lastEmailedAt || new Date(h.lastEmailedAt).getTime() < cutoff)
     );
     // Engaged contacts (any dashboard view) first, then most-recently-updated —
     // warm-up reputation is built by mailing openers/clickers first.
@@ -165,7 +174,8 @@ const memoryStore: HomeownerStore = {
     return limit && limit > 0 ? due.slice(0, limit) : due;
   },
   async upsert(h) {
-    mem.set(h.token, { ...h, updatedAt: now() });
+    // A self-requested record carries no FUB tags, so keep what an earlier FUB sync learned.
+    mem.set(h.token, { ...h, suppressedReason: h.suppressedReason ?? mem.get(h.token)?.suppressedReason, updatedAt: now() });
     return mem.get(h.token)!;
   },
   async upsertContacts(records) {
@@ -210,6 +220,10 @@ const memoryStore: HomeownerStore = {
   async unsubscribe(token) {
     const h = mem.get(token);
     if (h) h.subscribed = false;
+  },
+  async setSuppressed(token, reason) {
+    const h = mem.get(token);
+    if (h) h.suppressedReason = reason ?? undefined;
   },
   async claimSellerSend(limit) {
     const day = pacificDay();

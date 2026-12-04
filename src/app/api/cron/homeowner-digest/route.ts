@@ -3,6 +3,7 @@ import { homeownerStore } from "@/lib/homeowners/store";
 import { valueHome } from "@/lib/homeowners/nvValue";
 import { sendValueEmail } from "@/lib/homeowners/email";
 import { isEligible } from "@/lib/homeowners/eligibility";
+import { checkFubSuppression, liveRecheckEnabled } from "@/lib/homeowners/fubSuppress";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -78,6 +79,12 @@ async function run(req: Request) {
   // / junk email) can never be mailed, independent of import-time filtering.
   let eligibleList = due.filter((h) => isEligible({ email: h.email, state: h.state, zip: h.zip }));
   const skippedIneligible = due.length - eligibleList.length;
+  // Second guard behind the store's own filter: a contact FUB marks bounced,
+  // unsubscribed or do-not-contact is never mailed, whatever the store returned.
+  const beforeSuppression = eligibleList.length;
+  eligibleList = eligibleList.filter((h) => !h.suppressedReason);
+  let skippedSuppressed = beforeSuppression - eligibleList.length;
+  let unverified = 0;
   if (sources) eligibleList = eligibleList.filter((h) => sources.has(h.source));
   if (engagedOnly) eligibleList = eligibleList.filter((h) => (h.views?.length ?? 0) > 0);
 
@@ -88,8 +95,25 @@ async function run(req: Request) {
   let emailed = 0;
   const errors: string[] = [];
 
+  const recheck = liveRecheckEnabled();
   for (const h of batch) {
     try {
+      // Ask Follow Up Boss now, before the (slow, billable) value lookup: the
+      // stored copy can be days old. Fails closed: if FUB cannot be asked, this
+      // contact is skipped this run and stays due.
+      if (recheck && h.fubPersonId) {
+        const live = await checkFubSuppression(h.fubPersonId);
+        if (live.status === "suppressed") {
+          skippedSuppressed++;
+          if (!dryRun) await store.setSuppressed(h.token, live.reason);
+          continue;
+        }
+        if (live.status === "unknown") {
+          unverified++;
+          errors.push(`${h.token}: not mailed, could not verify in FUB (${live.reason})`);
+          continue;
+        }
+      }
       const { estimate: est, facts } = await valueHome(h);
       if (facts && !dryRun) await store.updateFacts(h.token, facts);
       if (est) {
@@ -117,6 +141,8 @@ async function run(req: Request) {
     due: due.length,
     eligible: eligibleList.length,
     skippedIneligible,
+    skippedSuppressed,
+    unverified,
     segment: { source: sourceParam || null, engagedOnly },
     limit,
     attempted: batch.length,

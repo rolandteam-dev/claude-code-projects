@@ -170,6 +170,10 @@ export async function sendWelcomeEmail(
   opts: { reason?: "requested" | "seller-lead" } = {}
 ): Promise<{ sent: boolean; reason?: string }> {
   if (!sendingEnabled()) return DISABLED;
+  // A seller-lead welcome is OUR outreach to a CRM contact, so a do-not-mail tag
+  // in Follow Up Boss stops it. A "requested" welcome (the default) answers the
+  // homeowner's own home-value request, so it is not blocked by a CRM tag.
+  if (opts.reason === "seller-lead" && h.suppressedReason) return { sent: false, reason: h.suppressedReason };
   const key = process.env.RESEND_API_KEY;
   const from = fromAddress();
   if (!key || !from) return { sent: false, reason: "email not configured" };
@@ -240,6 +244,8 @@ export async function sendCashOfferEmail(to: {
 
 export async function sendValueEmail(h: Homeowner): Promise<{ sent: boolean; reason?: string }> {
   if (!sendingEnabled()) return DISABLED;
+  // The weekly digest is unsolicited: never mail a contact FUB marks do-not-mail.
+  if (h.suppressedReason) return { sent: false, reason: h.suppressedReason };
   const key = process.env.RESEND_API_KEY;
   const from = fromAddress(); // e.g. "The Roland Team <home@therolandteam.com>"
   if (!key || !from) return { sent: false, reason: "email not configured" };
