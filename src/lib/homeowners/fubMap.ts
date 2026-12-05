@@ -9,7 +9,7 @@
  */
 import { createHmac } from "crypto";
 import type { Homeowner } from "./store";
-import { isEligible } from "./eligibility";
+import { isEligible, normalizeZip } from "./eligibility";
 
 export const FUB_BASE = "https://api.followupboss.com";
 
@@ -53,7 +53,8 @@ export function pickAddress(person: any): { street: string; city: string; state:
     // Do NOT default a missing state to "NV" — that invented Nevada addresses
     // for out-of-state contacts. Eligibility is judged on ZIP, not state.
     state: (a.state || "").trim(),
-    zip: (a.code || a.zip || "").trim(),
+    // Store the 5-digit ZIP so ZIP+4 values compare cleanly everywhere.
+    zip: normalizeZip(a.code || a.zip || ""),
   };
 }
 

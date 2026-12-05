@@ -9,6 +9,7 @@
 import { homeownerStore, newToken, type EstimatePoint, type Homeowner } from "./store";
 import { valueHome } from "./nvValue";
 import { dashboardUrl } from "./brand";
+import { normalizeZip } from "./eligibility";
 
 export type IngestInput = {
   firstName?: string;
@@ -49,7 +50,8 @@ export async function ingestHomeowner(
     address: input.address,
     city: input.city ?? "",
     state: input.state ?? "NV",
-    zip: input.zip ?? "",
+    // Normalize ZIP+4 → 5-digit so every path stores the same shape.
+    zip: normalizeZip(input.zip),
     beds: input.beds,
     baths: input.baths,
     sqft: input.sqft,
