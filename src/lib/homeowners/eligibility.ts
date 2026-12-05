@@ -16,6 +16,19 @@ export type EligibilityInput = { email?: string; state?: string; zip?: string };
 /** Follow Up Boss's no-email placeholder domain — these hard bounce. */
 const FUB_NO_EMAIL_DOMAIN = "@notvalidemail.com";
 
+/**
+ * Normalize a US ZIP to its 5-digit form. Accepts a bare 5-digit ZIP and the
+ * common ZIP+4 shapes — "89052-1234", "89052 1234", "890521234" — all → "89052".
+ * Anything else (too short, too long, non-numeric, junk) is returned trimmed and
+ * otherwise UNCHANGED, so genuinely bad data still fails the Nevada-ZIP test.
+ */
+export function normalizeZip(zip: string | null | undefined): string {
+  const trimmed = (zip ?? "").trim();
+  // ^5 digits, optionally followed by (hyphen|space + 4 digits) OR (4 more digits)$
+  const m = trimmed.match(/^(\d{5})(?:[-\s]\d{4}|\d{4})?$/);
+  return m ? m[1] : trimmed;
+}
+
 function emailIsInvalid(email: string): boolean {
   if (!email) return true;
   const lower = email.toLowerCase();
@@ -33,7 +46,8 @@ export function eligibilityBucket(input: EligibilityInput): EligibilityBucket {
   const email = (input.email ?? "").trim();
   if (emailIsInvalid(email)) return "invalid-email";
 
-  const zip = (input.zip ?? "").trim();
+  // Accept ZIP+4 by reducing to the 5-digit ZIP first (89052-1234 → 89052).
+  const zip = normalizeZip(input.zip);
   if (zip) {
     return /^89\d{3}$/.test(zip) ? "eligible" : "out-of-state";
   }
