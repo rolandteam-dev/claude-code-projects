@@ -1,0 +1,318 @@
+{
+  "runId": "2026-12-04-pir6",
+  "timestamp": "2026-12-05T10:07:15.181Z",
+  "dry": false,
+  "sweeps": [
+    {
+      "personId": 84911,
+      "name": "Gabriel Valdez",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 119,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 84996,
+      "name": "Tammy Lovell",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 113,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 84336,
+      "name": "Ki Kim",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 96,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 84363,
+      "name": "Joan Rohner",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 96,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 84383,
+      "name": "Vicente Lara",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 96,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 82335,
+      "name": "Roberto West",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 82584,
+      "name": "Brandon Bender",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 82712,
+      "name": "John Walker",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 82851,
+      "name": "Shaquiel Sharifan",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 82881,
+      "name": "Carlos Chicas",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 82884,
+      "name": "Camelia Chandler",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 83046,
+      "name": "Jit Dhaliwal",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 83076,
+      "name": "Dorothy Colbert",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 83188,
+      "name": "Alfred Hodnett",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 83247,
+      "name": "Warren Brown",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 84552,
+      "name": "George Bonne",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 59,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 85021,
+      "name": "Yue Liu",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 59,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 84933,
+      "name": "Xing Wang",
+      "previousOwner": "Anthony Ma",
+      "fromUserId": 110,
+      "fromUserName": "Anthony Ma",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 62,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 53979,
+      "name": "John Yingling",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 138,
+      "source": "Ylopo",
+      "atRiskSince": "2026-10-20"
+    },
+    {
+      "personId": 100669,
+      "name": "Lawrence McCoy",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 78,
+      "source": "Citywide Long Form",
+      "atRiskSince": "2026-10-20"
+    },
+    {
+      "personId": 56894,
+      "name": "Nikki Jones",
+      "previousOwner": "Karen Valdivia",
+      "fromUserId": 118,
+      "fromUserName": "Karen Valdivia",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 61,
+      "source": "Google PPC",
+      "atRiskSince": "2026-10-20"
+    },
+    {
+      "personId": 100817,
+      "name": "Hasham Hanid",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 60,
+      "source": "Ylopo PPC+",
+      "atRiskSince": "2026-10-21"
+    }
+  ],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 74335,
+      "name": "Victor Martinez",
+      "owner": "Quetza Adame",
+      "source": "Ylopo",
+      "noteId": 1502565,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 83008,
+      "name": "Spencer Miller",
+      "owner": "Nik Sharapov",
+      "source": "my +plus leads",
+      "noteId": 1502566,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101824,
+      "name": "Abilyn Salazar",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1502567,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 84922,
+      "name": "Joseph Wang",
+      "owner": "Nik Sharapov",
+      "source": "my +plus leads",
+      "noteId": 1502568,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    }
+  ]
+}
