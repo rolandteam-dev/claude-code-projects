@@ -1,0 +1,108 @@
+{
+  "runId": "2026-12-05-7ww2",
+  "timestamp": "2026-12-06T03:08:38.258Z",
+  "dry": false,
+  "sweeps": [],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 33025,
+      "name": "Phillip Cordero",
+      "owner": "Sylvia Landa",
+      "source": "ISA Transfer",
+      "noteId": 1503226,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99406,
+      "name": "Bill Leary",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1503227,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101417,
+      "name": "Jeffrey B. Carnevale",
+      "owner": "Anthony Ma",
+      "source": "Zillow Preferred",
+      "noteId": 1503228,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 89996,
+      "name": "Robert Watson",
+      "owner": "Misty Sumner",
+      "source": "ISA Transfer",
+      "noteId": 1503229,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 42381,
+      "name": "Juan Moz",
+      "owner": "Kenny Chung",
+      "source": "ISA Transfer",
+      "noteId": 1503230,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 53331,
+      "name": "Jane Demello",
+      "owner": "Karen Valdivia",
+      "source": "ISA Transfer",
+      "noteId": 1503231,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100489,
+      "name": "Jose Sanchez Navarro",
+      "owner": "Nik Sharapov",
+      "source": "zbuyer.com",
+      "noteId": 1503232,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101939,
+      "name": "Unknown",
+      "owner": "Patty Cierley",
+      "source": "YouTube",
+      "noteId": 1503233,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 102000,
+      "name": "Yasaman Temraz",
+      "owner": "Martine Goldberg",
+      "source": "Zillow",
+      "noteId": 1503234,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    }
+  ]
+}
