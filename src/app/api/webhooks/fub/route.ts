@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { homeownerStore, type Homeowner } from "@/lib/homeowners/store";
 import { FUB_BASE, fubHeaders, personToHomeowner } from "@/lib/homeowners/fubMap";
 import { isSellerCandidate, maxPerRun, maybeSendSellerReport } from "@/lib/homeowners/sellerAuto";
+import { checkFubSignature, decideFubAuth } from "@/lib/fub/webhookAuth";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -17,12 +18,18 @@ export const maxDuration = 30;
  * `uri`), not the records themselves, so we fetch each id back from the People
  * API and map it the same way the bulk importer does.
  *
- * Security: FUB lets you register the webhook URL with a query string, so the
- * URL itself carries the shared secret (?secret=...). We require it to match
- * FUB_WEBHOOK_SECRET (or CRON_SECRET) — without a configured secret the
- * endpoint refuses, so it can never be driven anonymously.
+ * Security (two layers):
+ *  - Shared secret: the registered URL carries ?secret= (or an Authorization:
+ *    Bearer header) matched against FUB_WEBHOOK_SECRET (or CRON_SECRET). Without a
+ *    configured secret this check can't pass, so the endpoint is never anonymous.
+ *  - FUB-Signature (HMAC of the body with the X-System-Key): see lib/fub/webhookAuth.
+ *    Default mode keeps the shared secret as the gate and merely OBSERVES the
+ *    signature (reported as signatureValid) — so enabling it can't break live
+ *    deliveries while the exact signing format is confirmed. Set
+ *    FUB_WEBHOOK_REQUIRE_SIGNATURE=true to ENFORCE it (fail closed on a missing or
+ *    invalid signature). See docs/fub-webhook-hardening.md.
  */
-function authorized(req: Request): boolean {
+function sharedSecretOk(req: Request): boolean {
   const secret = process.env.FUB_WEBHOOK_SECRET || process.env.CRON_SECRET;
   if (!secret) return false;
   const params = new URL(req.url).searchParams;
@@ -52,24 +59,43 @@ function extractIds(payload: any): string[] {
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 async function handle(req: Request) {
-  if (!authorized(req)) {
-    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  // Read the raw body ONCE — the HMAC must be computed over the exact bytes FUB
+  // signed, so we can't re-serialize it via req.json() first.
+  const rawBody = await req.text();
+  const requireSignature = process.env.FUB_WEBHOOK_REQUIRE_SIGNATURE === "true";
+  const signature = checkFubSignature(rawBody, req.headers.get("fub-signature"), process.env.FUB_X_SYSTEM_KEY);
+  const auth = decideFubAuth({ requireSignature, sharedSecretOk: sharedSecretOk(req), signature });
+  if (!auth.ok) {
+    return NextResponse.json({ ok: false, error: auth.reason ?? "unauthorized" }, { status: 401 });
   }
+  const authInfo = {
+    via: auth.via,
+    signaturePresent: signature.present,
+    signatureValid: signature.valid,
+    signatureConstruction: signature.construction,
+  };
+  // Observe mode: a present-but-invalid signature is let through (the shared secret
+  // authorized it) but logged, so the real signing format can be confirmed from a
+  // live delivery before switching to enforce mode.
+  if (signature.present && !signature.valid && !requireSignature) {
+    console.warn("[fub-webhook] FUB-Signature present but did not match (observe mode; not enforced)");
+  }
+
   const key = process.env.FUB_API_KEY;
   if (!key) {
     // 200 so FUB doesn't retry forever while the CRM key is being provisioned.
-    return NextResponse.json({ ok: true, note: "FUB_API_KEY not set; ignored" });
+    return NextResponse.json({ ok: true, note: "FUB_API_KEY not set; ignored", auth: authInfo });
   }
 
   let payload: unknown = null;
   try {
-    payload = await req.json();
+    payload = rawBody ? JSON.parse(rawBody) : null;
   } catch {
     payload = null;
   }
   const ids = extractIds(payload).slice(0, 100); // bound bursts
   if (ids.length === 0) {
-    return NextResponse.json({ ok: true, processed: 0, added: 0 });
+    return NextResponse.json({ ok: true, processed: 0, added: 0, auth: authInfo });
   }
 
   const headers = fubHeaders(key);
@@ -117,14 +143,17 @@ async function handle(req: Request) {
     added: batch.length,
     skipped: missing,
     sellerReports: sellerResults,
+    auth: authInfo,
   });
 }
 
 export async function POST(req: Request) {
   return handle(req);
 }
-// FUB "verifies" a webhook URL with a GET when you register it — answer 200.
+// FUB "verifies" a webhook URL with a GET when you register it — answer 200. The
+// verification GET carries no signed body, so it stays on the shared-secret check
+// (keep FUB_WEBHOOK_SECRET set even when POST enforcement is on).
 export async function GET(req: Request) {
-  if (!authorized(req)) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!sharedSecretOk(req)) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   return NextResponse.json({ ok: true, ready: true });
 }

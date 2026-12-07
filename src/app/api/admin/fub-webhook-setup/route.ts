@@ -82,16 +82,24 @@ export async function GET(req: Request) {
       };
     });
     const anyMismatch = registered.some((r) => !r.matchesCurrentTarget);
+    // Which required events are NOT registered against the current target. The
+    // seller auto-tag path needs peopleTagsCreated specifically, so surface any gap.
+    const liveEvents = new Set(registered.filter((r) => r.matchesCurrentTarget).map((r) => r.event));
+    const missingEvents = EVENTS.filter((e) => !liveEvents.has(e));
     return NextResponse.json({
       ok: true,
       action,
       targetUrl: mask(targetUrl),
       registered,
+      requiredEvents: EVENTS,
+      missingEvents,
       note: !mine.length
         ? "None registered yet — add &action=install to set them up."
-        : anyMismatch
-          ? "Some registered webhooks point at a different origin than the current target. Run &action=uninstall then &action=install to re-point them."
-          : "Webhooks are registered.",
+        : missingEvents.length
+          ? `Missing event(s): ${missingEvents.join(", ")}. Run &action=install to add them${missingEvents.includes("peopleTagsCreated") ? " (peopleTagsCreated is required for agent-added Seller tags to fire)" : ""}.`
+          : anyMismatch
+            ? "Some registered webhooks point at a different origin than the current target. Run &action=uninstall then &action=install to re-point them."
+            : "Webhooks are registered.",
     });
   }
 
