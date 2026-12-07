@@ -68,6 +68,10 @@ export type Homeowner = {
   /** On the Do Not Call registry, or flagged email-only. When true the contact is
    * email-only — no calls or texts. Set by a DNC scrub, import, or admin. */
   dnc?: boolean;
+  /** When the re-value backfill last TRIED to value this home and failed to get an
+   * estimate (no MLS record, no public record, no AVM). Lets the backfill skip it
+   * for a cooldown instead of re-looking-it-up every run and burning provider quota. */
+  valueCheckedAt?: string;
 };
 
 /** Exact pipeline counts across the WHOLE database (not a sample). */
@@ -90,10 +94,14 @@ export interface HomeownerStore {
   pipelineStats(intervalDays: number): Promise<PipelineStats>;
   /** records whose last email is older than `intervalDays` (or never sent) and still subscribed, engaged contacts first; `limit` caps the working set */
   listDueForEmail(intervalDays: number, limit?: number): Promise<Homeowner[]>;
-  /** Eligible homeowners (NV ZIP, valid email) that have no estimate yet — the re-value backfill target. */
-  listNeedingValue(limit?: number): Promise<Homeowner[]>;
-  /** Count of eligible homeowners with no estimate — for a backfill cost preview. */
-  countNeedingValue(): Promise<number>;
+  /** Eligible homeowners (NV ZIP, valid email) with no estimate yet — the re-value
+   * backfill target. With `recheckCutoffIso`, also excludes homes whose last value
+   * attempt is MORE RECENT than the cutoff (so unvaluable homes aren't retried every run). */
+  listNeedingValue(limit?: number, recheckCutoffIso?: string): Promise<Homeowner[]>;
+  /** Count of eligible homeowners with no estimate (same recheck exclusion) — backfill cost preview. */
+  countNeedingValue(recheckCutoffIso?: string): Promise<number>;
+  /** Mark that we tried to value this home and couldn't — starts the recheck cooldown. */
+  markValueChecked(token: string): Promise<void>;
   upsert(h: Homeowner): Promise<Homeowner>;
   /** Bulk contact upsert for imports — preserves estimates/views/subscribed on conflict. */
   upsertContacts(records: Homeowner[]): Promise<void>;
@@ -256,16 +264,24 @@ const memoryStore: HomeownerStore = {
     });
     return limit && limit > 0 ? due.slice(0, limit) : due;
   },
-  async listNeedingValue(limit) {
+  async listNeedingValue(limit, recheckCutoffIso) {
     const out = [...mem.values()].filter(
-      (h) => (h.estimates?.length ?? 0) === 0 && isEligible({ email: h.email, state: h.state, zip: h.zip }),
+      (h) =>
+        (h.estimates?.length ?? 0) === 0 &&
+        isEligible({ email: h.email, state: h.state, zip: h.zip }) &&
+        !(recheckCutoffIso && h.valueCheckedAt && h.valueCheckedAt > recheckCutoffIso),
     );
     return limit && limit > 0 ? out.slice(0, limit) : out;
   },
-  async countNeedingValue() {
+  async countNeedingValue(recheckCutoffIso) {
     let n = 0;
     for (const h of mem.values()) {
-      if ((h.estimates?.length ?? 0) === 0 && isEligible({ email: h.email, state: h.state, zip: h.zip })) n++;
+      if (
+        (h.estimates?.length ?? 0) === 0 &&
+        isEligible({ email: h.email, state: h.state, zip: h.zip }) &&
+        !(recheckCutoffIso && h.valueCheckedAt && h.valueCheckedAt > recheckCutoffIso)
+      )
+        n++;
     }
     return n;
   },
@@ -319,6 +335,10 @@ const memoryStore: HomeownerStore = {
       if (!h.firstEmailedAt) h.firstEmailedAt = when;
       h.emailCount = (h.emailCount ?? 0) + 1;
     }
+  },
+  async markValueChecked(token) {
+    const h = mem.get(token);
+    if (h) h.valueCheckedAt = now();
   },
   async unsubscribe(token) {
     const h = mem.get(token);

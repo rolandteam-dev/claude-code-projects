@@ -11,6 +11,7 @@
     "offers:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/offers/selftest.mjs",
     "agent-lead:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/agent-lead/selftest.mjs",
     "distress:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/distress/selftest.mjs",
+    "revalue:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/revalue/selftest.mjs",
     "battr:dry": "node scripts/battr-audit.mjs --dry",
     "battr:sources": "node scripts/battr/sources.mjs --discover",
     "battr:census": "node scripts/battr/census.mjs",
