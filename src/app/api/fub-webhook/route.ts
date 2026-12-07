@@ -13,8 +13,10 @@ const MAX_IDS = 50;
  *
  * AgentLoft creates therolandteam.com leads with source TheRolandTeam.com, even
  * when the visitor came from a YouTube link. This handler checks the new
- * person's events and, when a YouTube utm or pixel referrer is already there,
- * sets source YouTube. The pixel often arrives a minute later; the cron at
+ * person's events and, when a YouTube utm (or, rarely, a pixel referrer) is
+ * already there, adds the tag "Switch Source to YouTube". Follow Up Boss
+ * ignores source on PUT, so a teammate changes the source by hand and then
+ * removes the tag. The pixel often arrives a minute later; the cron at
  * /api/cron/fub-source-fix rechecks the last 30 minutes.
  *
  * FUB signs the raw body (FUB-Signature = HMAC-SHA256 of base64(body), key is
@@ -65,7 +67,7 @@ export async function POST(req: Request) {
       const results = await fixPersonIds(ids, { apiKey, dry });
       const summary = summarize(results, dry);
       console.log(
-        `fub-source-fix: webhook checked=${summary.checked} updated=${summary.updated} wouldUpdate=${summary.wouldUpdate} noSignal=${summary.noSignal} errors=${summary.errors} dryRun=${summary.dryRun}`,
+        `fub-source-fix: webhook checked=${summary.checked} tagged=${summary.updated} wouldTag=${summary.wouldUpdate} noSignal=${summary.noSignal} errors=${summary.errors} dryRun=${summary.dryRun}`,
       );
     } catch (e) {
       console.error("fub-source-fix: webhook failed", e instanceof Error ? e.message : "error");

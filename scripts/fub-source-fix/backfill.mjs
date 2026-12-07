@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
  * Scan the last N days of Follow Up Boss people and report which
- * TheRolandTeam.com leads would be switched to source YouTube.
+ * TheRolandTeam.com leads would get the tag "Switch Source to YouTube".
+ * Follow Up Boss ignores source on PUT, so the tag is a to-do for a teammate
+ * who changes the source by hand and then removes it.
  *
- * Dry-run by default. --apply writes (source YouTube + tag "Auto Source: YouTube"),
- * even when FUB_SOURCE_FIX_DRY_RUN still has the live webhook and cron in dry-run.
- * The service env does not write until you turn it off; this flag is the manual override.
+ * Dry-run by default. --apply writes the tag only (mergeTags), even when
+ * FUB_SOURCE_FIX_DRY_RUN still has the live webhook and cron in dry-run.
+ * Calls are paced (BACKFILL_PACE_MS) and a 429 waits for Retry-After, then backs off.
  *
  *   npm run fub-source-fix:backfill -- --days 7
  *   npm run fub-source-fix:backfill -- --days 14 --apply
@@ -13,7 +15,7 @@
  * Needs FUB_API_KEY. Uses FUB_X_SYSTEM / FUB_X_SYSTEM_KEY the same way the site does.
  * Prints person ids only — no names, emails, or page URLs.
  */
-import { scanCreatedSince } from "../../src/lib/fubSourceFix/run.ts";
+import { BACKFILL_PACE_MS, scanCreatedSince } from "../../src/lib/fubSourceFix/run.ts";
 
 function arg(name) {
   const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -43,9 +45,9 @@ if (!apiKey) {
 }
 
 if (apply) {
-  console.log("fub-source-fix: APPLY writing source changes for this script only");
+  console.log("fub-source-fix: APPLY tagging matches for this script only");
 } else {
-  console.log("fub-source-fix: dry-run (pass --apply to write)");
+  console.log("fub-source-fix: dry-run (pass --apply to tag)");
 }
 
 const sinceMs = Date.now() - days * 24 * 60 * 60 * 1000;
@@ -53,6 +55,7 @@ const summary = await scanCreatedSince(sinceMs, {
   apiKey,
   dry: !apply,
   maxPages,
+  paceMs: BACKFILL_PACE_MS,
 });
 
 console.log(JSON.stringify({ days, ...summary }, null, 2));

@@ -1,7 +1,7 @@
 /**
- * Cron auth for the YouTube source fix. Vercel Cron sends
- * `Authorization: Bearer ${CRON_SECRET}`. A manual run may pass `?secret=`
- * instead. Both comparisons are constant-time. An unset secret refuses everyone.
+ * Cron auth for the YouTube tag. Vercel Cron sends
+ * `Authorization: Bearer ${CRON_SECRET}`. A query-string secret is not accepted:
+ * it would land in access logs. An unset secret refuses everyone.
  */
 import { createHash, timingSafeEqual } from "crypto";
 
@@ -11,11 +11,8 @@ function sha(value: string): Buffer {
 
 export function cronAuthorized(
   authorization: string | null | undefined,
-  querySecret: string | null | undefined,
   cronSecret: string | null | undefined,
 ): boolean {
   if (!cronSecret) return false;
-  const headerOk = timingSafeEqual(sha(authorization ?? ""), sha(`Bearer ${cronSecret}`));
-  const queryOk = timingSafeEqual(sha(querySecret ?? ""), sha(cronSecret));
-  return headerOk || queryOk;
+  return timingSafeEqual(sha(authorization ?? ""), sha(`Bearer ${cronSecret}`));
 }

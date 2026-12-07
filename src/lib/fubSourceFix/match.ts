@@ -3,8 +3,10 @@
  *
  * AgentLoft files every therolandteam.com lead as source "TheRolandTeam.com",
  * including visitors who arrived from a YouTube link. The YouTube signal is not
- * on the person: it is on an event pageUrl (`utm_source=youtube`) or, a little
- * later, on a pixel "Viewed Page" referrer (youtube.com / youtu.be).
+ * on the person: it is on an event pageUrl (`utm_source=youtube`) or, rarely,
+ * on a pixel "Viewed Page" referrer (youtube.com / youtu.be). Follow Up Boss
+ * only accepts `source` when the person is created, so a match adds the tag
+ * below and a teammate changes the source by hand.
  *
  * Signature check follows Follow Up Boss's webhook guide: HMAC-SHA256 of
  * base64(raw body), keyed with the X-System-Key, hex-encoded, compared to the
@@ -12,8 +14,13 @@
  */
 import { createHmac, timingSafeEqual } from "crypto";
 
+/** Source value we leave alone. Follow Up Boss will not change this on PUT. */
 export const YOUTUBE_SOURCE = "YouTube";
-export const YOUTUBE_TAG = "Auto Source: YouTube";
+/**
+ * One tag name. A teammate switches the source by hand, then removes the tag.
+ * Present on the person means the handoff is already queued.
+ */
+export const YOUTUBE_TAG = "Switch Source to YouTube";
 
 /** How far back the cron looks. The pixel often lands about a minute late. */
 export const RECENT_WINDOW_MS = 30 * 60 * 1000;
@@ -34,7 +41,7 @@ export type FubEvent = {
 
 export type SourceDecision =
   | { action: "update"; via: "utm" | "referrer" }
-  | { action: "skip"; reason: "already-youtube" | "not-agentloft" | "no-signal" };
+  | { action: "skip"; reason: "already-youtube" | "already-tagged" | "not-agentloft" | "no-signal" };
 
 export function isAgentLoftSource(source: string | null | undefined): boolean {
   if (typeof source !== "string") return false;
@@ -43,12 +50,25 @@ export function isAgentLoftSource(source: string | null | undefined): boolean {
 
 export function isYouTubeSource(source: string | null | undefined): boolean {
   if (typeof source !== "string") return false;
-  return source.trim().toLowerCase() === "youtube";
+  return source.trim().toLowerCase() === YOUTUBE_SOURCE.toLowerCase();
 }
 
-/** Only AgentLoft people who are not already YouTube need their events read. */
-export function shouldInspectEvents(source: string | null | undefined): boolean {
-  return isAgentLoftSource(source) && !isYouTubeSource(source);
+/** True when the handoff tag is already on the person. Comparison ignores case. */
+export function hasSwitchTag(tags: unknown): boolean {
+  if (!Array.isArray(tags)) return false;
+  const want = YOUTUBE_TAG.toLowerCase();
+  return tags.some((tag) => typeof tag === "string" && tag.trim().toLowerCase() === want);
+}
+
+/**
+ * Events are worth reading only for an AgentLoft person who is not already
+ * YouTube and does not already carry the handoff tag.
+ */
+export function shouldInspectEvents(
+  person: { source?: string | null; tags?: unknown } | null | undefined,
+): boolean {
+  if (!person || isYouTubeSource(person.source) || hasSwitchTag(person.tags)) return false;
+  return isAgentLoftSource(person.source);
 }
 
 /**
@@ -73,25 +93,31 @@ export function isPixelEvent(event: { type?: string | null } | null | undefined)
 }
 
 export function decideSourceFix(
-  person: { source?: string | null } | null | undefined,
+  person: { source?: string | null; tags?: unknown } | null | undefined,
   events: readonly FubEvent[] | null | undefined,
 ): SourceDecision {
   const source = person?.source;
   if (isYouTubeSource(source)) return { action: "skip", reason: "already-youtube" };
+  if (hasSwitchTag(person?.tags)) return { action: "skip", reason: "already-tagged" };
   if (!isAgentLoftSource(source)) return { action: "skip", reason: "not-agentloft" };
 
   let viaReferrer = false;
   for (const event of events ?? []) {
     if (eventHasYouTubeUtm(event)) return { action: "update", via: "utm" };
+    // The pixel referrer is a real signal, but Follow Up Boss rarely sends the
+    // field. The utm on pageUrl is the match that usually fires.
     if (isPixelEvent(event) && pixelReferrerIsYouTube(event)) viaReferrer = true;
   }
   if (viaReferrer) return { action: "update", via: "referrer" };
   return { action: "skip", reason: "no-signal" };
 }
 
-/** Body for PUT /v1/people/:id?mergeTags=true. mergeTags keeps every existing tag. */
-export function updatePayload(): { source: string; tags: string[] } {
-  return { source: YOUTUBE_SOURCE, tags: [YOUTUBE_TAG] };
+/**
+ * Body for PUT /v1/people/:id?mergeTags=true. Tags only: Follow Up Boss ignores
+ * `source` and `sourceUrl` on update. mergeTags keeps every existing tag.
+ */
+export function updatePayload(): { tags: string[] } {
+  return { tags: [YOUTUBE_TAG] };
 }
 
 /**

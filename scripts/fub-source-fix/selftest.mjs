@@ -23,7 +23,7 @@ import {
   verifyFubSignature,
   youtubeUtmInUrl,
 } from "../../src/lib/fubSourceFix/match.ts";
-import { fixPersonById, scanCreatedSince } from "../../src/lib/fubSourceFix/run.ts";
+import { BACKFILL_PACE_MS, FUB_RETRY_CAP_MS, fixPersonById, retryWaitMs, scanCreatedSince } from "../../src/lib/fubSourceFix/run.ts";
 
 const GUIDE =
   "https://therolandteam.com/moving-to-las-vegas-relocation-guide?utm_source=youtube";
@@ -219,9 +219,19 @@ test("any other source is never updated, even with a youtube utm", () => {
 test("already YouTube is skipped and events are not required", () => {
   const d = decideSourceFix({ source: "YouTube" }, [generalInquiry()]);
   assert.deepEqual(d, { action: "skip", reason: "already-youtube" });
-  assert.equal(shouldInspectEvents("YouTube"), false);
-  assert.equal(shouldInspectEvents("TheRolandTeam.com"), true);
-  assert.equal(shouldInspectEvents("Zillow"), false);
+  assert.equal(shouldInspectEvents({ source: "YouTube" }), false);
+  assert.equal(shouldInspectEvents({ source: "TheRolandTeam.com" }), true);
+  assert.equal(shouldInspectEvents({ source: "Zillow" }), false);
+});
+
+test("the handoff tag is not added again", () => {
+  const d = decideSourceFix(
+    { source: "TheRolandTeam.com", tags: ["Website", YOUTUBE_TAG] },
+    [generalInquiry()],
+  );
+  assert.deepEqual(d, { action: "skip", reason: "already-tagged" });
+  assert.equal(shouldInspectEvents({ source: "TheRolandTeam.com", tags: ["switch source to youtube"] }), false);
+  assert.equal(YOUTUBE_TAG, "Switch Source to YouTube");
 });
 
 test("utm wins when both signals are present", () => {
@@ -232,13 +242,13 @@ test("utm wins when both signals are present", () => {
   assert.deepEqual(d, { action: "update", via: "utm" });
 });
 
-test("update payload sets the YouTube source and merges the tag", () => {
-  assert.deepEqual(updatePayload(), {
-    source: YOUTUBE_SOURCE,
-    tags: [YOUTUBE_TAG],
-  });
-  assert.equal(YOUTUBE_SOURCE, "YouTube");
-  assert.equal(YOUTUBE_TAG, "Auto Source: YouTube");
+test("update payload is only the handoff tag", () => {
+  const body = updatePayload();
+  assert.deepEqual(body, { tags: [YOUTUBE_TAG] });
+  assert.equal(Object.keys(body).length, 1);
+  assert.equal("source" in body, false);
+  assert.equal(YOUTUBE_TAG, "Switch Source to YouTube");
+  assert.equal(isYouTubeSource(YOUTUBE_SOURCE), true);
 });
 
 test("signature is HMAC-SHA256 of base64(raw body) with the system key", () => {
@@ -301,14 +311,26 @@ test("recent-created window is the last 30 minutes", () => {
   assert.equal(isRecentCreated(null, now, windowMs), false);
 });
 
-test("cron auth accepts the bearer token or the secret query, and fails closed", () => {
-  assert.equal(cronAuthorized("Bearer correct-secret", null, "correct-secret"), true);
-  assert.equal(cronAuthorized(null, "correct-secret", "correct-secret"), true);
-  assert.equal(cronAuthorized("Bearer wrong", null, "correct-secret"), false);
-  assert.equal(cronAuthorized("Bearer correct-secret", "wrong", "correct-secret"), true);
-  assert.equal(cronAuthorized("Bearer correct-secret", null, ""), false);
-  assert.equal(cronAuthorized("Bearer correct-secret", null, undefined), false);
-  assert.equal(cronAuthorized("Bearer ", null, "correct-secret"), false);
+test("429 wait uses Retry-After, then a capped backoff", () => {
+  assert.equal(retryWaitMs("2", 0, 0), 2000);
+  assert.equal(retryWaitMs("0", 0, 0), 0);
+  assert.equal(retryWaitMs(null, 0, 0), 500);
+  assert.equal(retryWaitMs(null, 1, 0), 1000);
+  assert.equal(retryWaitMs(null, 2, 0), 2000);
+  assert.equal(retryWaitMs("not-a-date", 3, 0), 4000);
+  assert.equal(retryWaitMs("120", 0, 0), FUB_RETRY_CAP_MS);
+  assert.equal(FUB_RETRY_CAP_MS, 20_000);
+  assert.equal(retryWaitMs(new Date(10_000).toUTCString(), 0, 0), 10_000);
+});
+
+test("cron auth accepts only the bearer token", () => {
+  assert.equal(cronAuthorized("Bearer correct-secret", "correct-secret"), true);
+  assert.equal(cronAuthorized("correct-secret", "correct-secret"), false);
+  assert.equal(cronAuthorized("Bearer wrong", "correct-secret"), false);
+  assert.equal(cronAuthorized(null, "correct-secret"), false);
+  assert.equal(cronAuthorized("Bearer correct-secret", ""), false);
+  assert.equal(cronAuthorized("Bearer correct-secret", undefined), false);
+  assert.equal(cronAuthorized("Bearer ", "correct-secret"), false);
 });
 
 const NOW = Date.parse("2026-12-07T17:00:00Z");
@@ -328,7 +350,7 @@ function jsonResponse(body, status = 200) {
 
 /**
  * In-memory Follow Up Boss. Records every call. Serves the person, one events
- * page (or two when `next` is set), and accepts the source PUT.
+ * page (or two when `next` is set), and accepts the tag PUT.
  */
 function fakeFub({ person = AGENTLOFT_PERSON, events = [generalInquiry()], people = null, status = {} } = {}) {
   const calls = [];
@@ -385,13 +407,15 @@ test("dry-run logs the person id and does not PUT", async () => {
   assert.equal(calls.some((c) => c.method === "PUT"), false);
   const line = logs.join("\n");
   assert.match(line, /person=102019/);
+  assert.match(line, /would tag/);
   assert.match(line, /via=utm/);
+  assert.equal(line.includes("set source"), false);
   assert.equal(line.includes("therolandteam.com"), false);
   assert.equal(line.includes("utm_source"), false);
   assert.equal(line.includes("Robert"), false);
 });
 
-test("apply PUTs the YouTube source and merges the tag", async () => {
+test("apply PUTs only the tag", async () => {
   const { fetchImpl, calls } = fakeFub();
   const { opts } = runOpts(fetchImpl, { dry: false });
   const result = await fixPersonById("102019", opts);
@@ -399,7 +423,87 @@ test("apply PUTs the YouTube source and merges the tag", async () => {
   const put = calls.find((c) => c.method === "PUT");
   assert.ok(put, "expected a PUT");
   assert.match(put.href, /\/v1\/people\/102019\?mergeTags=true/);
-  assert.deepEqual(JSON.parse(put.body), { source: "YouTube", tags: ["Auto Source: YouTube"] });
+  const body = JSON.parse(put.body);
+  assert.deepEqual(body, { tags: ["Switch Source to YouTube"] });
+  assert.equal(Object.keys(body).length, 1);
+  assert.equal("source" in body, false);
+});
+
+test("an existing tag is not written again", async () => {
+  const { fetchImpl, calls } = fakeFub({
+    person: { ...AGENTLOFT_PERSON, tags: ["Website", "Switch Source to YouTube"] },
+  });
+  const { opts } = runOpts(fetchImpl, { dry: false });
+  const result = await fixPersonById("102019", opts);
+  assert.equal(result.reason, "already-tagged");
+  assert.equal(result.wrote, false);
+  assert.equal(calls.some((c) => c.method === "PUT"), false);
+  assert.equal(calls.some((c) => c.href.includes("/v1/events")), false);
+});
+
+test("a 429 waits for Retry-After and then tags", async () => {
+  let eventCalls = 0;
+  const sleeps = [];
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method || "GET";
+    calls.push({ method, body: init.body ? String(init.body) : null });
+    if (u.pathname === "/v1/people/102019" && method === "GET") return jsonResponse(AGENTLOFT_PERSON);
+    if (u.pathname === "/v1/events") {
+      eventCalls++;
+      if (eventCalls === 1) return new Response("slow", { status: 429, headers: { "Retry-After": "0" } });
+      return jsonResponse({ events: [generalInquiry()], _metadata: {} });
+    }
+    if (method === "PUT") return jsonResponse({ id: 102019 });
+    return jsonResponse({ error: "unexpected" }, 500);
+  };
+  const { opts } = runOpts(fetchImpl, {
+    dry: false,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+  const result = await fixPersonById("102019", opts);
+  assert.equal(result.wrote, true);
+  assert.deepEqual(sleeps, [0]);
+  const put = calls.find((c) => c.method === "PUT");
+  assert.deepEqual(JSON.parse(put.body), { tags: ["Switch Source to YouTube"] });
+});
+
+test("a 429 without Retry-After backs off, then gives up", async () => {
+  const sleeps = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method || "GET";
+    if (u.pathname === "/v1/people/102019" && method === "GET") return jsonResponse(AGENTLOFT_PERSON);
+    return new Response("", { status: 429 });
+  };
+  const { opts } = runOpts(fetchImpl, {
+    dry: false,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+  const result = await fixPersonById("102019", opts);
+  assert.equal(result.reason, "events");
+  assert.equal(result.wrote, false);
+  assert.deepEqual(sleeps, [500, 1000, 2000, 4000, 8000]);
+});
+
+test("the backfill pace waits before each Follow Up Boss call", async () => {
+  const sleeps = [];
+  const { fetchImpl } = fakeFub();
+  const { opts } = runOpts(fetchImpl, {
+    dry: true,
+    paceMs: BACKFILL_PACE_MS,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+  await fixPersonById("102019", opts);
+  assert.equal(BACKFILL_PACE_MS, 250);
+  assert.deepEqual(sleeps, [BACKFILL_PACE_MS, BACKFILL_PACE_MS]);
 });
 
 test("another source is not read for events and is not written", async () => {

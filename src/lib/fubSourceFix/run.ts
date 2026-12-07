@@ -1,7 +1,10 @@
 /**
- * Follow Up Boss reads and the one write that retags an AgentLoft lead as YouTube.
- * Callers pass `dry: true` to log the person id and skip the PUT. Nothing here
- * logs a name, email, phone, or page URL.
+ * Follow Up Boss reads and the one write that tags an AgentLoft lead for a
+ * hand source change. Callers pass `dry: true` to log the person id and skip
+ * the PUT. Nothing here logs a name, email, phone, or page URL.
+ *
+ * 429s honor Retry-After, then exponential backoff. The backfill also waits
+ * between calls so a multi-day scan does not trip the limit in the first place.
  */
 import { FUB_BASE, fubHeaders } from "@/lib/homeowners/fubMap";
 import {
@@ -12,10 +15,27 @@ import {
   type FubEvent,
 } from "./match";
 
+/** Pause between Follow Up Boss calls during a multi-day backfill. */
+export const BACKFILL_PACE_MS = 250;
+/** Cap a single 429 wait so a cron invocation can still finish. */
+export const FUB_RETRY_CAP_MS = 20_000;
+const MAX_RETRIES = 5;
+const BACKOFF_BASE_MS = 500;
+
 export type FixResult = {
   personId: string;
   action: "update" | "skip" | "error";
-  reason?: "already-youtube" | "not-agentloft" | "no-signal" | "missing" | "events" | "put" | "person" | "not-configured" | "bad-id";
+  reason?:
+    | "already-youtube"
+    | "already-tagged"
+    | "not-agentloft"
+    | "no-signal"
+    | "missing"
+    | "events"
+    | "put"
+    | "person"
+    | "not-configured"
+    | "bad-id";
   via?: "utm" | "referrer";
   wrote: boolean;
 };
@@ -28,6 +48,7 @@ export type FixSummary = {
   wouldUpdate: number;
   noSignal: number;
   alreadyYouTube: number;
+  alreadyTagged: number;
   otherSource: number;
   errors: number;
   truncated: boolean;
@@ -44,6 +65,10 @@ export type RunOptions = {
   nowMs?: number;
   windowMs?: number;
   maxPages?: number;
+  /** Wait this long before each Follow Up Boss call. The backfill sets it. */
+  paceMs?: number;
+  /** Test hook. Production sleeps for real. */
+  sleep?: (ms: number) => Promise<void>;
 };
 
 type FubPerson = {
@@ -75,6 +100,7 @@ export function summarize(results: FixResult[], dryRun: boolean, extra?: { trunc
     wouldUpdate: results.filter((r) => r.action === "update" && !r.wrote).length,
     noSignal: results.filter((r) => r.reason === "no-signal").length,
     alreadyYouTube: results.filter((r) => r.reason === "already-youtube").length,
+    alreadyTagged: results.filter((r) => r.reason === "already-tagged").length,
     otherSource: results.filter((r) => r.reason === "not-agentloft").length,
     errors: results.filter((r) => r.action === "error").length,
     truncated: extra?.truncated ?? false,
@@ -191,7 +217,7 @@ export async function scanRecent(opts: RunOptions): Promise<FixSummary> {
 
 async function fixPersonRecord(personId: string, person: FubPerson, opts: RunOptions): Promise<FixResult> {
   const log = opts.log ?? defaultLog;
-  if (!shouldInspectEvents(person.source)) {
+  if (!shouldInspectEvents(person)) {
     const decision = decideSourceFix(person, []);
     return {
       personId,
@@ -214,7 +240,7 @@ async function fixPersonRecord(personId: string, person: FubPerson, opts: RunOpt
   }
 
   if (opts.dry) {
-    log(`fub-source-fix: dry-run person=${personId} would set source YouTube via=${decision.via}`);
+    log(`fub-source-fix: dry-run person=${personId} would tag via=${decision.via}`);
     return { personId, action: "update", via: decision.via, wrote: false };
   }
 
@@ -236,7 +262,7 @@ async function fixPersonRecord(personId: string, person: FubPerson, opts: RunOpt
     return { personId, action: "error", reason: "put", via: decision.via, wrote: false };
   }
   await discard(res);
-  log(`fub-source-fix: updated person=${personId} set source YouTube via=${decision.via}`);
+  log(`fub-source-fix: tagged person=${personId} via=${decision.via}`);
   return { personId, action: "update", via: decision.via, wrote: true };
 }
 
@@ -270,11 +296,46 @@ async function fubFetch(opts: RunOptions, url: string, init?: RequestInit): Prom
   if (parsed.origin !== allowed) throw new Error("refused non-FUB URL");
   const headers = fubHeaders(opts.apiKey, init?.body ? { "Content-Type": "application/json" } : undefined);
   const fetchImpl = opts.fetchImpl ?? fetch;
-  return fetchImpl(url, { method: init?.method ?? "GET", headers, body: init?.body });
+  const sleep = opts.sleep ?? defaultSleep;
+  const log = opts.log ?? defaultLog;
+  const pace = opts.paceMs ?? 0;
+  if (pace > 0) await sleep(pace);
+
+  let last: Response | null = null;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const res = await fetchImpl(url, { method: init?.method ?? "GET", headers, body: init?.body });
+    if (res.status !== 429) return res;
+    last = res;
+    if (attempt === MAX_RETRIES) return res;
+    const wait = retryWaitMs(res.headers.get("retry-after"), attempt);
+    await discard(res);
+    log("fub-source-fix: 429 retrying");
+    await sleep(wait);
+  }
+  return last ?? new Response(null, { status: 429 });
+}
+
+/**
+ * How long to wait after a 429. A numeric Retry-After is seconds. An HTTP-date
+ * Retry-After is an absolute time. Anything else uses exponential backoff.
+ * The result is capped so one wait cannot consume a whole cron invocation.
+ */
+export function retryWaitMs(retryAfter: string | null, attempt: number, nowMs = Date.now()): number {
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, FUB_RETRY_CAP_MS);
+    const when = Date.parse(retryAfter);
+    if (Number.isFinite(when)) return Math.min(Math.max(0, when - nowMs), FUB_RETRY_CAP_MS);
+  }
+  return Math.min(BACKOFF_BASE_MS * 2 ** attempt, FUB_RETRY_CAP_MS);
 }
 
 function defaultLog(line: string) {
   console.log(line);
+}
+
+function defaultSleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
 async function discard(res: Response) {
