@@ -88,6 +88,71 @@ Remarketing flow this enables: email/text your FUB database → contact clicks a
 link to the site → pixel attributes their browsing to their FUB record → FUB
 notifies the assigned agent and triggers any Action Plans / pond routing.
 
+## YouTube source fix (AgentLoft)
+
+AgentLoft creates every therolandteam.com person with source `TheRolandTeam.com`,
+including someone who opened Mike's YouTube link
+(`…/moving-to-las-vegas-relocation-guide?utm_source=youtube`). The utm is only
+on the event: the AgentLoft **General Inquiry** `pageUrl`. A pixel **Viewed
+Page** can also carry a `youtube.com` / `youtu.be` referrer, sometimes about a
+minute later and backdated. That referrer branch is kept, but Follow Up Boss
+rarely sends the field, so the utm is the signal that usually matches.
+
+Follow Up Boss only stores `source` and `sourceUrl` at creation. `PUT /v1/people`
+ignores both, so this does not try to change the source. A match adds the tag
+`Switch Source to YouTube` (`mergeTags=true`, body `{ tags: ["Switch Source to YouTube"] }`
+and nothing else). A teammate changes the source by hand and then removes the
+tag. The tag name is the constant `YOUTUBE_TAG`. Someone whose source is already
+`YouTube`, or who already has the tag, is skipped.
+
+`POST /api/fub-webhook` takes FUB's `peopleCreated` webhook. It checks
+`FUB-Signature` (HMAC-SHA256 of base64(raw body), key `FUB_X_SYSTEM_KEY` — see
+[FUB's webhook guide](https://docs.followupboss.com/reference/webhooks-guide)),
+answers 200, then reads that person. It only continues when `source` is
+`TheRolandTeam.com` (also `therolandteam.com`). Any other source is left alone.
+A YouTube signal is `utm_source` starting with `youtube` (so `youtube`,
+`YouTube`, `youtube_shorts`) on `pageUrl` or the property URL, or a Viewed Page
+referrer whose host is `youtube.com`, `youtu.be`, or a subdomain such as
+`www.youtube.com` or `m.youtube.com`.
+
+The pixel is often late, and a Vercel function has no durable timer. The cron
+`GET /api/cron/fub-source-fix` (every 5 minutes) rechecks people created in the
+last 30 minutes (`GET /v1/people?sort=-created&limit=100`) with the same rules.
+Auth is `Authorization: Bearer ${CRON_SECRET}` only. A `?secret=` query is not
+accepted. A Follow Up Boss 429 waits for `Retry-After`, then backs off.
+
+**Dry-run is the default.** Nothing is written until `FUB_SOURCE_FIX_DRY_RUN`
+is `0`, `false`, `off`, or `no`. Unset and `1` only log `person=<id>` and
+`would tag`.
+
+| Variable | Purpose |
+| --- | --- |
+| `FUB_API_KEY` | Already used by the rest of the CRM calls. Required for the read and the PUT. |
+| `FUB_X_SYSTEM` / `FUB_X_SYSTEM_KEY` | Same system identity as the other FUB calls. The system key verifies `FUB-Signature` and is required to register the webhook. |
+| `FUB_SOURCE_FIX_DRY_RUN` | Write switch for the webhook and the cron. Default dry. Set `0` to tag. |
+| `CRON_SECRET` | Already used by the other crons. Sent as a Bearer token on `/api/cron/fub-source-fix`. |
+
+```bash
+npm run fub-source-fix:test          # matcher, signature, tag-only PUT, 429, no network
+npm run fub-source-fix:backfill -- --days 7          # report only, paced
+npm run fub-source-fix:backfill -- --days 7 --apply  # add the tag; overrides the dry-run env for this process
+```
+
+The backfill waits 250ms between Follow Up Boss calls and retries 429s the same
+way the cron does.
+
+Register the webhook once (this is not run by deploys). It POSTs `/v1/webhooks`
+with the same `X-System` header the site already sends, to
+`https://app.therolandteam.com/api/fub-webhook`:
+
+```bash
+node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/fub-source-fix/register-webhook.mjs --list
+node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/fub-source-fix/register-webhook.mjs --register
+node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/fub-source-fix/register-webhook.mjs --delete <id>
+```
+
+Logs and the backfill report contain person ids only.
+
 ## Lead sweep engine (internal Battr)
 
 A daily audit of the FUB database that finds leads the assigned agent has gone
