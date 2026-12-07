@@ -11,6 +11,7 @@
     { "path": "/api/cron/distress-push", "schedule": "0 15 * * 1-5" },
     { "path": "/api/cron/distress-code-sync", "schedule": "30 15 * * 0" },
     { "path": "/api/cron/revalue-backfill", "schedule": "45 11 * * *" },
-    { "path": "/api/cron/battr-trigger", "schedule": "0 3 * * *" }
+    { "path": "/api/cron/battr-trigger", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/fub-source-fix", "schedule": "*/5 * * * *" }
   ]
 }
