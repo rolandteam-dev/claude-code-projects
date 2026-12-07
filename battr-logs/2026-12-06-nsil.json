@@ -1,0 +1,119 @@
+{
+  "runId": "2026-12-06-nsil",
+  "timestamp": "2026-12-07T03:05:44.591Z",
+  "dry": false,
+  "sweeps": [],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 101431,
+      "name": "Rini Blackmer",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1503767,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 56430,
+      "name": "Michelle Ponce",
+      "owner": "Sylvia Landa",
+      "source": "ISA Transfer",
+      "noteId": 1503768,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 82245,
+      "name": "Alexandros Gkikas",
+      "owner": "Kenny Chung",
+      "source": "my +plus leads",
+      "noteId": 1503769,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 84788,
+      "name": "Zhao He",
+      "owner": "Kenny Chung",
+      "source": "my +plus leads",
+      "noteId": 1503770,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101126,
+      "name": "Tadamichi Tayama",
+      "owner": "Patty Cierley",
+      "source": "zbuyer.com",
+      "noteId": 1503771,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101379,
+      "name": "Oscar CARIAS",
+      "owner": "Kenny Chung",
+      "source": "zbuyer.com",
+      "noteId": 1503772,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 58902,
+      "name": "Sean White",
+      "owner": "Anthony Ma",
+      "source": "Zillow.com",
+      "noteId": 1503773,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99512,
+      "name": "Esequiel Anaya",
+      "owner": "Nik Sharapov",
+      "source": "zbuyer.com",
+      "noteId": 1503774,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101978,
+      "name": "Latwanshree Kidd",
+      "owner": "Anthony Ma",
+      "source": "Ylopo LSA",
+      "noteId": 1503775,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101995,
+      "name": "Armonee Ricketts",
+      "owner": "Jason Shawver",
+      "source": "Zillow Preferred",
+      "noteId": 1503776,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    }
+  ]
+}
