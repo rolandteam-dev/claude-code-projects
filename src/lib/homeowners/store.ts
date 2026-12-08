@@ -148,6 +148,14 @@ export interface HomeownerStore {
   claimEngagementTask(token: string, cooldownDays: number): Promise<boolean>;
   /** Drop a claim so the next view can retry after a failed task create. */
   releaseEngagementTask(token: string): Promise<void>;
+  /**
+   * Next Follow Up Boss user in the pond / unassigned rotation. `userIds` is
+   * the ring, in order. One counter increment per call, so concurrent callers
+   * take distinct slots. An empty list returns null and does not move it.
+   */
+  nextEngagementPondUser(userIds: number[]): Promise<number | null>;
+  /** Remember which user received this homeowner's latest hot-engagement task. */
+  recordEngagementTaskAssignee(token: string, userId: number): Promise<void>;
 }
 
 /** Calendar day in Las Vegas time (YYYY-MM-DD) — the daily send budget resets at local midnight. */
@@ -230,6 +238,10 @@ const sellerSends = new Map<string, number>();
 const sellerPeople = new Set<string>();
 /** token → epoch ms of the last hot-engagement task claim. */
 const engagementClaims = new Map<string, number>();
+/** token → FUB user id that received the latest hot-engagement task. */
+const engagementAssignees = new Map<string, number>();
+/** Slots handed out by the in-memory pond rotation. Not durable. */
+let engagementPondSeq = 0;
 // Tokens hard-deleted by an admin: the FUB import (upsertContacts) skips these so
 // a permanently-deleted contact is not re-created by the next sync.
 const blockedTokens = new Set<string>();
@@ -405,6 +417,17 @@ const memoryStore: HomeownerStore = {
   },
   async releaseEngagementTask(token) {
     engagementClaims.delete(token);
+    engagementAssignees.delete(token);
+  },
+  async nextEngagementPondUser(userIds) {
+    if (!userIds.length) return null;
+    const index = engagementPondSeq;
+    engagementPondSeq += 1;
+    return pondUserAt(userIds, index);
+  },
+  async recordEngagementTaskAssignee(token, userId) {
+    if (!token || !Number.isInteger(userId) || userId <= 0) return;
+    engagementAssignees.set(token, userId);
   },
 };
 
@@ -421,6 +444,14 @@ export function engagementClaimAllowed(
   if (lastClaimedAtMs == null) return true;
   const days = Number.isFinite(cooldownDays) && cooldownDays > 0 ? cooldownDays : 14;
   return nowMs - lastClaimedAtMs >= days * 86_400_000;
+}
+
+/** User at `zeroBasedIndex` in a rotation ring. An empty ring returns null. */
+export function pondUserAt(userIds: readonly number[], zeroBasedIndex: number): number | null {
+  if (!userIds.length) return null;
+  const n = userIds.length;
+  const i = ((Math.trunc(zeroBasedIndex) % n) + n) % n;
+  return userIds[i] ?? null;
 }
 
 /**

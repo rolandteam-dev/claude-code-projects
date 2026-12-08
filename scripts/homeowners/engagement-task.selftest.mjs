@@ -7,15 +7,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  agentAlertsEnabled,
+  engagementAlertDelivery,
+  notifyEngagementAssignee,
+} from "../../src/lib/homeowners/agentAlert.ts";
+import {
+  engagementAssigneeSource,
   engagementCooldownDays,
   engagementTaskFallbackUserId,
   engagementTaskMinScore,
   engagementTaskName,
+  engagementTaskPondUserIds,
   engagementTasksEnabled,
+  fubPeopleSearchParams,
   maybeCreateEngagementTask,
+  parseFubPerson,
   scoreWithCurrentView,
 } from "../../src/lib/homeowners/engagementTask.ts";
-import { engagementClaimAllowed, pacificDay } from "../../src/lib/homeowners/store.ts";
+import { engagementClaimAllowed, pacificDay, pondUserAt } from "../../src/lib/homeowners/store.ts";
 
 const DAY = 86_400_000;
 let passed = 0;
@@ -61,8 +70,18 @@ function hot(overrides = {}) {
 }
 
 function harness(overrides = {}) {
-  const calls = { claim: 0, release: 0, resolve: 0, create: 0, tasks: [] };
+  const calls = {
+    claim: 0,
+    release: 0,
+    resolve: 0,
+    create: 0,
+    pond: 0,
+    tasks: [],
+    recorded: [],
+    notified: [],
+  };
   const claims = new Map();
+  let pondSeq = 0;
   const env = {
     ENGAGEMENT_TASK_ENABLED: "true",
     FUB_API_KEY: "test-key",
@@ -94,6 +113,19 @@ function harness(overrides = {}) {
       if (overrides.createThrows) throw new Error("network");
       if (overrides.createOk === false) return { ok: false, reason: "fub_500" };
       return { ok: true };
+    },
+    async nextPondUser(userIds) {
+      calls.pond++;
+      const id = userIds[pondSeq % userIds.length];
+      pondSeq += 1;
+      return id;
+    },
+    async recordAssignee(token, userId) {
+      calls.recorded.push({ token, userId });
+    },
+    async notifyAssignee(_homeowner, info) {
+      calls.notified.push(info);
+      if (overrides.notifyThrows) throw new Error("email");
     },
   };
   return { calls, claims, deps };
@@ -161,6 +193,9 @@ const tests = [
     assert.match(task.name, /Ryan Hamilton/);
     assert.match(task.name, /score 100/);
     assert.match(task.name, /1281 Corista Dr, Henderson/);
+    assert.equal(h.calls.notified.length, 0);
+    assert.equal(h.calls.pond, 0);
+    assert.deepEqual(h.calls.recorded, [{ token: "tok-ryan", userId: 7 }]);
   }),
 
   test("a second view inside the cooldown does not create another task", async () => {
@@ -270,6 +305,269 @@ const tests = [
     const src = readFileSync(new URL("../../src/app/api/dashboard/view/route.ts", import.meta.url), "utf8");
     assert.match(src, /const priorViews = \[\.\.\.\(homeowner\?\.views \?\? \[\]\)\]/);
     assert.match(src, /maybeCreateEngagementTask\(\{ \.\.\.homeowner, views: priorViews \}\)/);
+    assert.doesNotMatch(src, /notifyAssignedAgent/);
+    assert.match(src, /sendHomeownerActivity\("repeat-viewer", homeowner\)/);
+  }),
+
+  test("pond membership is assignedPondId, and the list search includes pond leads", () => {
+    const pond = parseFubPerson({ id: 5, assignedUserId: 7, assignedPondId: 3 });
+    assert.equal(pond?.inPond, true);
+    assert.equal(pond?.assignedUserId, 7);
+    assert.equal(parseFubPerson({ id: 5, assignedUserId: 7 })?.inPond, false);
+    assert.equal(parseFubPerson({ id: 5 })?.assignedUserId, undefined);
+    assert.equal(parseFubPerson({ id: 5, assignedPondId: 0 })?.inPond, false);
+    assert.equal(parseFubPerson(null), null);
+    const q = fubPeopleSearchParams("a@b.com");
+    assert.equal(q.get("includePonds"), "1");
+    assert.match(q.get("fields") ?? "", /assignedPondId/);
+    assert.equal(q.get("email"), "a@b.com");
+  }),
+
+  test("rotation index walks the env order and wraps", () => {
+    // 118 then 116 is the operator's rotation, passed in as env data.
+    assert.deepEqual(engagementTaskPondUserIds({ ENGAGEMENT_TASK_POND_USER_IDS: "118, 116" }), [118, 116]);
+    assert.deepEqual(engagementTaskPondUserIds({ ENGAGEMENT_TASK_POND_USER_IDS: "118,nope,0,116" }), [118, 116]);
+    assert.deepEqual(engagementTaskPondUserIds({}), []);
+    assert.equal(pondUserAt([118, 116], 0), 118);
+    assert.equal(pondUserAt([118, 116], 1), 116);
+    assert.equal(pondUserAt([118, 116], 2), 118);
+    assert.equal(pondUserAt([], 0), null);
+    assert.equal(
+      engagementAssigneeSource({ inPond: true, assignedUserId: 7 }, { ENGAGEMENT_TASK_POND_USER_IDS: "118,116" }),
+      "rotate",
+    );
+    assert.equal(
+      engagementAssigneeSource({ assignedUserId: 7 }, { ENGAGEMENT_TASK_POND_USER_IDS: "118,116" }),
+      "assigned",
+    );
+    assert.equal(engagementAssigneeSource({ inPond: true, assignedUserId: 7 }, {}), "none");
+    assert.equal(engagementAssigneeSource({}, { ENGAGEMENT_TASK_FALLBACK_USER_ID: "15" }), "fallback");
+  }),
+
+  test("a pond lead alternates the rotation even when an agent id is set", async () => {
+    const h = harness({
+      person: { id: 42, assignedUserId: 7, inPond: true },
+      env: { ENGAGEMENT_TASK_POND_USER_IDS: "118,116", AGENT_ALERTS_ENABLED: "true" },
+    });
+    const ids = [];
+    for (const token of ["t1", "t2", "t3"]) {
+      const result = await maybeCreateEngagementTask(hot({ token }), h.deps);
+      assert.deepEqual(result, { created: true });
+      ids.push(h.calls.tasks.at(-1).assignedUserId);
+    }
+    assert.deepEqual(ids, [118, 116, 118]);
+    assert.deepEqual(
+      h.calls.notified.map((n) => n.userId),
+      [118, 116, 118],
+    );
+    assert.deepEqual(
+      h.calls.recorded.map((r) => r.userId),
+      [118, 116, 118],
+    );
+    assert.equal(h.calls.pond, 3);
+  }),
+
+  test("an unassigned lead uses the rotation, not the single fallback", async () => {
+    const h = harness({
+      person: { id: 42 },
+      env: { ENGAGEMENT_TASK_POND_USER_IDS: "118,116", ENGAGEMENT_TASK_FALLBACK_USER_ID: "15" },
+    });
+    await maybeCreateEngagementTask(hot({ token: "u1" }), h.deps);
+    await maybeCreateEngagementTask(hot({ token: "u2" }), h.deps);
+    assert.deepEqual(
+      h.calls.tasks.map((t) => t.assignedUserId),
+      [118, 116],
+    );
+    assert.equal(h.calls.pond, 2);
+  }),
+
+  test("an assigned lead who is not in a pond stays with that agent", async () => {
+    const h = harness({
+      person: { id: 42, assignedUserId: 7, inPond: false },
+      env: { ENGAGEMENT_TASK_POND_USER_IDS: "118,116", AGENT_ALERTS_ENABLED: "true" },
+    });
+    const result = await maybeCreateEngagementTask(hot(), h.deps);
+    assert.deepEqual(result, { created: true });
+    assert.equal(h.calls.tasks[0].assignedUserId, 7);
+    assert.equal(h.calls.notified[0].userId, 7);
+    assert.equal(h.calls.pond, 0);
+  }),
+
+  test("an empty rotation list falls back to ENGAGEMENT_TASK_FALLBACK_USER_ID", async () => {
+    const h = harness({
+      person: { id: 42, assignedUserId: 7, inPond: true },
+      env: { ENGAGEMENT_TASK_POND_USER_IDS: " , nope ", ENGAGEMENT_TASK_FALLBACK_USER_ID: "15" },
+    });
+    const result = await maybeCreateEngagementTask(hot(), h.deps);
+    assert.equal(result.created, true);
+    assert.equal(h.calls.tasks[0].assignedUserId, 15);
+    assert.equal(h.calls.pond, 0);
+  }),
+
+  test("a pond lead with no rotation list and no fallback is skipped", async () => {
+    const h = harness({ person: { id: 42, assignedUserId: 7, inPond: true } });
+    const result = await maybeCreateEngagementTask(hot(), h.deps);
+    assert.deepEqual(result, { created: false, reason: "no_assignee" });
+    assert.equal(h.calls.create, 0);
+    assert.equal(h.calls.release, 1);
+    assert.equal(h.calls.notified.length, 0);
+  }),
+
+  test("the cooldown covers the task and the email together", async () => {
+    const h = harness({ env: { AGENT_ALERTS_ENABLED: "true" } });
+    await maybeCreateEngagementTask(hot(), h.deps);
+    await maybeCreateEngagementTask(hot(), h.deps);
+    assert.equal(h.calls.create, 1);
+    assert.equal(h.calls.notified.length, 1);
+  }),
+
+  test("a failed task does not email and releases the claim", async () => {
+    const h = harness({ createOk: false, env: { AGENT_ALERTS_ENABLED: "true" } });
+    const result = await maybeCreateEngagementTask(hot(), h.deps);
+    assert.deepEqual(result, { created: false, reason: "fub_error" });
+    assert.equal(h.calls.notified.length, 0);
+    assert.equal(h.calls.release, 1);
+    assert.equal(h.calls.recorded.length, 0);
+  }),
+
+  test("an email failure does not release the task claim", async () => {
+    const h = harness({
+      notifyThrows: true,
+      env: { AGENT_ALERTS_ENABLED: "true" },
+    });
+    const result = await maybeCreateEngagementTask(hot(), h.deps);
+    assert.deepEqual(result, { created: true });
+    assert.equal(h.calls.release, 0);
+    assert.equal(h.claims.size, 1);
+    assert.equal(h.calls.notified.length, 1);
+  }),
+
+  test("the rotation counter is one atomic upsert and the assignee is stored on the claim", () => {
+    const src = readFileSync(new URL("../../src/lib/homeowners/postgres.ts", import.meta.url), "utf8");
+    assert.match(src, /CREATE TABLE IF NOT EXISTS homeowner_engagement_rotation/);
+    assert.match(src, /ON CONFLICT \(id\) DO UPDATE/);
+    assert.match(src, /SET seq = homeowner_engagement_rotation\.seq \+ 1/);
+    assert.match(src, /RETURNING seq/);
+    assert.match(src, /ADD COLUMN IF NOT EXISTS assigned_user_id/);
+    assert.match(src, /pondUserAt\(userIds, seq - 1\)/);
+  }),
+
+  test("AGENT_ALERT_TO is a CC, or the recipient when the user has no email", () => {
+    assert.equal(agentAlertsEnabled({}), false);
+    assert.equal(agentAlertsEnabled({ AGENT_ALERTS_ENABLED: "true" }), true);
+    assert.equal(agentAlertsEnabled({ AGENT_ALERTS_ENABLED: "TRUE" }), false);
+    assert.deepEqual(engagementAlertDelivery("karen@example.com", "owner@example.com"), {
+      to: "karen@example.com",
+      cc: ["owner@example.com"],
+    });
+    assert.deepEqual(engagementAlertDelivery("", "a@example.com, b@example.com"), {
+      to: "a@example.com",
+      cc: ["b@example.com"],
+    });
+    assert.equal(engagementAlertDelivery("", ""), null);
+    assert.deepEqual(engagementAlertDelivery("karen@example.com", "karen@example.com"), {
+      to: "karen@example.com",
+      cc: [],
+    });
+  }),
+
+  test("engagement email goes to the task user and CCs AGENT_ALERT_TO", async () => {
+    const sent = [];
+    const result = await notifyEngagementAssignee(
+      hot(),
+      { userId: 118, personId: 42, score: 100 },
+      {
+        env: { AGENT_ALERTS_ENABLED: "true", AGENT_ALERT_TO: "owner@example.com", RESEND_API_KEY: "rk" },
+        async lookupUser(id) {
+          assert.equal(id, 118);
+          return { email: "karen@example.com", name: "Karen V" };
+        },
+        async send(msg) {
+          sent.push(msg);
+          return { ok: true };
+        },
+      },
+    );
+    assert.deepEqual(result, { sent: true });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "karen@example.com");
+    assert.deepEqual(sent[0].cc, ["owner@example.com"]);
+    assert.match(sent[0].subject, /Hot homeowner — score 100/);
+    assert.match(sent[0].text, /Karen V/);
+    assert.match(sent[0].text, /score \(100\)|score 100|Reached a hot engagement score \(100\)/);
+  }),
+
+  test("engagement email uses AGENT_ALERT_TO when the user has no email", async () => {
+    const sent = [];
+    const result = await notifyEngagementAssignee(
+      hot(),
+      { userId: 116, personId: 42, score: 80 },
+      {
+        env: { AGENT_ALERTS_ENABLED: "true", AGENT_ALERT_TO: "a@example.com, b@example.com" },
+        async lookupUser() {
+          return { email: "", name: "Resty" };
+        },
+        async send(msg) {
+          sent.push(msg);
+          return { ok: true };
+        },
+      },
+    );
+    assert.deepEqual(result, { sent: true });
+    assert.equal(sent[0].to, "a@example.com");
+    assert.deepEqual(sent[0].cc, ["b@example.com"]);
+    assert.match(sent[0].text, /Resty/);
+  }),
+
+  test("engagement email stays off unless AGENT_ALERTS_ENABLED is exactly true", async () => {
+    let lookups = 0;
+    const result = await notifyEngagementAssignee(
+      hot(),
+      { userId: 116, personId: 1, score: 80 },
+      {
+        env: { AGENT_ALERTS_ENABLED: "TRUE", AGENT_ALERT_TO: "a@example.com", RESEND_API_KEY: "rk" },
+        async lookupUser() {
+          lookups++;
+          return { email: "x@example.com", name: "X" };
+        },
+        async send() {
+          throw new Error("should not send");
+        },
+      },
+    );
+    assert.deepEqual(result, { sent: false, reason: "disabled" });
+    assert.equal(lookups, 0);
+  }),
+
+  test("engagement email with no address is skipped", async () => {
+    const result = await notifyEngagementAssignee(
+      hot(),
+      { userId: 116, personId: 1, score: 80 },
+      {
+        env: { AGENT_ALERTS_ENABLED: "true", RESEND_API_KEY: "rk" },
+        async lookupUser() {
+          return { email: "", name: "" };
+        },
+        async send() {
+          throw new Error("should not send");
+        },
+      },
+    );
+    assert.deepEqual(result, { sent: false, reason: "no_recipient" });
+  }),
+
+  test("engagement email without Resend does not throw", async () => {
+    const result = await notifyEngagementAssignee(
+      hot(),
+      { userId: 1, personId: 2, score: 80 },
+      {
+        env: { AGENT_ALERTS_ENABLED: "true" },
+        async lookupUser() {
+          throw new Error("should not look up");
+        },
+      },
+    );
+    assert.deepEqual(result, { sent: false, reason: "resend_not_configured" });
   }),
 ];
 
