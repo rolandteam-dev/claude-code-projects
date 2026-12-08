@@ -15,6 +15,7 @@
  */
 
 import { isEligible } from "./eligibility";
+import { storedZip } from "./zip";
 
 export type EstimatePoint = {
   /** ISO date, e.g. "2026-07-01" */
@@ -293,7 +294,7 @@ const memoryStore: HomeownerStore = {
     return n;
   },
   async upsert(h) {
-    mem.set(h.token, { ...h, updatedAt: now() });
+    mem.set(h.token, { ...h, zip: storedZip(h.zip), updatedAt: now() });
     return mem.get(h.token)!;
   },
   async upsertContacts(records) {
@@ -302,6 +303,7 @@ const memoryStore: HomeownerStore = {
       const existing = mem.get(h.token);
       mem.set(h.token, {
         ...h,
+        zip: storedZip(h.zip),
         // Preserve engagement + subscription history across re-imports.
         estimates: existing?.estimates ?? h.estimates,
         views: existing?.views ?? h.views,
