@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sendFubLead } from "@/lib/fub";
 import { ingestHomeowner } from "@/lib/homeowners/ingest";
 import { sendCashOfferEmail } from "@/lib/homeowners/email";
+import { cashOfferAlertLead, notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,7 @@ export const runtime = "nodejs";
  *   1. Drop a tagged seller lead into Follow Up Boss.
  *   2. Track the homeowner (creates their value dashboard for ongoing nurture).
  *   3. Send an acknowledgement email with next steps.
+ *   4. Email the agent (pond leads rotate). A failed alert never fails the request.
  * Returns ok as long as the request was well-formed; the UI shows a thank-you.
  */
 type Input = {
@@ -90,6 +92,14 @@ export async function POST(req: Request) {
     }
     // 3. Acknowledgement email
     await sendCashOfferEmail({ email: d.email, firstName: d.firstName, address: fullAddress });
+  }
+
+  // 4. Agent alert. After the CRM write so an email/phone lookup can see the
+  // new person. Missing person keeps the non-pond fallback inside notify.
+  try {
+    await notifyAssignedAgent(cashOfferAlertLead(d), { force: true, signal: "Cash Offer Request" });
+  } catch {
+    // never fail the request on the alert
   }
 
   return NextResponse.json({ ok: true });
