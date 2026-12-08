@@ -9,6 +9,7 @@
 import { homeownerStore, newToken, type EstimatePoint, type Homeowner } from "./store";
 import { valueHome } from "./nvValue";
 import { dashboardUrl } from "./brand";
+import { storedZip } from "./zip";
 
 export type IngestInput = {
   firstName?: string;
@@ -49,7 +50,7 @@ export async function ingestHomeowner(
     address: input.address,
     city: input.city ?? "",
     state: input.state ?? "NV",
-    zip: input.zip ?? "",
+    zip: storedZip(input.zip),
     beds: input.beds,
     baths: input.baths,
     sqft: input.sqft,

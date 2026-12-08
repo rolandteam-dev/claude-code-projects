@@ -7,6 +7,7 @@
  */
 import postgres from "postgres";
 import { computePipelineStats, pacificDay, type EstimatePoint, type Homeowner, type HomeownerStore } from "./store";
+import { storedZip } from "./zip";
 
 let sqlClient: ReturnType<typeof postgres> | null = null;
 function sql() {
@@ -99,7 +100,7 @@ function rowToHomeowner(r: any): Homeowner {
     address: r.address,
     city: r.city,
     state: r.state,
-    zip: r.zip,
+    zip: storedZip(r.zip),
     beds: r.beds ?? undefined,
     baths: r.baths != null ? Number(r.baths) : undefined,
     sqft: r.sqft ?? undefined,
@@ -149,7 +150,7 @@ export const postgresStore: HomeownerStore = {
       rows.map((r) => ({
         email: r.email as string,
         state: r.state as string,
-        zip: r.zip as string,
+        zip: storedZip(r.zip as string),
         subscribed: r.subscribed as boolean,
         lastEmailedAt: r.last_emailed_at ? new Date(r.last_emailed_at).toISOString() : null,
       })),
@@ -161,15 +162,16 @@ export const postgresStore: HomeownerStore = {
     await ensureSchema();
     // Push the obvious eligibility filters (NV ZIP, non-placeholder email) and
     // an engaged-first ordering into SQL, and cap with LIMIT so a warm-up run
-    // doesn't load all ~22k eligible rows to send 50. The in-app isEligible()
-    // check in the digest is still the final gate.
+    // doesn't load all ~22k eligible rows to send 50. The ZIP predicate is
+    // normalizeZip (first 5 digits) then ^89xxx, matching isEligible(). That
+    // in-app check in the digest is still the final gate.
     const rows =
       limit && limit > 0
         ? await sql()`
             SELECT * FROM homeowners
             WHERE subscribed = true
               AND (last_emailed_at IS NULL OR last_emailed_at < now() - (${intervalDays} * interval '1 day'))
-              AND zip ~ '^89[0-9]{3}$'
+              AND substring(regexp_replace(coalesce(zip, ''), '[^0-9]', '', 'g') from 1 for 5) ~ '^89[0-9]{3}$'
               AND email LIKE '%@%.%'
               AND email NOT LIKE 'noemail-%'
               AND email NOT LIKE '%@notvalidemail.com'
@@ -181,7 +183,7 @@ export const postgresStore: HomeownerStore = {
             SELECT * FROM homeowners
             WHERE subscribed = true
               AND (last_emailed_at IS NULL OR last_emailed_at < now() - (${intervalDays} * interval '1 day'))
-              AND zip ~ '^89[0-9]{3}$'
+              AND substring(regexp_replace(coalesce(zip, ''), '[^0-9]', '', 'g') from 1 for 5) ~ '^89[0-9]{3}$'
               AND email LIKE '%@%.%'
               AND email NOT LIKE 'noemail-%'
               AND email NOT LIKE '%@notvalidemail.com'
@@ -198,7 +200,7 @@ export const postgresStore: HomeownerStore = {
         ? await sql()`
             SELECT * FROM homeowners
             WHERE jsonb_array_length(COALESCE(estimates, '[]'::jsonb)) = 0
-              AND zip ~ '^89[0-9]{3}$'
+              AND substring(regexp_replace(coalesce(zip, ''), '[^0-9]', '', 'g') from 1 for 5) ~ '^89[0-9]{3}$'
               AND email LIKE '%@%.%'
               AND email NOT LIKE 'noemail-%'
               AND email NOT LIKE '%@notvalidemail.com'
@@ -208,7 +210,7 @@ export const postgresStore: HomeownerStore = {
         : await sql()`
             SELECT * FROM homeowners
             WHERE jsonb_array_length(COALESCE(estimates, '[]'::jsonb)) = 0
-              AND zip ~ '^89[0-9]{3}$'
+              AND substring(regexp_replace(coalesce(zip, ''), '[^0-9]', '', 'g') from 1 for 5) ~ '^89[0-9]{3}$'
               AND email LIKE '%@%.%'
               AND email NOT LIKE 'noemail-%'
               AND email NOT LIKE '%@notvalidemail.com'
@@ -222,7 +224,7 @@ export const postgresStore: HomeownerStore = {
     const rows = await sql()`
       SELECT count(*)::int AS n FROM homeowners
       WHERE jsonb_array_length(COALESCE(estimates, '[]'::jsonb)) = 0
-        AND zip ~ '^89[0-9]{3}$'
+        AND substring(regexp_replace(coalesce(zip, ''), '[^0-9]', '', 'g') from 1 for 5) ~ '^89[0-9]{3}$'
         AND email LIKE '%@%.%'
         AND email NOT LIKE 'noemail-%'
         AND email NOT LIKE '%@notvalidemail.com'
@@ -239,7 +241,7 @@ export const postgresStore: HomeownerStore = {
         last_emailed_at, email_consent, call_text_consent, dnc, estimates, views
       ) VALUES (
         ${h.id}, ${h.token}, ${h.firstName}, ${h.lastName}, ${h.email}, ${h.phone ?? null},
-        ${h.address}, ${h.city}, ${h.state}, ${h.zip}, ${h.beds ?? null}, ${h.baths ?? null},
+        ${h.address}, ${h.city}, ${h.state}, ${storedZip(h.zip)}, ${h.beds ?? null}, ${h.baths ?? null},
         ${h.sqft ?? null}, ${h.subscribed}, ${h.source}, ${h.fubPersonId ?? null},
         ${h.createdAt}, now(), ${h.lastEmailedAt ?? null},
         ${h.emailConsent ?? null}, ${h.callTextConsent ?? null}, ${h.dnc ?? null},
@@ -278,7 +280,7 @@ export const postgresStore: HomeownerStore = {
           estimates, views
         ) VALUES (
           ${h.id}, ${h.token}, ${h.firstName}, ${h.lastName}, ${h.email}, ${h.phone ?? null},
-          ${h.address}, ${h.city}, ${h.state}, ${h.zip}, ${h.beds ?? null}, ${h.baths ?? null},
+          ${h.address}, ${h.city}, ${h.state}, ${storedZip(h.zip)}, ${h.beds ?? null}, ${h.baths ?? null},
           ${h.sqft ?? null}, true, ${h.source}, ${h.fubPersonId ?? null},
           ${h.createdAt}, now(), '[]'::jsonb, '[]'::jsonb
         )

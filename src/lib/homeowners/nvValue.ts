@@ -12,6 +12,7 @@
 import type { EstimatePoint, Homeowner } from "./store";
 import { estimateHomeValue } from "@/lib/idx/estimate";
 import { resolvePropertyFromPublicRecords, publicRecordsAvm } from "@/lib/idx/publicRecords";
+import { normalizeZip, storedZip } from "./zip";
 
 const API_BASE = "https://api.repliers.io";
 const DEFAULT_BOARD_ID = "193";
@@ -40,7 +41,9 @@ function normStreet(s: string): string {
 }
 
 function isNevada(h: { state?: string; zip?: string }): boolean {
-  return (h.state || "").toUpperCase() === "NV" || /^89\d{3}$/.test((h.zip || "").trim());
+  if ((h.state || "").toUpperCase() === "NV") return true;
+  const zip = normalizeZip(h.zip);
+  return zip != null && /^89\d{3}$/.test(zip);
 }
 
 export type ResolvedProperty = {
@@ -70,7 +73,7 @@ export async function resolveProperty(
   const m = (input.address || "").trim().match(/^(\d+[A-Za-z]?)\s+(.+)$/);
   const streetNumber = m?.[1];
   const streetName = m?.[2] ?? "";
-  const zip = (input.zip || "").trim();
+  const zip = normalizeZip(input.zip) ?? "";
   if (!streetNumber || !zip) return null;
   const want = normStreet(streetName);
   const boardId = (process.env.REPLIERS_BOARD_ID ?? DEFAULT_BOARD_ID).trim();
@@ -145,14 +148,15 @@ export type ValueResult = {
  */
 export async function valueHome(h: Homeowner): Promise<ValueResult> {
   if (!isNevada(h)) return { estimate: null, facts: null, reason: "out_of_state" };
+  const zip = storedZip(h.zip);
   let source: ValueSource = "mls";
-  let prop = await resolveProperty({ address: h.address, zip: h.zip });
+  let prop = await resolveProperty({ address: h.address, zip });
   // Not on the MLS (never listed/sold) — fall back to public-records / assessor
   // data for the beds/baths/sqft, then value with the SAME comp engine below.
   // No-op unless PROPERTY_DATA_PROVIDER + key are configured, so the MLS path is
   // unchanged by default.
   if (!prop || prop.sqft <= 0 || prop.beds <= 0) {
-    const pr = await resolvePropertyFromPublicRecords({ address: h.address, city: h.city, state: h.state, zip: h.zip });
+    const pr = await resolvePropertyFromPublicRecords({ address: h.address, city: h.city, state: h.state, zip });
     if (pr && pr.sqft > 0 && pr.beds > 0) {
       source = "public_records";
       prop = { beds: pr.beds, baths: pr.baths, sqft: pr.sqft, propertyType: pr.propertyType, style: pr.style, matchedBy: pr.source };
@@ -163,7 +167,7 @@ export async function valueHome(h: Homeowner): Promise<ValueResult> {
   let compResult: ValueResult | null = null;
   if (prop && prop.sqft > 0 && prop.beds > 0) {
     const r = await estimateFrom(
-      { zip: h.zip, city: h.city, beds: prop.beds, baths: prop.baths, sqft: prop.sqft, propertyType: prop.style || prop.propertyType },
+      { zip, city: h.city, beds: prop.beds, baths: prop.baths, sqft: prop.sqft, propertyType: prop.style || prop.propertyType },
     );
     if (r.estimate) return { ...r, source };
     compResult = { ...r, source };
@@ -172,7 +176,7 @@ export async function valueHome(h: Homeowner): Promise<ValueResult> {
   // Last resort: the provider's own AVM (needs only an address, so it can value a
   // home we have no facts for). No-op unless configured. A different model than
   // our comp number, so it's tagged source "avm".
-  const avm = await publicRecordsAvm({ address: h.address, city: h.city, state: h.state, zip: h.zip });
+  const avm = await publicRecordsAvm({ address: h.address, city: h.city, state: h.state, zip });
   if (avm) {
     return {
       estimate: { date: new Date().toISOString().slice(0, 10), value: avm.value, low: avm.low, high: avm.high },
@@ -202,7 +206,7 @@ export async function estimateFrom(input: {
 }): Promise<ValueResult> {
   const facts: PropertyFacts = { beds: input.beds, baths: input.baths ?? 0, sqft: input.sqft };
   const r = await estimateHomeValue({
-    zip: input.zip,
+    zip: storedZip(input.zip),
     city: input.city,
     propertyType: input.propertyType,
     beds: input.beds,

@@ -14,6 +14,7 @@
     "fub-source-fix:backfill": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/fub-source-fix/backfill.mjs",
     "distress:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/distress/selftest.mjs",
     "engagement:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/engagement-task.selftest.mjs",
+    "zip:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/homeowners/zip.selftest.mjs",
     "battr:dry": "node scripts/battr-audit.mjs --dry",
     "battr:sources": "node scripts/battr/sources.mjs --discover",
     "battr:census": "node scripts/battr/census.mjs",
