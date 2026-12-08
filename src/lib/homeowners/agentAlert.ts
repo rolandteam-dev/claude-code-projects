@@ -4,10 +4,14 @@
  * Two sends share this module:
  *
  * 1. High-intent dashboard actions (valuation, cash offer, list, equity
- *    calculator) and the homeowner ingest. OFF unless either
- *    AGENT_ALERT_TO is set (every alert goes there — a test inbox) or
- *    AGENT_ALERTS_ENABLED === "true" (each lead's assigned agent, or the
- *    team email when nobody is assigned).
+ *    calculator), the public cash-offer form, and the homeowner ingest.
+ *    OFF unless either AGENT_ALERT_TO is set (every alert goes there — a
+ *    test inbox) or AGENT_ALERTS_ENABLED === "true". A person in a Follow
+ *    Up Boss pond is emailed to the next id in ENGAGEMENT_TASK_POND_USER_IDS
+ *    (its own counter, not the task rotation). Everyone else goes to the
+ *    assigned agent, or the team email when nobody is assigned. A missing
+ *    person keeps that non-pond fallback. AGENT_ALERT_TO still replaces
+ *    the recipient and does not advance the pond counter.
  *
  * 2. The hot-engagement email, sent by maybeCreateEngagementTask for the
  *    same FUB user who just received the task. This one stays off unless
@@ -21,6 +25,7 @@
 import { Resend } from "resend";
 import { homeownerBrand, homeownerFrom } from "./brand";
 import { FUB_BASE, fubHeaders } from "./fubMap";
+import { homeownerStore } from "./store";
 
 const DEFAULT_HOT_TAGS = ["Requested CMA", "Cash Offer", "List With Us", "Equity Calculator", "Buyer Lead"];
 
@@ -124,33 +129,156 @@ export async function lookupFubUser(
   }
 }
 
+/** Person fields needed to tell a pond lead from an assigned one. */
+const ALERT_PERSON_FIELDS = "id,assignedUserId,assignedPondId";
+
+export type AlertPerson = {
+  id: string;
+  inPond: boolean;
+  assignedUserId?: number;
+  assignedEmail: string;
+  assignedName: string;
+};
+
+export type AssignedAlertDeps = {
+  env?: NodeJS.ProcessEnv;
+  findPerson?: (
+    lead: { email?: string; phone?: string },
+    env: NodeJS.ProcessEnv,
+  ) => Promise<AlertPerson | null>;
+  nextPondUser?: (userIds: number[]) => Promise<number | null>;
+  lookupUser?: (
+    userId: number,
+    env: NodeJS.ProcessEnv,
+  ) => Promise<{ email: string; name: string } | null>;
+  send?: (message: {
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+    replyTo: string;
+  }) => Promise<{ sent: boolean; reason?: string }>;
+};
+
+/** Same CSV rule as the hot-engagement task rotation. */
+function alertPondUserIds(env: NodeJS.ProcessEnv): number[] {
+  const raw = (env.ENGAGEMENT_TASK_POND_USER_IDS ?? "").trim();
+  if (!raw) return [];
+  const ids: number[] = [];
+  for (const part of raw.split(",")) {
+    const n = Number(part.trim());
+    if (!Number.isInteger(n) || n <= 0) continue;
+    ids.push(n);
+  }
+  return ids;
+}
+
+function positiveId(value: unknown): number | undefined {
+  if (typeof value === "boolean" || value == null) return undefined;
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : Number.NaN;
+  if (!Number.isInteger(n) || n <= 0) return undefined;
+  return n;
+}
+
+function peopleQuery(kind: "email" | "phone", value: string): URLSearchParams {
+  return new URLSearchParams({
+    [kind]: value,
+    limit: "1",
+    fields: ALERT_PERSON_FIELDS,
+    includePonds: "1",
+  });
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/** Look up the lead in FUB and resolve their assigned agent's email + name + FUB person id. */
-async function resolveAssignedAgent(
-  leadEmail: string,
-): Promise<{ email: string; name: string; personId: string } | null> {
-  const key = process.env.FUB_API_KEY;
-  if (!key || !leadEmail) return null;
+async function searchPerson(
+  kind: "email" | "phone",
+  value: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{ id: string; inPond: boolean; assignedUserId?: number } | null> {
+  const key = (env.FUB_API_KEY ?? "").trim();
+  const needle = value.trim();
+  if (!key || !needle) return null;
   try {
-    const p = new URLSearchParams({ email: leadEmail, limit: "1", fields: "id,name,assignedUserId,assignedTo" });
-    const res = await fetch(`${FUB_BASE}/v1/people?${p.toString()}`, { headers: fubHeaders(key) });
+    const res = await fetch(`${FUB_BASE}/v1/people?${peopleQuery(kind, needle)}`, {
+      headers: fubHeaders(key),
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) return null;
     const data: any = await res.json();
     const person = Array.isArray(data?.people) ? data.people[0] : null;
-    if (!person) return null;
-    const personId = String(person.id ?? "");
-    const name = String(person.assignedTo ?? "");
-    const uid = person.assignedUserId;
-    if (!uid) return { email: "", name, personId };
-    const ures = await fetch(`${FUB_BASE}/v1/users/${uid}`, { headers: fubHeaders(key) });
-    if (!ures.ok) return { email: "", name, personId };
-    const u: any = await ures.json();
-    return { email: String(u?.email ?? ""), name: String(u?.name ?? name), personId };
+    const id = positiveId(person?.id);
+    if (!id) return null;
+    return {
+      id: String(id),
+      inPond: positiveId(person?.assignedPondId) != null || positiveId(person?.pondId) != null,
+      assignedUserId: positiveId(person?.assignedUserId),
+    };
   } catch {
     return null;
   }
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+/** Email first, then phone, so a pond lead is visible (includePonds=1). */
+export async function findAlertPerson(
+  lead: { email?: string; phone?: string },
+  env: NodeJS.ProcessEnv = process.env,
+  lookup: AssignedAlertDeps["lookupUser"] = lookupFubUser,
+): Promise<AlertPerson | null> {
+  const found =
+    (lead.email ? await searchPerson("email", lead.email, env) : null) ??
+    (lead.phone ? await searchPerson("phone", lead.phone, env) : null);
+  if (!found) return null;
+  let assignedEmail = "";
+  let assignedName = "";
+  if (found.assignedUserId) {
+    try {
+      const user = await lookup(found.assignedUserId, env);
+      assignedEmail = user?.email ?? "";
+      assignedName = user?.name ?? "";
+    } catch {
+      assignedEmail = "";
+      assignedName = "";
+    }
+  }
+  return { ...found, assignedEmail, assignedName };
+}
+
+/**
+ * Public cash-offer form → the same agent alert as the other hot-lead emails.
+ * `force` is applied by the route. Timeframe, condition, address, and contact
+ * details are all on the lead so the email can show them.
+ */
+export function cashOfferAlertLead(input: {
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  timeframe?: string;
+  condition?: string;
+}): AgentAlertLead {
+  return {
+    firstName: input.firstName,
+    lastName: input.lastName,
+    email: input.email,
+    phone: input.phone,
+    address: [input.address, input.city, input.state, input.zip].filter(Boolean).join(", "),
+    type: "Cash Offer Request",
+    tags: ["Cash Offer"],
+    saleTimeline: input.timeframe,
+    message: [
+      "Cash offer request from the website.",
+      input.timeframe ? `Timeframe: ${input.timeframe}` : "",
+      input.condition ? `Condition: ${input.condition}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
 
 const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c] as string);
 
@@ -271,29 +399,71 @@ async function deliverAlert(
  */
 export async function notifyAssignedAgent(
   lead: AgentAlertLead,
-  opts?: { force?: boolean; signal?: string },
+  opts?: { force?: boolean; signal?: string; deps?: AssignedAlertDeps },
 ): Promise<{ sent: boolean; reason?: string }> {
-  if (!opts?.force && !isHotSignal(lead.tags)) return { sent: false, reason: "not_hot" };
+  const env = opts?.deps?.env ?? process.env;
+  if (!opts?.force && !isHotSignal(lead.tags, env)) return { sent: false, reason: "not_hot" };
 
-  const override = (process.env.AGENT_ALERT_TO ?? "").trim();
-  const enabled = agentAlertsEnabled();
+  const override = (env.AGENT_ALERT_TO ?? "").trim();
+  const enabled = agentAlertsEnabled(env);
   if (!override && !enabled) return { sent: false, reason: "disabled" };
 
-  const resendKey = process.env.RESEND_API_KEY;
-  if (!resendKey) return { sent: false, reason: "resend_not_configured" };
+  const resendKey = (env.RESEND_API_KEY ?? "").trim();
+  if (!opts?.deps?.send && !resendKey) return { sent: false, reason: "resend_not_configured" };
 
-  const resolved = lead.email ? await resolveAssignedAgent(lead.email) : null;
-  const to = override || resolved?.email || homeownerBrand.email;
+  const find = opts?.deps?.findPerson ?? findAlertPerson;
+  const nextPond = opts?.deps?.nextPondUser ?? ((ids: number[]) => homeownerStore().nextAlertPondUser(ids));
+  const lookup = opts?.deps?.lookupUser ?? lookupFubUser;
+
+  let person: AlertPerson | null = null;
+  try {
+    person = await find({ email: lead.email, phone: lead.phone }, env);
+  } catch {
+    person = null;
+  }
+
+  let agentEmail = person?.assignedEmail ?? "";
+  let agentName = person?.assignedName ?? "";
+  // Pond membership wins over assignedUserId. The override inbox is unchanged
+  // and does not take a rotation slot.
+  if (person?.inPond && !override) {
+    const ids = alertPondUserIds(env);
+    if (ids.length) {
+      try {
+        const userId = await nextPond(ids);
+        if (userId) {
+          const user = await lookup(userId, env);
+          if (user?.email) {
+            agentEmail = user.email;
+            agentName = user.name || agentName;
+          }
+        }
+      } catch {
+        // keep the assigned agent / team fallback
+      }
+    }
+  }
+
+  const to = override || agentEmail || homeownerBrand.email;
   if (!to) return { sent: false, reason: "no_recipient" };
 
   const signal =
     opts?.signal ??
-    lead.tags.find((t) => hotTags().map((x) => x.toLowerCase()).includes(t.toLowerCase())) ??
+    lead.tags.find((t) => hotTags(env).map((x) => x.toLowerCase()).includes(t.toLowerCase())) ??
     lead.type ??
     "Dashboard action";
-  const subdomain = (process.env.FUB_ACCOUNT_SUBDOMAIN ?? "therolandteam1").trim();
-  const copy = alertCopy(lead, signal, resolved?.name ?? "", resolved?.personId ?? "", subdomain);
-  return deliverAlert(to, copy, lead.email || homeownerBrand.email, resendKey);
+  const subdomain = (env.FUB_ACCOUNT_SUBDOMAIN ?? "therolandteam1").trim();
+  const copy = alertCopy(lead, signal, agentName, person?.id ?? "", subdomain);
+  const replyTo = lead.email || homeownerBrand.email;
+  if (opts?.deps?.send) {
+    try {
+      const result = await opts.deps.send({ to, ...copy, replyTo });
+      return result.sent ? { sent: true } : { sent: false, reason: result.reason ?? "send_failed" };
+    } catch (e) {
+      return { sent: false, reason: String(e) };
+    }
+  }
+  return deliverAlert(to, copy, replyTo, resendKey);
 }
 
 /**

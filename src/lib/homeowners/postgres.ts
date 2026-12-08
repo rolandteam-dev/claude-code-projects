@@ -93,6 +93,13 @@ function ensureSchema(): Promise<void> {
           seq bigint NOT NULL DEFAULT 0
         )`,
       )
+      // Separate row so home-value alerts do not consume task-rotation slots.
+      .then(
+        () => s`CREATE TABLE IF NOT EXISTS homeowner_alert_rotation (
+          id integer PRIMARY KEY,
+          seq bigint NOT NULL DEFAULT 0
+        )`,
+      )
       .then(() => undefined);
   }
   return ready;
@@ -531,6 +538,20 @@ export const postgresStore: HomeownerStore = {
       VALUES (1, 1)
       ON CONFLICT (id) DO UPDATE
       SET seq = homeowner_engagement_rotation.seq + 1
+      RETURNING seq`;
+    const seq = Number(rows[0]?.seq);
+    if (!Number.isFinite(seq) || seq < 1) return null;
+    return pondUserAt(userIds, seq - 1);
+  },
+
+  async nextAlertPondUser(userIds) {
+    await ensureSchema();
+    if (!userIds.length) return null;
+    const rows = await sql()`
+      INSERT INTO homeowner_alert_rotation (id, seq)
+      VALUES (1, 1)
+      ON CONFLICT (id) DO UPDATE
+      SET seq = homeowner_alert_rotation.seq + 1
       RETURNING seq`;
     const seq = Number(rows[0]?.seq);
     if (!Number.isFinite(seq) || seq < 1) return null;
