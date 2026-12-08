@@ -133,10 +133,10 @@ export function renderSegmentWatchEmail(d: DailyData): string {
     d.newSolds.filter((m) => d.matchFormer(m.listAgent)).length +
     d.newListings.filter((m) => d.matchFormer(m.listAgent)).length;
   const segments = [
-    { label: "⚠️ Referral watch — former teammate on your DB deal", count: referral, href: `${base}/admin/closings` },
+    { label: "⚠️ Referral watch — former teammate on your DB deal", count: referral, href: `${base}/admin/closings?former=1` },
     { label: "Expired sellers (in your database)", count: d.newExpired.length, href: `${base}/admin/expireds` },
     { label: "Closings (your database)", count: d.newSolds.length, href: `${base}/admin/closings` },
-    { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/closings` },
+    { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/listings` },
   ];
   const rows = segments
     .map(
