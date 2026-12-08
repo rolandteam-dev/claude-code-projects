@@ -10,6 +10,7 @@
     "battr:test": "node scripts/battr/selftest.mjs",
     "offers:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/offers/selftest.mjs",
     "agent-lead:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/agent-lead/selftest.mjs",
+    "youtube:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/youtube/selftest.mjs",
     "fub-source-fix:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/fub-source-fix/selftest.mjs",
     "fub-source-fix:backfill": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/fub-source-fix/backfill.mjs",
     "distress:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/distress/selftest.mjs",
