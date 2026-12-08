@@ -421,6 +421,67 @@ export const postgresStore: HomeownerStore = {
     await sql()`DELETE FROM seller_report_sent WHERE person_id = ${personId}`;
   },
 
+  async sellerBacklogSentToday() {
+    await ensureSchema();
+    await sql()`CREATE TABLE IF NOT EXISTS seller_backlog_counts (day text PRIMARY KEY, n int NOT NULL DEFAULT 0)`;
+    const rows = await sql()`SELECT n FROM seller_backlog_counts WHERE day = ${pacificDay()}`;
+    return (rows[0]?.n as number) ?? 0;
+  },
+
+  async claimSellerBacklogSend(limit) {
+    await ensureSchema();
+    await sql()`CREATE TABLE IF NOT EXISTS seller_backlog_counts (day text PRIMARY KEY, n int NOT NULL DEFAULT 0)`;
+    const rows = await sql()`
+      INSERT INTO seller_backlog_counts (day, n) VALUES (${pacificDay()}, 1)
+      ON CONFLICT (day) DO UPDATE SET n = seller_backlog_counts.n + 1
+      WHERE seller_backlog_counts.n < ${limit}
+      RETURNING n`;
+    return rows.length > 0;
+  },
+
+  async releaseSellerBacklogSend() {
+    await ensureSchema();
+    await sql()`UPDATE seller_backlog_counts SET n = GREATEST(n - 1, 0) WHERE day = ${pacificDay()}`;
+  },
+
+  async recordEmailSignal(kind) {
+    await ensureSchema();
+    await sql()`CREATE TABLE IF NOT EXISTS email_signal_counts (
+      day text NOT NULL,
+      kind text NOT NULL,
+      n int NOT NULL DEFAULT 0,
+      PRIMARY KEY (day, kind)
+    )`;
+    await sql()`
+      INSERT INTO email_signal_counts (day, kind, n) VALUES (${pacificDay()}, ${kind}, 1)
+      ON CONFLICT (day, kind) DO UPDATE SET n = email_signal_counts.n + 1`;
+  },
+
+  async emailSignalWindow(days) {
+    await ensureSchema();
+    await sql()`CREATE TABLE IF NOT EXISTS email_signal_counts (
+      day text NOT NULL,
+      kind text NOT NULL,
+      n int NOT NULL DEFAULT 0,
+      PRIMARY KEY (day, kind)
+    )`;
+    const windowDays = Number.isFinite(days) && days > 0 ? Math.trunc(days) : 7;
+    const cutoff = pacificDay(new Date(Date.now() - (windowDays - 1) * 86_400_000));
+    const rows = await sql()`
+      SELECT kind, COALESCE(SUM(n), 0)::int AS n
+      FROM email_signal_counts
+      WHERE day >= ${cutoff}
+      GROUP BY kind`;
+    const out = { sent: 0, bounces: 0, complaints: 0 };
+    for (const row of rows) {
+      const n = Number(row.n) || 0;
+      if (row.kind === "sent") out.sent = n;
+      else if (row.kind === "bounce") out.bounces = n;
+      else if (row.kind === "complaint") out.complaints = n;
+    }
+    return out;
+  },
+
   async releaseSellerSend() {
     await ensureSchema();
     await sql()`UPDATE seller_send_counts SET n = GREATEST(n - 1, 0) WHERE day = ${pacificDay()}`;

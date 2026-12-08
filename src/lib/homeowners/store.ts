@@ -140,6 +140,23 @@ export interface HomeownerStore {
   /** Undo claimSellerPerson when the send did not happen, so it can be retried. */
   releaseSellerPerson(personId: string): Promise<void>;
   /**
+   * Today's backlog-drip sends (Pacific day). A separate counter from
+   * claimSellerSend, so the backlog cannot consume the new-lead cap.
+   */
+  sellerBacklogSentToday(): Promise<number>;
+  /** Atomically take one slot from today's backlog budget. False once `limit` is spent. */
+  claimSellerBacklogSend(limit: number): Promise<boolean>;
+  /** Give back a backlog slot when the send did not happen. */
+  releaseSellerBacklogSend(): Promise<void>;
+  /**
+   * Count one delivered, hard-bounced, or complained message for the backlog
+   * auto-pause window. Best-effort — callers must not fail a send or webhook
+   * when this throws.
+   */
+  recordEmailSignal(kind: "sent" | "bounce" | "complaint"): Promise<void>;
+  /** Rolling Pacific-day totals for recordEmailSignal. `days` includes today. */
+  emailSignalWindow(days: number): Promise<{ sent: number; bounces: number; complaints: number }>;
+  /**
    * Atomically reserve one hot-engagement Follow Up Boss task for this
    * homeowner. True when no task was claimed inside `cooldownDays`; false when
    * one was, so a repeat dashboard view cannot stack tasks. Call
@@ -227,6 +244,9 @@ const g = globalThis as unknown as { __homeownerStore?: Map<string, Homeowner> }
 const mem: Map<string, Homeowner> = g.__homeownerStore ?? (g.__homeownerStore = seed());
 
 const sellerSends = new Map<string, number>();
+const sellerBacklogSends = new Map<string, number>();
+/** key `${pacificDay}|${kind}` → count. Backlog pause window. */
+const emailSignals = new Map<string, number>();
 const sellerPeople = new Set<string>();
 /** token → epoch ms of the last hot-engagement task claim. */
 const engagementClaims = new Map<string, number>();
@@ -395,6 +415,39 @@ const memoryStore: HomeownerStore = {
   },
   async releaseSellerPerson(personId) {
     sellerPeople.delete(personId);
+  },
+  async sellerBacklogSentToday() {
+    return sellerBacklogSends.get(pacificDay()) ?? 0;
+  },
+  async claimSellerBacklogSend(limit) {
+    const day = pacificDay();
+    const n = sellerBacklogSends.get(day) ?? 0;
+    if (n >= limit) return false;
+    sellerBacklogSends.set(day, n + 1);
+    return true;
+  },
+  async releaseSellerBacklogSend() {
+    const day = pacificDay();
+    sellerBacklogSends.set(day, Math.max(0, (sellerBacklogSends.get(day) ?? 0) - 1));
+  },
+  async recordEmailSignal(kind) {
+    const key = `${pacificDay()}|${kind}`;
+    emailSignals.set(key, (emailSignals.get(key) ?? 0) + 1);
+  },
+  async emailSignalWindow(days) {
+    const windowDays = Number.isFinite(days) && days > 0 ? Math.trunc(days) : 7;
+    const cutoff = pacificDay(new Date(Date.now() - (windowDays - 1) * 86_400_000));
+    const out = { sent: 0, bounces: 0, complaints: 0 };
+    for (const [key, n] of emailSignals) {
+      const bar = key.indexOf("|");
+      const day = key.slice(0, bar);
+      const kind = key.slice(bar + 1);
+      if (day < cutoff) continue;
+      if (kind === "sent") out.sent += n;
+      else if (kind === "bounce") out.bounces += n;
+      else if (kind === "complaint") out.complaints += n;
+    }
+    return out;
   },
   async claimEngagementTask(token, cooldownDays) {
     const last = engagementClaims.get(token) ?? null;
