@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fubHeaders } from "@/lib/homeowners/fubMap";
 import { notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
+import { maybeCreateDetailsTask } from "@/lib/homeowners/detailsTask";
 import { eventForLeadTags, fubPersonIdFromEvent, notifyGrokbot } from "@/lib/grokbot";
 
 export const runtime = "nodejs";
@@ -130,6 +131,13 @@ export async function POST(req: Request) {
       });
     } catch {
       // never block the lead on the alert
+    }
+    // Update Home Facts is not a hot-tag email. The Follow Up task for it is
+    // rotated between the pond users for every lead, not only pond leads.
+    try {
+      await maybeCreateDetailsTask({ email: data.email, phone: data.phone, address, tags });
+    } catch {
+      // never block the lead on the task
     }
     const grokEvent = eventForLeadTags(tags);
     if (grokEvent) {

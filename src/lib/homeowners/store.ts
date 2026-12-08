@@ -178,6 +178,11 @@ export interface HomeownerStore {
    * An empty list returns null and does not move it.
    */
   nextAlertPondUser(userIds: number[]): Promise<number | null>;
+  /**
+   * Next user for an "Update Home Details" task. Separate from both the
+   * engagement-task ring and the home-value alert ring.
+   */
+  nextDetailsPondUser(userIds: number[]): Promise<number | null>;
   /** Remember which user received this homeowner's latest hot-engagement task. */
   recordEngagementTaskAssignee(token: string, userId: number): Promise<void>;
 }
@@ -271,6 +276,8 @@ const engagementAssignees = new Map<string, number>();
 let engagementPondSeq = 0;
 /** Slots handed out by home-value alert rotation. Separate from task rotation. */
 let alertPondSeq = 0;
+/** Slots handed out for Update Home Details tasks. Separate from the other rings. */
+let detailsPondSeq = 0;
 // Tokens hard-deleted by an admin: the FUB import (upsertContacts) skips these so
 // a permanently-deleted contact is not re-created by the next sync.
 const blockedTokens = new Set<string>();
@@ -492,6 +499,12 @@ const memoryStore: HomeownerStore = {
     if (!userIds.length) return null;
     const index = alertPondSeq;
     alertPondSeq += 1;
+    return pondUserAt(userIds, index);
+  },
+  async nextDetailsPondUser(userIds) {
+    if (!userIds.length) return null;
+    const index = detailsPondSeq;
+    detailsPondSeq += 1;
     return pondUserAt(userIds, index);
   },
   async recordEngagementTaskAssignee(token, userId) {
