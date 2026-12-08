@@ -30,7 +30,8 @@ export const maxDuration = 60;
  * A real send also requires HOMEOWNER_EMAIL_ENABLED === "true".
  *
  * Contacts are pulled newest-updated first so recently touched people go
- * out before stale ones. ZIP handling is whatever personToHomeowner does.
+ * out before stale ones. ZIP eligibility is personToHomeowner, which keeps
+ * the first 5 digits via normalizeZip (src/lib/homeowners/zip.ts).
  */
 function authorized(req: Request): { ok: boolean; admin: boolean } {
   const params = new URL(req.url).searchParams;

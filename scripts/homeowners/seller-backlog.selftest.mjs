@@ -21,6 +21,7 @@ import {
 import { homeownerStore } from "../../src/lib/homeowners/store.ts";
 import { maybeSendSellerReport } from "../../src/lib/homeowners/sellerAuto.ts";
 import { personToHomeowner } from "../../src/lib/homeowners/fubMap.ts";
+import { normalizeZip } from "../../src/lib/homeowners/zip.ts";
 
 let passed = 0;
 
@@ -254,6 +255,29 @@ await test("backlog dry-run skips bad emails and already-sent, and ignores lead 
   });
   assert.equal(unsub.status, "skipped");
   assert.match(unsub.reason ?? "", /unsubscribed/i);
+});
+
+await test("backlog eligibility uses normalizeZip so a Nevada ZIP+4 still qualifies", async () => {
+  process.env.FUB_API_KEY = "test-key";
+  process.env.HOMEOWNER_EMAIL_ENABLED = "true";
+  assert.equal(normalizeZip("89052-1234"), "89052");
+  const plus4 = seller({
+    id: "backlog-zip4",
+    addresses: [{ street: "10 Quiet Ridge Ave", city: "Henderson", state: "NV", code: "89052-1234" }],
+  });
+  const record = personToHomeowner(plus4);
+  assert.equal(record?.zip, "89052");
+  const ok = await maybeSendSellerReport(plus4, { manual: true, dryRun: true, lane: "backlog" });
+  assert.equal(ok.status, "would-send");
+
+  const other = seller({
+    id: "backlog-zip-ca",
+    addresses: [{ street: "1 Market St", city: "San Francisco", state: "CA", code: "94105-1234" }],
+  });
+  assert.equal(personToHomeowner(other), null);
+  const skipped = await maybeSendSellerReport(other, { manual: true, dryRun: true, lane: "backlog" });
+  assert.equal(skipped.status, "skipped");
+  assert.match(skipped.reason ?? "", /Nevada/);
 });
 
 await test("only an admin dry run may proceed while the flag is off", () => {
