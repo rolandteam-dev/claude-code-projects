@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fubHeaders } from "@/lib/homeowners/fubMap";
 import { notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
+import { eventForLeadTags, fubPersonIdFromEvent, notifyGrokbot } from "@/lib/grokbot";
 
 export const runtime = "nodejs";
 
@@ -108,6 +109,12 @@ export async function POST(req: Request) {
       const detail = (await res.text()).slice(0, 300);
       return NextResponse.json({ ok: false, error: `CRM error ${res.status}`, detail }, { status: 502, headers: CORS });
     }
+    let fubPersonId: string | undefined;
+    try {
+      fubPersonId = fubPersonIdFromEvent(await res.json());
+    } catch {
+      fubPersonId = undefined;
+    }
     // Hot-intent lead → email the assigned agent directly (off by default; see
     // agentAlert). Awaited but isolated so a notify failure never fails the lead.
     try {
@@ -123,6 +130,15 @@ export async function POST(req: Request) {
       });
     } catch {
       // never block the lead on the alert
+    }
+    const grokEvent = eventForLeadTags(tags);
+    if (grokEvent) {
+      await notifyGrokbot({
+        event: grokEvent,
+        fubPersonId,
+        phone: fubPersonId ? undefined : data.phone,
+        sourceId: new Date().toISOString().slice(0, 10),
+      });
     }
     return NextResponse.json({ ok: true, queued: true }, { headers: CORS });
   } catch {
