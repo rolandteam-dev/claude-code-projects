@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { homeownerStore } from "@/lib/homeowners/store";
 import { isFirstToday, sendHomeownerActivity } from "@/lib/homeowners/fubActivity";
-import { maybeCreateEngagementTask } from "@/lib/homeowners/engagementTask";
+import { engagementTaskMinScore, maybeCreateEngagementTask, scoreWithCurrentView } from "@/lib/homeowners/engagementTask";
+import { notifyGrokbot, shouldNotifyHomeValueRepeat } from "@/lib/grokbot";
 
 export const runtime = "nodejs";
 
@@ -47,6 +48,7 @@ export async function POST(req: Request) {
     const firstViewToday = isFirstToday(homeowner?.views);
     const priorViews = [...(homeowner?.views ?? [])];
     await store.recordView(token);
+    let repeatDays = 0;
     if (homeowner && firstViewToday) {
       await sendHomeownerActivity("dashboard-view", homeowner);
 
@@ -58,12 +60,29 @@ export async function POST(req: Request) {
       // task, on the score cutoff and that task's cooldown.
       const days = distinctViewDays(homeowner.views, 7);
       days.add(new Date().toISOString().slice(0, 10)); // ensure today is counted (driver-agnostic)
+      repeatDays = days.size;
       if (days.size === 3) {
         await sendHomeownerActivity("repeat-viewer", homeowner);
       }
     }
     if (homeowner) {
       await maybeCreateEngagementTask({ ...homeowner, views: priorViews });
+      if (
+        firstViewToday &&
+        shouldNotifyHomeValueRepeat({
+          repeatDays,
+          score: scoreWithCurrentView(priorViews),
+          hotAt: engagementTaskMinScore(),
+        })
+      ) {
+        const day = new Date().toISOString().slice(0, 10);
+        await notifyGrokbot({
+          event: "home_value_repeat",
+          fubPersonId: homeowner.fubPersonId,
+          phone: homeowner.fubPersonId ? undefined : homeowner.phone,
+          sourceId: `${token}:${day}`,
+        });
+      }
     }
   } catch {
     // Never let engagement logging break the page.
