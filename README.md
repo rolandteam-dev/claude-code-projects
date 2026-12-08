@@ -105,6 +105,14 @@ and nothing else). A teammate changes the source by hand and then removes the
 tag. The tag name is the constant `YOUTUBE_TAG`. Someone whose source is already
 `YouTube`, or who already has the tag, is skipped.
 
+After the tag is on the person, the same run creates a Follow Up Boss task:
+`POST /v1/tasks` with `personId`, type `Follow Up`, due today (Las Vegas), and
+name `Change source to YouTube, then remove the tag`. It is assigned to
+`robby@therolandteam.com`. The user id comes from `GET /v1/users` and is cached,
+unless `FUB_SOURCE_FIX_TASK_USER_ID` is set. If that user cannot be resolved,
+the tag still stands and the task is skipped. An open task with that exact name
+is not created again. Dry-run logs `wouldCreateTask` and does not POST.
+
 `POST /api/fub-webhook` takes FUB's `peopleCreated` webhook. It checks
 `FUB-Signature` (HMAC-SHA256 of base64(raw body), key `FUB_X_SYSTEM_KEY` — see
 [FUB's webhook guide](https://docs.followupboss.com/reference/webhooks-guide)),
@@ -122,20 +130,23 @@ Auth is `Authorization: Bearer ${CRON_SECRET}` only. A `?secret=` query is not
 accepted. A Follow Up Boss 429 waits for `Retry-After`, then backs off.
 
 **Dry-run is the default.** Nothing is written until `FUB_SOURCE_FIX_DRY_RUN`
-is `0`, `false`, `off`, or `no`. Unset and `1` only log `person=<id>` and
-`would tag`.
+is `0`, `false`, `off`, or `no`. Unset and `1` only log `person=<id>`,
+`would tag`, and `wouldCreateTask`.
 
 | Variable | Purpose |
 | --- | --- |
 | `FUB_API_KEY` | Already used by the rest of the CRM calls. Required for the read and the PUT. |
 | `FUB_X_SYSTEM` / `FUB_X_SYSTEM_KEY` | Same system identity as the other FUB calls. The system key verifies `FUB-Signature` and is required to register the webhook. |
-| `FUB_SOURCE_FIX_DRY_RUN` | Write switch for the webhook and the cron. Default dry. Set `0` to tag. |
+| `FUB_SOURCE_FIX_DRY_RUN` | Write switch for the webhook and the cron. Default dry. Set `0` to tag and create tasks. |
+| `FUB_SOURCE_FIX_TASK_USER_ID` | Optional. FUB user id for the handoff task. When unset, the id is looked up from `robby@therolandteam.com`. |
 | `CRON_SECRET` | Already used by the other crons. Sent as a Bearer token on `/api/cron/fub-source-fix`. |
 
 ```bash
-npm run fub-source-fix:test          # matcher, signature, tag-only PUT, 429, no network
+npm run fub-source-fix:test          # matcher, signature, tag-only PUT, task, 429, no network
 npm run fub-source-fix:backfill -- --days 7          # report only, paced
-npm run fub-source-fix:backfill -- --days 7 --apply  # add the tag; overrides the dry-run env for this process
+npm run fub-source-fix:backfill -- --days 7 --apply  # add the tag and the task; overrides the dry-run env for this process
+npm run fub-source-fix:backfill -- --ensure-task 101921          # task only, if that person is already tagged
+npm run fub-source-fix:backfill -- --ensure-task 101921 --apply
 ```
 
 The backfill waits 250ms between Follow Up Boss calls and retries 429s the same

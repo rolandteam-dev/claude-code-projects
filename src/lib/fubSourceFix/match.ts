@@ -120,6 +120,86 @@ export function updatePayload(): { tags: string[] } {
   return { tags: [YOUTUBE_TAG] };
 }
 
+/** Task a teammate works, then deletes the tag. Exact name is the dedupe key. */
+export const SOURCE_FIX_TASK_NAME = "Change source to YouTube, then remove the tag";
+export const SOURCE_FIX_TASK_TYPE = "Follow Up";
+/** Assignee for that task. Resolved to a user id at runtime. */
+export const SOURCE_FIX_ASSIGNEE_EMAIL = "robby@therolandteam.com";
+
+export type SourceFixTaskBody = {
+  personId: number;
+  assignedUserId: number;
+  name: string;
+  type: string;
+  dueDate: string;
+};
+
+/** Las Vegas calendar day, YYYY-MM-DD. Same zone the other Follow Up Boss tasks use. */
+export function taskDueDate(now: Date): string {
+  return now.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+}
+
+export function sourceFixTaskBody(personId: number, assignedUserId: number, now: Date): SourceFixTaskBody {
+  return {
+    personId,
+    assignedUserId,
+    name: SOURCE_FIX_TASK_NAME,
+    type: SOURCE_FIX_TASK_TYPE,
+    dueDate: taskDueDate(now),
+  };
+}
+
+/** Positive FUB_SOURCE_FIX_TASK_USER_ID, or null when unset or not an integer. */
+export function taskUserIdFromEnv(env: NodeJS.ProcessEnv): number | null {
+  const raw = env.FUB_SOURCE_FIX_TASK_USER_ID;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const n = Number(raw.trim());
+  if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
+}
+
+/** True when an open task already uses the exact handoff name. Completed tasks do not count. */
+export function findOpenSourceFixTask(tasks: unknown): boolean {
+  if (!Array.isArray(tasks)) return false;
+  return tasks.some((task) => {
+    if (!task || typeof task !== "object") return false;
+    const record = task as { name?: unknown; isCompleted?: unknown; completed?: unknown };
+    if (typeof record.name !== "string" || record.name.trim() !== SOURCE_FIX_TASK_NAME) return false;
+    return taskIsOpen(record);
+  });
+}
+
+/** User id whose email matches, ignoring case. Deleted users are skipped. */
+export function assigneeIdFromUsers(payload: unknown, email: string = SOURCE_FIX_ASSIGNEE_EMAIL): number | null {
+  const users =
+    payload && typeof payload === "object" && Array.isArray((payload as { users?: unknown }).users)
+      ? (payload as { users: unknown[] }).users
+      : [];
+  const want = email.trim().toLowerCase();
+  for (const user of users) {
+    if (!user || typeof user !== "object") continue;
+    const record = user as { id?: unknown; email?: unknown; status?: unknown };
+    if (typeof record.email !== "string" || record.email.trim().toLowerCase() !== want) continue;
+    if (typeof record.status === "string" && record.status.trim().toLowerCase() === "deleted") continue;
+    const id = positiveInt(record.id);
+    if (id) return id;
+  }
+  return null;
+}
+
+function taskIsOpen(task: { isCompleted?: unknown; completed?: unknown }): boolean {
+  if (typeof task.completed === "string" && task.completed.trim()) return false;
+  const flag = task.isCompleted;
+  return flag !== true && flag !== 1 && flag !== "1";
+}
+
+function positiveInt(value: unknown): number | null {
+  if (typeof value === "boolean" || value == null) return null;
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : Number.NaN;
+  if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
+}
+
 /**
  * Dry-run is the default. Writes happen only when FUB_SOURCE_FIX_DRY_RUN is
  * explicitly 0, false, off, or no. Unset and "1" both stay dry.

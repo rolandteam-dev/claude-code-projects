@@ -9,8 +9,14 @@
 import { FUB_BASE, fubHeaders } from "@/lib/homeowners/fubMap";
 import {
   RECENT_WINDOW_MS,
+  SOURCE_FIX_ASSIGNEE_EMAIL,
+  assigneeIdFromUsers,
   decideSourceFix,
+  findOpenSourceFixTask,
+  hasSwitchTag,
   shouldInspectEvents,
+  sourceFixTaskBody,
+  taskUserIdFromEnv,
   updatePayload,
   type FubEvent,
 } from "./match";
@@ -38,6 +44,15 @@ export type FixResult = {
     | "bad-id";
   via?: "utm" | "referrer";
   wrote: boolean;
+  /** Set only when a tag was applied or would be, and we considered the task. */
+  task?: TaskOutcome;
+};
+
+export type TaskOutcome = "created" | "would-create" | "exists" | "skipped" | "error" | "no-tag";
+
+export type EnsureTaskResult = {
+  personId: string;
+  task: TaskOutcome;
 };
 
 export type FixSummary = {
@@ -69,6 +84,8 @@ export type RunOptions = {
   paceMs?: number;
   /** Test hook. Production sleeps for real. */
   sleep?: (ms: number) => Promise<void>;
+  /** Defaults to process.env. Tests pass a stand-in so the assignee override is local. */
+  env?: NodeJS.ProcessEnv;
 };
 
 type FubPerson = {
@@ -79,6 +96,12 @@ type FubPerson = {
 };
 
 const EVENT_PAGES = 20;
+/** Successful lookup, or null after a failed lookup. undefined means not loaded. */
+let cachedAssignee: number | null | undefined;
+
+export function clearTaskAssigneeCache(): void {
+  cachedAssignee = undefined;
+}
 
 export function resolveFubBase(explicit?: string): string {
   const raw = (explicit || process.env.FUB_API_BASE || FUB_BASE).trim().replace(/\/$/, "");
@@ -241,7 +264,8 @@ async function fixPersonRecord(personId: string, person: FubPerson, opts: RunOpt
 
   if (opts.dry) {
     log(`fub-source-fix: dry-run person=${personId} would tag via=${decision.via}`);
-    return { personId, action: "update", via: decision.via, wrote: false };
+    const task = await createTaskIfMissing(personId, opts);
+    return { personId, action: "update", via: decision.via, wrote: false, task };
   }
 
   const url = new URL(`${resolveFubBase(opts.base)}/v1/people/${personId}`);
@@ -263,7 +287,141 @@ async function fixPersonRecord(personId: string, person: FubPerson, opts: RunOpt
   }
   await discard(res);
   log(`fub-source-fix: tagged person=${personId} via=${decision.via}`);
-  return { personId, action: "update", via: decision.via, wrote: true };
+  const task = await createTaskIfMissing(personId, opts);
+  return { personId, action: "update", via: decision.via, wrote: true, task };
+}
+
+/**
+ * Create the handoff task for someone who already has the tag and no open copy.
+ * Does not add the tag. Dry-run logs wouldCreateTask and does not POST.
+ */
+export async function ensureSourceFixTask(personId: string, opts: RunOptions): Promise<EnsureTaskResult> {
+  const id = String(personId).trim();
+  const log = opts.log ?? defaultLog;
+  if (!/^\d+$/.test(id)) return { personId: id, task: "error" };
+  if (!opts.apiKey?.trim()) {
+    log("fub-source-fix: FUB_API_KEY is not set");
+    return { personId: id, task: "error" };
+  }
+  let person: FubPerson | null;
+  try {
+    person = await fetchPerson(id, opts);
+  } catch {
+    log(`fub-source-fix: error person=${id} person`);
+    return { personId: id, task: "error" };
+  }
+  if (!person) return { personId: id, task: "error" };
+  if (!hasSwitchTag(person.tags)) {
+    log(`fub-source-fix: task skipped person=${id} no tag`);
+    return { personId: id, task: "no-tag" };
+  }
+  return { personId: id, task: await createTaskIfMissing(id, opts) };
+}
+
+async function fetchPerson(personId: string, opts: RunOptions): Promise<FubPerson | null> {
+  const res = await fubFetch(opts, `${resolveFubBase(opts.base)}/v1/people/${personId}`);
+  if (res.status === 404) {
+    await discard(res);
+    return null;
+  }
+  if (!res.ok) {
+    await discard(res);
+    throw new Error("person");
+  }
+  return (await res.json()) as FubPerson;
+}
+
+async function createTaskIfMissing(personId: string, opts: RunOptions): Promise<TaskOutcome> {
+  const log = opts.log ?? defaultLog;
+  let open = false;
+  try {
+    open = await personHasOpenTask(personId, opts);
+  } catch {
+    log(`fub-source-fix: task check failed person=${personId}`);
+    return "error";
+  }
+  if (open) {
+    log(`fub-source-fix: task exists person=${personId}`);
+    return "exists";
+  }
+  const userId = await resolveAssignee(opts);
+  if (!userId) {
+    log(`fub-source-fix: task skipped person=${personId} no assignee`);
+    return "skipped";
+  }
+  if (opts.dry) {
+    log(`fub-source-fix: dry-run person=${personId} wouldCreateTask`);
+    return "would-create";
+  }
+  const url = `${resolveFubBase(opts.base)}/v1/tasks`;
+  let res: Response;
+  try {
+    res = await fubFetch(opts, url, {
+      method: "POST",
+      body: JSON.stringify(sourceFixTaskBody(Number(personId), userId, new Date(opts.nowMs ?? Date.now()))),
+    });
+  } catch {
+    log(`fub-source-fix: task failed person=${personId}`);
+    return "error";
+  }
+  if (!res.ok) {
+    await discard(res);
+    log(`fub-source-fix: task failed person=${personId} status=${res.status}`);
+    return "error";
+  }
+  await discard(res);
+  log(`fub-source-fix: task created person=${personId}`);
+  return "created";
+}
+
+async function personHasOpenTask(personId: string, opts: RunOptions): Promise<boolean> {
+  const base = resolveFubBase(opts.base);
+  let offset = 0;
+  for (let page = 0; page < 5; page++) {
+    const url = new URL(`${base}/v1/tasks`);
+    url.searchParams.set("personId", personId);
+    url.searchParams.set("isCompleted", "false");
+    url.searchParams.set("limit", "100");
+    if (offset) url.searchParams.set("offset", String(offset));
+    const res = await fubFetch(opts, url.toString());
+    if (!res.ok) {
+      await discard(res);
+      throw new Error("tasks");
+    }
+    const data = (await res.json()) as { tasks?: unknown[] };
+    const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+    if (findOpenSourceFixTask(tasks)) return true;
+    if (tasks.length < 100) return false;
+    offset += tasks.length;
+  }
+  return false;
+}
+
+async function resolveAssignee(opts: RunOptions): Promise<number | null> {
+  const log = opts.log ?? defaultLog;
+  const override = taskUserIdFromEnv(opts.env ?? process.env);
+  if (override) return override;
+  if (cachedAssignee !== undefined) return cachedAssignee;
+  try {
+    const url = new URL(`${resolveFubBase(opts.base)}/v1/users`);
+    url.searchParams.set("email", SOURCE_FIX_ASSIGNEE_EMAIL);
+    url.searchParams.set("limit", "10");
+    const res = await fubFetch(opts, url.toString());
+    if (!res.ok) {
+      await discard(res);
+      cachedAssignee = null;
+      log("fub-source-fix: task assignee unresolved");
+      return null;
+    }
+    const id = assigneeIdFromUsers(await res.json());
+    cachedAssignee = id;
+    if (!id) log("fub-source-fix: task assignee unresolved");
+    return id;
+  } catch {
+    cachedAssignee = null;
+    log("fub-source-fix: task assignee unresolved");
+    return null;
+  }
 }
 
 async function listEvents(personId: string, opts: RunOptions): Promise<FubEvent[]> {
