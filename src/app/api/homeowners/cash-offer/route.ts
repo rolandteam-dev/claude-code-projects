@@ -3,6 +3,7 @@ import { sendFubLead } from "@/lib/fub";
 import { ingestHomeowner } from "@/lib/homeowners/ingest";
 import { sendCashOfferEmail } from "@/lib/homeowners/email";
 import { cashOfferAlertLead, notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
+import { notifyGrokbot } from "@/lib/grokbot";
 
 export const runtime = "nodejs";
 
@@ -51,7 +52,7 @@ export async function POST(req: Request) {
     .join("\n");
 
   // 1. CRM lead
-  await sendFubLead({
+  const crm = await sendFubLead({
     firstName: d.firstName,
     lastName: d.lastName,
     email: d.email,
@@ -101,6 +102,13 @@ export async function POST(req: Request) {
   } catch {
     // never fail the request on the alert
   }
+
+  await notifyGrokbot({
+    event: "cash_offer_form",
+    fubPersonId: crm.personId,
+    phone: crm.personId ? undefined : d.phone,
+    sourceId: new Date().toISOString().slice(0, 10),
+  });
 
   return NextResponse.json({ ok: true });
 }

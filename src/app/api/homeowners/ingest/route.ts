@@ -4,6 +4,7 @@ import { homeownerStore, latestEstimate } from "@/lib/homeowners/store";
 import { sendWelcomeEmail } from "@/lib/homeowners/email";
 import { sendHomeownerActivity } from "@/lib/homeowners/fubActivity";
 import { notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
+import { notifyGrokbot } from "@/lib/grokbot";
 
 export const runtime = "nodejs";
 
@@ -55,6 +56,12 @@ export async function POST(req: Request) {
     } catch {
       // never fail the signup on the alert
     }
+    await notifyGrokbot({
+      event: "home_value_signup",
+      fubPersonId: homeowner.fubPersonId,
+      phone: homeowner.fubPersonId ? undefined : homeowner.phone,
+      sourceId: token,
+    });
     // Best-effort welcome email; never fail the request if email isn't configured.
     const email = await sendWelcomeEmail(homeowner);
     if (email.sent) {

@@ -176,7 +176,7 @@ export function renderSegmentWatchEmail(d: DailyData): string {
   const segments = [
     { label: "Expired sellers (in your database)", count: d.newExpired.length, href: `${base}/admin/expireds` },
     { label: "Closings (your database)", count: d.newSolds.length, href: `${base}/admin/closings` },
-    { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/closings` },
+    { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/listings` },
   ];
   const rows = segments
     .map(

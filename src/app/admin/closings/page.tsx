@@ -22,9 +22,10 @@ function fubLink(fubPersonId?: string): string | null {
 export default async function ClosingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string; days?: string }>;
+  searchParams: Promise<{ key?: string; days?: string; former?: string }>;
 }) {
-  const { key, days } = await searchParams;
+  const { key, days, former } = await searchParams;
+  const formerOnly = former === "1";
   const expected = process.env.ADMIN_TOKEN;
 
   if (!expected) {
@@ -44,6 +45,11 @@ export default async function ClosingsPage({
   const sinceDays = Math.min(Math.max(Number(days) || 30, 1), 180);
   const result = await databaseClosings(sinceDays);
   const matchFormer = await loadFormerMatcher();
+  const rows = result.ok
+    ? formerOnly
+      ? result.matched.filter((m) => matchFormer(m.listAgent))
+      : result.matched
+    : [];
 
   const label = "font-sans text-[0.62rem] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]";
   const cell = "px-3 py-2.5 font-sans text-[0.82rem] text-[var(--color-ink)] align-top";
@@ -53,14 +59,18 @@ export default async function ClosingsPage({
       <div className="font-sans text-[0.7rem] uppercase tracking-[0.18em] text-[var(--color-gold)]">
         The Roland Team · Internal
       </div>
-      <h1 className="mt-1 font-serif text-[2rem] text-[var(--color-ink)]">Closings in your database</h1>
+      <h1 className="mt-1 font-serif text-[2rem] text-[var(--color-ink)]">
+        {formerOnly ? "Referral watch — former teammate on a closing" : "Closings in your database"}
+      </h1>
       <p className="mt-2 font-sans text-[0.9rem] text-[var(--color-ink-soft)]">
-        Homes you have on file that have SOLD recently — with the listing agent, so you can spot a possible referral.
+        {formerOnly
+          ? "Sold homes in your database whose listing agent matches a former teammate. Buyer agents are shown but not used for this match."
+          : "Homes you have on file that have SOLD recently — with the listing agent, so you can spot a possible referral."}
         Last {sinceDays} days.{" "}
         {[14, 30, 90].map((d) => (
           <a
             key={d}
-            href={`?key=${encodeURIComponent(key)}&days=${d}`}
+            href={`?key=${encodeURIComponent(key)}&days=${d}${formerOnly ? "&former=1" : ""}`}
             className="ml-2 font-semibold text-[var(--color-gold)] underline-offset-2 hover:underline"
           >
             {d}d
@@ -109,9 +119,11 @@ export default async function ClosingsPage({
             </p>
           )}
 
-          {result.matched.length === 0 ? (
+          {rows.length === 0 ? (
             <div className="mt-6 rounded-[12px] border border-[var(--color-line)] bg-white p-5 font-sans text-[0.9rem] text-[var(--color-ink-soft)]">
-              No homes in your database closed in this window.
+              {formerOnly
+                ? "No sold homes in this window have a former teammate as the listing agent."
+                : "No homes in your database closed in this window."}
             </div>
           ) : (
             <div className="mt-6 overflow-x-auto rounded-[12px] border border-[var(--color-line)] bg-white">
@@ -126,7 +138,7 @@ export default async function ClosingsPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {result.matched.map((m) => {
+                  {rows.map((m) => {
                     const fub = fubLink(m.contact.fubPersonId);
                     const former = matchFormer(m.listAgent);
                     return (
