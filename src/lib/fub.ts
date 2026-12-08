@@ -7,6 +7,7 @@
  * FUB Events API: https://docs.followupboss.com/reference/events-post
  */
 import { fubHeaders } from "@/lib/homeowners/fubMap";
+import { fubPersonIdFromEvent } from "@/lib/grokbot";
 
 export type FubLead = {
   firstName?: string;
@@ -27,7 +28,7 @@ export type FubLead = {
   assignedUserId?: number;
 };
 
-export async function sendFubLead(lead: FubLead): Promise<{ sent: boolean; reason?: string }> {
+export async function sendFubLead(lead: FubLead): Promise<{ sent: boolean; reason?: string; personId?: string }> {
   const key = process.env.FUB_API_KEY;
   if (!key) return { sent: false, reason: "not_configured" };
   if (!lead.email && !lead.phone) return { sent: false, reason: "missing_contact" };
@@ -60,7 +61,13 @@ export async function sendFubLead(lead: FubLead): Promise<{ sent: boolean; reaso
       body: JSON.stringify(body),
     });
     if (!res.ok) return { sent: false, reason: `fub_${res.status}` };
-    return { sent: true };
+    let personId: string | undefined;
+    try {
+      personId = fubPersonIdFromEvent(await res.json());
+    } catch {
+      personId = undefined;
+    }
+    return { sent: true, personId };
   } catch (e) {
     return { sent: false, reason: String(e) };
   }
