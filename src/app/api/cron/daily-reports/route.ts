@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { markAlertsEmailed } from "@/lib/referralWatch/store";
 import {
   gatherDailyData,
   dailyCounts,
@@ -59,6 +60,13 @@ export async function GET(req: Request) {
     sends.property = p.sent ? "sent" : p.reason;
     const s = await sendReportEmail(`(Segment Watch) Daily Summary — ${stamp}`, renderSegmentWatchEmail(data));
     sends.segment = s.sent ? "sent" : s.reason;
+    if (s.sent && data.referral.emailedKeys.length) {
+      try {
+        sends.referralMarked = await markAlertsEmailed(data.referral.emailedKeys);
+      } catch (error) {
+        sends.referralMarked = String(error);
+      }
+    }
     out.sends = sends;
   }
 

@@ -9,6 +9,9 @@
  * Matching is by first + last name, so middle initials/suffixes don't matter.
  *
  * To update when someone leaves/returns: add/remove a name here and redeploy.
+ * Departure dates for the dated matcher live in formerDepartures.ts and are
+ * seeded onto team_members. Molly Roland is omitted on purpose (roster row is
+ * stored with excluded = true). Mike should confirm that exclusion.
  */
 export const formerAgents: string[] = [
   "Aaron Mazza",
@@ -73,7 +76,6 @@ export const formerAgents: string[] = [
   "Lucy Bouza",
   "Makenna Pittman",
   "Michael Holman",
-  "Molly Roland",
   "Oryan Rodriguez",
   "Patricia Smith",
   "Pauline Aguilera",

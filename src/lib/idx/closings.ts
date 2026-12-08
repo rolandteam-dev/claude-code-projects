@@ -42,6 +42,11 @@ export type IntelListing = {
   dom: number | null;
   listAgent: string;
   buyerAgent: string;
+  /**
+   * Off-market / unavailable date when the feed has one. Repliers does not
+   * publish a purchase-contract date; this is the closest proxy.
+   */
+  contractDate?: string;
   status: "Sold" | "Active";
 };
 
@@ -108,8 +113,9 @@ function rowToListing(r: any, mode: "sold" | "active"): IntelListing {
     [streetNumber, streetName].filter(Boolean).join(" ").trim() || String(addr.address ?? "").trim();
   const date =
     mode === "sold"
-      ? String(r.soldDate ?? r.lastStatusUpdate ?? "").slice(0, 10)
+      ? String(r.soldDate ?? r.timestamps?.closedDate ?? r.lastStatusUpdate ?? "").slice(0, 10)
       : String(r.listDate ?? r.listingDate ?? r.updatedOn ?? "").slice(0, 10);
+  const contractDate = String(r?.timestamps?.unavailableDate ?? r?.unavailableDate ?? "").slice(0, 10);
   const roles = agentsByRole(r);
   return {
     mlsNumber: String(r.mlsNumber ?? "").trim(),
@@ -121,6 +127,7 @@ function rowToListing(r: any, mode: "sold" | "active"): IntelListing {
     dom: num(r.daysOnMarket, r?.details?.daysOnMarket) || null,
     listAgent: roles.listing,
     buyerAgent: roles.buyer,
+    contractDate,
     status: mode === "sold" ? "Sold" : "Active",
   };
 }
@@ -143,7 +150,7 @@ async function fetchListings(
     p.set("pageNum", String(page));
     p.set(
       "fields",
-      "mlsNumber,address,details,soldPrice,listPrice,price,soldDate,listDate,lastStatusUpdate,updatedOn,daysOnMarket,agents,office,listAgentName,listingAgentName",
+      "mlsNumber,address,details,soldPrice,listPrice,price,soldDate,listDate,lastStatusUpdate,updatedOn,daysOnMarket,agents,office,listAgentName,listingAgentName,timestamps",
     );
     if (mode === "sold") {
       p.set("status", "U");
