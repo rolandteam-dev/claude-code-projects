@@ -1,26 +1,44 @@
 /**
- * Hot-engagement Follow Up Boss task.
+ * Hot-engagement Follow Up Boss task, and the matching agent email.
  *
  * The recipients table paints "Hot · 100" from `engagementScore`, but that
  * number is display-only. The dashboard view route records the view and, on
- * the first view of the day, posts a Follow Up Boss *event*. It never creates
- * a task, and the only email alert (repeat viewer, exactly 3 distinct days in
- * 7) is off unless AGENT_ALERTS_ENABLED or AGENT_ALERT_TO is set. A homeowner
- * can sit at Hot 100 — three views in a week, even on the same day — and
- * nobody is assigned a call.
+ * the first view of the day, posts a Follow Up Boss *event*. Crossing the Hot
+ * cutoff is what creates a task.
  *
- * This module closes that gap: when a view pushes the score to the same Hot
- * cutoff the table uses (60), create one Follow Up Boss task for the assigned
- * agent. OFF unless ENGAGEMENT_TASK_ENABLED is exactly "true". Deduped to one
- * task per homeowner per cooldown (default 14 days). A Follow Up Boss error
+ * OFF unless ENGAGEMENT_TASK_ENABLED is exactly "true". Deduped to one task
+ * per homeowner per cooldown (default 14 days). A Follow Up Boss error
  * releases the claim so the next view can retry, and never throws.
+ *
+ * Who gets the task:
+ *   • Not in a pond, and FUB has an assigned user → that agent.
+ *   • In a pond, or no assigned user → round-robin through
+ *     ENGAGEMENT_TASK_POND_USER_IDS. Pond leads still carry assignedUserId
+ *     (Follow Up Boss sets it to the pond's lead agent); assignedPondId is
+ *     what decides membership, and a pond lead rotates anyway.
+ *   • That list empty → ENGAGEMENT_TASK_FALLBACK_USER_ID.
+ *   • Both empty → skip, and release the claim so the next view can retry.
+ *
+ * When AGENT_ALERTS_ENABLED is exactly "true", the same successful claim also
+ * emails the user who received the task. The email does not have its own
+ * cooldown and a send failure does not release the claim (the task already
+ * exists). AGENT_ALERT_TO is a CC, or the To address when that user has no
+ * email on file.
  */
 import { FUB_BASE, fubHeaders } from "./fubMap";
+import { notifyEngagementAssignee, agentAlertsEnabled } from "./agentAlert";
 import { homeownerStore, engagementScore, pacificDay, type Homeowner } from "./store";
 
 /** Same cutoff as the Hot badge on /admin/recipients (score >= 60). */
 export const HOT_ENGAGEMENT_SCORE = 60;
 const DEFAULT_COOLDOWN_DAYS = 14;
+
+/**
+ * Person fields the task decision needs. GET /people returns a default set
+ * and drops anything not listed here, so assignedPondId has to be requested
+ * by name or every lead looks unassigned to a pond.
+ */
+export const FUB_PERSON_FIELDS = "id,assignedUserId,assignedPondId";
 
 export type FubTaskPayload = {
   personId: number;
@@ -43,7 +61,9 @@ export type EngagementTaskResult = {
     | "fub_error";
 };
 
-type ResolvedPerson = { id: number; assignedUserId?: number };
+export type ResolvedPerson = { id: number; assignedUserId?: number; inPond?: boolean };
+
+export type EngagementNotifyInfo = { userId: number; personId: number; score: number };
 
 export type EngagementTaskDeps = {
   env: NodeJS.ProcessEnv;
@@ -52,6 +72,12 @@ export type EngagementTaskDeps = {
   release: (token: string) => Promise<void>;
   resolvePerson: (h: Homeowner) => Promise<ResolvedPerson | null>;
   createTask: (task: FubTaskPayload) => Promise<{ ok: boolean; reason?: string }>;
+  /** Next user in ENGAGEMENT_TASK_POND_USER_IDS order. Empty input returns null. */
+  nextPondUser: (userIds: number[]) => Promise<number | null>;
+  /** Remember who received the task. Failures must not undo a created task. */
+  recordAssignee: (token: string, userId: number) => Promise<void>;
+  /** Email that same user. Failures must not undo a created task. */
+  notifyAssignee: (homeowner: Homeowner, info: EngagementNotifyInfo) => Promise<void>;
 };
 
 export function engagementTasksEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -76,12 +102,78 @@ export function engagementTaskMinScore(env: NodeJS.ProcessEnv = process.env): nu
   return Math.min(100, Math.max(1, Math.floor(n)));
 }
 
-/** FUB user id used when the person has no assigned agent. Unset → no fallback. */
+/** FUB user id used when the rotation list is empty. Unset → no fallback. */
 export function engagementTaskFallbackUserId(env: NodeJS.ProcessEnv = process.env): number | null {
   const raw = (env.ENGAGEMENT_TASK_FALLBACK_USER_ID ?? "").trim();
   if (!raw) return null;
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
+}
+
+/**
+ * Ordered FUB user ids for pond and unassigned leads. Blank tokens and
+ * anything that is not a positive integer are dropped. Order is the
+ * rotation order. Empty when the variable is unset.
+ */
+export function engagementTaskPondUserIds(env: NodeJS.ProcessEnv = process.env): number[] {
+  const raw = (env.ENGAGEMENT_TASK_POND_USER_IDS ?? "").trim();
+  if (!raw) return [];
+  const ids: number[] = [];
+  for (const part of raw.split(",")) {
+    const n = Number(part.trim());
+    if (!Number.isInteger(n) || n <= 0) continue;
+    ids.push(n);
+  }
+  return ids;
+}
+
+/**
+ * Where this lead's task goes, before the rotation counter moves.
+ * Pond membership wins over assignedUserId: Follow Up Boss sets that id to
+ * the pond lead agent for every lead released to a pond.
+ */
+export function engagementAssigneeSource(
+  person: { inPond?: boolean; assignedUserId?: number },
+  env: NodeJS.ProcessEnv = process.env,
+): "assigned" | "rotate" | "fallback" | "none" {
+  if (!person.inPond && person.assignedUserId) return "assigned";
+  if (engagementTaskPondUserIds(env).length) return "rotate";
+  if (engagementTaskFallbackUserId(env)) return "fallback";
+  return "none";
+}
+
+/**
+ * Email search for a person. List results omit pond leads unless
+ * includePonds=1; GET /people/:id does not, so only this query sets it.
+ */
+export function fubPeopleSearchParams(email: string): URLSearchParams {
+  return new URLSearchParams({
+    email,
+    limit: "1",
+    fields: FUB_PERSON_FIELDS,
+    includePonds: "1",
+  });
+}
+
+/** Read assignment off a FUB person payload. Null when there is no person id. */
+export function parseFubPerson(person: unknown): ResolvedPerson | null {
+  if (!person || typeof person !== "object") return null;
+  const record = person as Record<string, unknown>;
+  const id = positiveId(record.id);
+  if (!id) return null;
+  const pondId = positiveId(record.assignedPondId) ?? positiveId(record.pondId);
+  return {
+    id,
+    assignedUserId: positiveId(record.assignedUserId),
+    inPond: pondId != null,
+  };
+}
+
+function positiveId(value: unknown): number | undefined {
+  if (typeof value === "boolean" || value == null) return undefined;
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : Number.NaN;
+  if (!Number.isInteger(n) || n <= 0) return undefined;
   return n;
 }
 
@@ -124,8 +216,26 @@ export async function maybeCreateEngagementTask(
     release: deps?.release ?? ((token) => homeownerStore().releaseEngagementTask(token)),
     resolvePerson: deps?.resolvePerson ?? ((h) => resolveFubPerson(h, env)),
     createTask: deps?.createTask ?? ((task) => postFubTask(task, env)),
+    nextPondUser: deps?.nextPondUser ?? ((userIds) => homeownerStore().nextEngagementPondUser(userIds)),
+    recordAssignee:
+      deps?.recordAssignee ?? ((token, userId) => homeownerStore().recordEngagementTaskAssignee(token, userId)),
+    notifyAssignee:
+      deps?.notifyAssignee ??
+      (async (h, info) => {
+        await notifyEngagementAssignee(h, info, { env });
+      }),
   };
   return runEngagementTask(homeowner, full);
+}
+
+async function chooseAssignee(person: ResolvedPerson, deps: EngagementTaskDeps): Promise<number | null> {
+  if (engagementAssigneeSource(person, deps.env) === "assigned") return person.assignedUserId ?? null;
+  const pondIds = engagementTaskPondUserIds(deps.env);
+  if (pondIds.length) {
+    const id = await deps.nextPondUser(pondIds);
+    return positiveId(id) ?? null;
+  }
+  return engagementTaskFallbackUserId(deps.env);
 }
 
 async function runEngagementTask(homeowner: Homeowner, deps: EngagementTaskDeps): Promise<EngagementTaskResult> {
@@ -155,13 +265,14 @@ async function runEngagementTask(homeowner: Homeowner, deps: EngagementTaskDeps)
     }
   };
 
+  let taskCreated = false;
   try {
     const person = await deps.resolvePerson(homeowner);
     if (!person?.id) {
       await release();
       return { created: false, reason: "no_person" };
     }
-    const assignedUserId = person.assignedUserId || engagementTaskFallbackUserId(deps.env) || 0;
+    const assignedUserId = await chooseAssignee(person, deps);
     if (!assignedUserId) {
       await release();
       return { created: false, reason: "no_assignee" };
@@ -177,56 +288,58 @@ async function runEngagementTask(homeowner: Homeowner, deps: EngagementTaskDeps)
       await release();
       return { created: false, reason: "fub_error" };
     }
+    taskCreated = true;
+    // The task is in Follow Up Boss. Recording and emailing are best-effort:
+    // releasing the claim here would create a second task on the next view.
+    try {
+      await deps.recordAssignee(homeowner.token, assignedUserId);
+    } catch {
+      // The claim still holds the cooldown.
+    }
+    if (agentAlertsEnabled(deps.env)) {
+      try {
+        await deps.notifyAssignee(homeowner, { userId: assignedUserId, personId: person.id, score });
+      } catch {
+        // Same as above: the task already exists.
+      }
+    }
     return { created: true };
   } catch {
-    await release();
-    return { created: false, reason: "fub_error" };
+    if (!taskCreated) await release();
+    return taskCreated ? { created: true } : { created: false, reason: "fub_error" };
   }
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 async function resolveFubPerson(h: Homeowner, env: NodeJS.ProcessEnv): Promise<ResolvedPerson | null> {
   const key = (env.FUB_API_KEY ?? "").trim();
   if (!key) return null;
   const headers = fubHeaders(key);
-  const fields = "id,assignedUserId";
   try {
     if (h.fubPersonId) {
       const res = await fetch(
-        `${FUB_BASE}/v1/people/${encodeURIComponent(h.fubPersonId)}?fields=${fields}`,
+        `${FUB_BASE}/v1/people/${encodeURIComponent(h.fubPersonId)}?fields=${FUB_PERSON_FIELDS}`,
         { headers, signal: AbortSignal.timeout(8000) },
       );
       if (res.ok) {
-        const person: any = await res.json();
-        const parsed = parsePerson(person);
+        const parsed = parseFubPerson(await res.json());
         if (parsed) return parsed;
       }
     }
     if (!h.email) return null;
-    const q = new URLSearchParams({ email: h.email, limit: "1", fields });
-    const res = await fetch(`${FUB_BASE}/v1/people?${q.toString()}`, {
+    // Pond leads are left out of GET /people unless includePonds=1. The
+    // by-id request above is not filtered that way.
+    const res = await fetch(`${FUB_BASE}/v1/people?${fubPeopleSearchParams(h.email).toString()}`, {
       headers,
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;
-    const data: any = await res.json();
+    const data = (await res.json()) as { people?: unknown[] };
     const person = Array.isArray(data?.people) ? data.people[0] : null;
-    return parsePerson(person);
+    return parseFubPerson(person);
   } catch {
     return null;
   }
 }
-
-function parsePerson(person: any): ResolvedPerson | null {
-  const id = Number(person?.id);
-  if (!Number.isInteger(id) || id <= 0) return null;
-  const uid = Number(person?.assignedUserId);
-  return {
-    id,
-    assignedUserId: Number.isInteger(uid) && uid > 0 ? uid : undefined,
-  };
-}
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 async function postFubTask(
   task: FubTaskPayload,

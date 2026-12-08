@@ -6,7 +6,7 @@
  * and views are stored as JSONB arrays to mirror the record shape exactly.
  */
 import postgres from "postgres";
-import { computePipelineStats, pacificDay, type EstimatePoint, type Homeowner, type HomeownerStore } from "./store";
+import { computePipelineStats, pacificDay, pondUserAt, type EstimatePoint, type Homeowner, type HomeownerStore } from "./store";
 import { storedZip } from "./zip";
 
 let sqlClient: ReturnType<typeof postgres> | null = null;
@@ -81,6 +81,16 @@ function ensureSchema(): Promise<void> {
         () => s`CREATE TABLE IF NOT EXISTS homeowner_engagement_tasks (
           token text PRIMARY KEY,
           claimed_at timestamptz NOT NULL DEFAULT now()
+        )`,
+      )
+      // Who received the latest task for this homeowner. Null until the
+      // Follow Up Boss write succeeds. Cleared again when a new claim wins.
+      .then(() => s`ALTER TABLE homeowner_engagement_tasks ADD COLUMN IF NOT EXISTS assigned_user_id integer`)
+      // One row. Each pond/unassigned task increments seq and takes that slot.
+      .then(
+        () => s`CREATE TABLE IF NOT EXISTS homeowner_engagement_rotation (
+          id integer PRIMARY KEY,
+          seq bigint NOT NULL DEFAULT 0
         )`,
       )
       .then(() => undefined);
@@ -435,10 +445,11 @@ export const postgresStore: HomeownerStore = {
     // Insert wins the first claim. A later view updates the timestamp only
     // after the cooldown, and only one concurrent caller gets a RETURNING row.
     const rows = await sql()`
-      INSERT INTO homeowner_engagement_tasks (token, claimed_at)
-      VALUES (${token}, now())
+      INSERT INTO homeowner_engagement_tasks (token, claimed_at, assigned_user_id)
+      VALUES (${token}, now(), NULL)
       ON CONFLICT (token) DO UPDATE
-        SET claimed_at = now()
+        SET claimed_at = now(),
+            assigned_user_id = NULL
         WHERE homeowner_engagement_tasks.claimed_at < ${cutoff}
       RETURNING token`;
     return rows.length > 0;
@@ -447,5 +458,30 @@ export const postgresStore: HomeownerStore = {
   async releaseEngagementTask(token) {
     await ensureSchema();
     await sql()`DELETE FROM homeowner_engagement_tasks WHERE token = ${token}`;
+  },
+
+  async nextEngagementPondUser(userIds) {
+    await ensureSchema();
+    if (!userIds.length) return null;
+    // One statement, one row: concurrent callers serialize on the conflict
+    // update and each receive a distinct seq. The first slot is index 0.
+    const rows = await sql()`
+      INSERT INTO homeowner_engagement_rotation (id, seq)
+      VALUES (1, 1)
+      ON CONFLICT (id) DO UPDATE
+      SET seq = homeowner_engagement_rotation.seq + 1
+      RETURNING seq`;
+    const seq = Number(rows[0]?.seq);
+    if (!Number.isFinite(seq) || seq < 1) return null;
+    return pondUserAt(userIds, seq - 1);
+  },
+
+  async recordEngagementTaskAssignee(token, userId) {
+    await ensureSchema();
+    if (!token || !Number.isInteger(userId) || userId <= 0) return;
+    await sql()`
+      UPDATE homeowner_engagement_tasks
+      SET assigned_user_id = ${userId}
+      WHERE token = ${token}`;
   },
 };
