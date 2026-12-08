@@ -10,6 +10,7 @@
 import { createHmac } from "crypto";
 import type { Homeowner } from "./store";
 import { isEligible } from "./eligibility";
+import { storedZip } from "./zip";
 
 export const FUB_BASE = "https://api.followupboss.com";
 
@@ -53,7 +54,7 @@ export function pickAddress(person: any): { street: string; city: string; state:
     // Do NOT default a missing state to "NV" — that invented Nevada addresses
     // for out-of-state contacts. Eligibility is judged on ZIP, not state.
     state: (a.state || "").trim(),
-    zip: (a.code || a.zip || "").trim(),
+    zip: storedZip(a.code || a.zip || ""),
   };
 }
 
