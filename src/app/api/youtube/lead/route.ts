@@ -6,9 +6,10 @@ export const runtime = "nodejs";
 
 /**
  * Intake for the YouTube relocation page. Posts one Follow Up Boss event
- * with source "YouTube" and no assignee. A honeypot hit looks like success
- * and writes nothing. A CRM failure is a 502 so the page does not show a
- * thank-you for a lead that was not saved.
+ * with source "YouTube" and no assignee, then emails both relocation guides.
+ * A honeypot hit looks like success and writes nothing. A CRM failure is a
+ * 502 so the page does not show a thank-you for a lead that was not saved.
+ * An email failure does not.
  */
 export async function POST(req: Request) {
   let body: YoutubeLeadBody;

@@ -16,8 +16,13 @@ The path also works on any host this deployment serves (a Vercel preview, or
 localhost). On `app.therolandteam.com` the middleware allowlists `/youtube`.
 API routes are not host-gated.
 
-After submit, the thank-you page links to `therolandteam.com/homes`,
-`/contact`, and `/home-value`.
+After a saved lead, the same "Your Las Vegas guides" email that
+guide.therolandteam.com sends goes out through Resend (`RESEND_API_KEY`).
+Set `GUIDE_EMAIL_ENABLED` to `"false"` to switch that email off. A mail
+failure does not fail the signup. The thank-you page says the guides are on
+the way to the inbox and links each guide (read online and PDF) plus the
+combined PDF. It also links to `www.therolandteam.com/homes`, `/contact`,
+and `/home-value`.
 
 ## What the lead looks like
 

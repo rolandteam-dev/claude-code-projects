@@ -73,7 +73,7 @@ export const youtubeCopy = {
   lede:
     "The practical one and the fun one. The Relocation Starter Kit covers what actually changes when you move to Southern Nevada. The legal deadlines, the two costs out-of-state buyers never see coming, and the eight areas most people end up choosing between. The Locals' Las Vegas covers where residents really eat, swim, hike, and take their visitors.",
   ledeFollow:
-    "Written by a Las Vegas team that does this every week. Read it here, and send a note if you want a follow-up.",
+    "Written by a Las Vegas team that does this every week. Both guides are emailed to you, and they open on the next page.",
   insideEyebrow: "What is inside",
   insideTitle: "The specific things that cost relocating buyers money here.",
   localsTitle: "Plus: The Locals' Las Vegas",
@@ -84,19 +84,22 @@ export const youtubeCopy = {
   whyBody:
     "None of that is what costs you money. What costs you money is a tax cap that quietly resets when you record a trust, an assessment on your street that nobody mentioned, a second-year tax bill on a new build that is higher than the first, and a five-day window to walk away from an HOA that expires while you are reading the wrong documents. Those are the parts we put in writing.",
   formEyebrow: "Your move",
-  formTitle: "Tell us about your move",
+  formTitle: "Get both guides",
   formBody:
-    "We will follow up once to see if you have questions. If you would rather just read, that is completely fine.",
-  submit: "Send my note",
+    "We email both guides and open them on the next page. We follow up once if you have questions. If you would rather just read, that is completely fine.",
+  submit: "Send me both guides",
   sending: "Sending...",
-  formNote: "One note. We follow up once.",
-  cta: "Tell us about your move",
+  formNote: "Both guides, in your inbox and on the next page.",
+  cta: "Get both guides",
   callLabel: "Call or text",
   thankYouEyebrow: "You're in",
   thankYouTitle: "Thank you.",
   thankYouNamed: "Thank you, {name}.",
-  thankYouBody:
-    "We have your note and will follow up once. Search homes for sale, or reach the team directly.",
+  thankYouBody: "Both guides are on the way to your inbox. You can also open them here.",
+  readOnline: "Read online",
+  downloadPdf: "Download PDF",
+  combinedPdf: "Download both guides as a single PDF",
+  nextLabel: "When you are ready",
   homesLabel: "Search homes",
   contactLabel: "Contact the team",
   homeValueLabel: "What is your home worth",

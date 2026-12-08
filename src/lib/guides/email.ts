@@ -101,7 +101,7 @@ export function guideEmailText(firstName?: string): string {
 export async function sendGuideEmail(to: {
   email: string;
   firstName?: string;
-}): Promise<{ sent: boolean; reason?: string }> {
+}): Promise<{ sent: boolean; reason?: string; id?: string }> {
   if (!enabled()) return { sent: false, reason: "disabled (GUIDE_EMAIL_ENABLED is \"false\")" };
   const key = process.env.RESEND_API_KEY;
   const from = homeownerFrom();
@@ -109,7 +109,7 @@ export async function sendGuideEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
-    const { error } = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from,
       to: to.email,
       subject: "Your Las Vegas guides",
@@ -119,7 +119,7 @@ export async function sendGuideEmail(to: {
       headers: listUnsubscribeMailtoHeaders(),
     });
     if (error) return { sent: false, reason: errMsg(error) };
-    return { sent: true };
+    return { sent: true, id: typeof data?.id === "string" ? data.id : undefined };
   } catch (e) {
     return { sent: false, reason: errMsg(e) };
   }

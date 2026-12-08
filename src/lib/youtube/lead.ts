@@ -9,6 +9,7 @@
  * chooses a production key of its own.
  */
 import { sendFubLead, type FubLead } from "@/lib/fub";
+import { sendGuideEmail } from "@/lib/guides/email";
 import {
   PINNED_VIDEO_ID,
   YOUTUBE_CANONICAL,
@@ -148,7 +149,7 @@ export function youtubeFubLead(lead: PreparedYoutubeLead): FubLead {
   const pageUrl = lead.pageUrl || YOUTUBE_CANONICAL;
   const utmLine = UTM_KEYS.filter((key) => lead.utm[key]).map((key) => `${key}=${lead.utm[key]}`).join(" ");
   const message = [
-    "Requested the Las Vegas relocation guide from the YouTube landing page.",
+    "Requested both relocation guides from the YouTube landing page.",
     lead.timeline ? `Timeline: ${lead.timeline}` : "",
     lead.moveFrom ? `Moving from: ${lead.moveFrom}` : "",
     "Channel: YouTube",
@@ -183,8 +184,30 @@ export function youtubeFubLead(lead: PreparedYoutubeLead): FubLead {
   };
 }
 
+type GuideMailer = typeof sendGuideEmail;
+
+/**
+ * After the CRM write succeeds, email both guides. A mail failure, including a
+ * throw, never turns a saved lead into an error. Logs carry a Resend id only,
+ * never the address.
+ */
+async function emailGuides(
+  lead: PreparedYoutubeLead,
+  sendGuides: GuideMailer,
+): Promise<void> {
+  try {
+    const mail = await sendGuides({ email: lead.email, firstName: lead.firstName });
+    if (mail.sent && mail.id) console.info("youtube-lead: guide email sent", { id: mail.id });
+    else if (mail.id) console.error("youtube-lead: guide email not sent", { id: mail.id });
+    else console.error("youtube-lead: guide email not sent");
+  } catch {
+    console.error("youtube-lead: guide email threw");
+  }
+}
+
 export async function submitYoutubeLead(
   input: YoutubeLeadBody,
+  sendGuides: GuideMailer = sendGuideEmail,
 ): Promise<{ ok: true; skipped: boolean } | { ok: false; status: number; error: string }> {
   const prepared = prepareYoutubeLead(input);
   if (!prepared.ok) return prepared;
@@ -192,5 +215,6 @@ export async function submitYoutubeLead(
 
   const crm = await sendFubLead(youtubeFubLead(prepared.lead));
   if (!crm.sent) return { ok: false, status: 502, error: youtubeErrors.crm };
+  await emailGuides(prepared.lead, sendGuides);
   return { ok: true, skipped: false };
 }

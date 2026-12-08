@@ -19,6 +19,7 @@ import {
   youtubeSections,
   youtubeSeo,
 } from "../../src/content/youtubeRelocation.ts";
+import { combinedGuidePdfUrl, relocationGuides } from "../../src/content/relocationGuides.ts";
 import { prepareYoutubeLead, submitYoutubeLead, youtubeFubLead } from "../../src/lib/youtube/lead.ts";
 
 const PAGE = `${YOUTUBE_CANONICAL}?utm_source=youtube&utm_medium=video&v=${PINNED_VIDEO_ID}`;
@@ -71,6 +72,9 @@ test("copy stays inside the content rules", () => {
   const fullTitle = `${youtubeSeo.title} | The Roland Team`;
   assert.ok(fullTitle.length <= 60, fullTitle);
   assert.ok(youtubeSeo.description.length <= 155, String(youtubeSeo.description.length));
+  assert.match(youtubeCopy.thankYouBody, /on the way to your inbox/);
+  assert.match(youtubeCopy.formBody, /email both guides/);
+  assert.equal(youtubeCopy.ledeFollow.includes("Read it here"), false);
   assert.equal(youtubeContact.phoneDisplay, "(702) 830-9366");
   assert.equal(YOUTUBE_FUB_SOURCE, "YouTube");
   assert.equal(YOUTUBE_FUB_SOURCE, YOUTUBE_SOURCE);
@@ -151,6 +155,8 @@ test("payload source is YouTube, with the video, UTM, and no assignee", async ()
   process.env.FUB_API_KEY = "test-key-not-real";
   process.env.FUB_X_SYSTEM = "TheRolandTeamWebsite";
   process.env.FUB_X_SYSTEM_KEY = "test-system-key";
+  const prevResend = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
   try {
     const result = await submitYoutubeLead(validBody());
     assert.deepEqual(result, { ok: true, skipped: false });
@@ -190,6 +196,8 @@ test("payload source is YouTube, with the video, UTM, and no assignee", async ()
     delete process.env.FUB_API_KEY;
     delete process.env.FUB_X_SYSTEM;
     delete process.env.FUB_X_SYSTEM_KEY;
+    if (prevResend === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevResend;
   }
 });
 
@@ -294,6 +302,143 @@ test("the app host allowlist includes the YouTube page and not the marketing blo
   assert.equal(appHostToolAllowed("/portal"), true);
   assert.equal(appHostToolAllowed("/blog"), false);
   assert.equal(appHostToolAllowed("/youtube-fake"), false);
+});
+
+test("the guide email is sent to the lead with both guides linked, not attached", async () => {
+  const realFetch = globalThis.fetch;
+  const realInfo = console.info;
+  const realError = console.error;
+  const logs = [];
+  console.info = (...args) => logs.push(args);
+  console.error = (...args) => logs.push(args);
+  /** @type {{ url: string, body: any }[]} */
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    const u = String(url);
+    const body = options?.body ? JSON.parse(String(options.body)) : null;
+    calls.push({ url: u, body });
+    if (u.includes("api.followupboss.com")) return new Response("{}", { status: 200 });
+    if (u.includes("api.resend.com/emails")) {
+      return new Response(JSON.stringify({ id: "re_test_123" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  process.env.FUB_API_KEY = "test-key-not-real";
+  process.env.RESEND_API_KEY = "re_test_not_real";
+  delete process.env.GUIDE_EMAIL_ENABLED;
+  try {
+    const result = await submitYoutubeLead(validBody());
+    assert.deepEqual(result, { ok: true, skipped: false });
+    const resend = calls.find((c) => c.url.includes("api.resend.com/emails"));
+    assert.ok(resend, "Resend was not called");
+    assert.equal(resend.body.to, "ada@example.com");
+    assert.equal(resend.body.subject, "Your Las Vegas guides");
+    assert.equal(resend.body.attachments, undefined);
+    assert.equal(resend.body.html.includes(combinedGuidePdfUrl), true);
+    for (const guide of relocationGuides) {
+      assert.equal(resend.body.html.includes(guide.readUrl), true, guide.slug);
+      assert.equal(resend.body.html.includes(guide.pdfUrl), true, guide.slug);
+      assert.equal(resend.body.text.includes(guide.title), true, guide.slug);
+    }
+    const logged = JSON.stringify(logs);
+    assert.equal(logged.includes("ada@example.com"), false);
+    assert.equal(logged.includes("re_test_123"), true);
+    assert.equal(calls.filter((c) => c.url.includes("followupboss")).length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    console.info = realInfo;
+    console.error = realError;
+    delete process.env.FUB_API_KEY;
+    delete process.env.RESEND_API_KEY;
+  }
+});
+
+test("a thrown guide email still saves the lead and the log has no address", async () => {
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  const errors = [];
+  console.error = (...args) => errors.push(args);
+  let fub = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("followupboss")) {
+      fub += 1;
+      return new Response("{}", { status: 200 });
+    }
+    throw new Error("resend should not be reached");
+  };
+  process.env.FUB_API_KEY = "test-key-not-real";
+  try {
+    const result = await submitYoutubeLead(validBody(), async () => {
+      throw new Error("boom ada@example.com");
+    });
+    assert.deepEqual(result, { ok: true, skipped: false });
+    assert.equal(fub, 1);
+    const logged = JSON.stringify(errors);
+    assert.equal(logged.includes("ada@example.com"), false);
+    assert.equal(logged.includes("youtube-lead: guide email threw"), true);
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+    delete process.env.FUB_API_KEY;
+  }
+});
+
+test("a Resend network failure still saves the lead", async () => {
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  console.error = () => {};
+  /** @type {string | undefined} */
+  let to;
+  globalThis.fetch = async (url, options) => {
+    const u = String(url);
+    if (u.includes("api.followupboss.com")) return new Response("{}", { status: 200 });
+    if (u.includes("api.resend.com/emails")) {
+      to = JSON.parse(String(options?.body)).to;
+      throw new Error("resend down");
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  process.env.FUB_API_KEY = "test-key-not-real";
+  process.env.RESEND_API_KEY = "re_test_not_real";
+  delete process.env.GUIDE_EMAIL_ENABLED;
+  try {
+    const result = await submitYoutubeLead(validBody());
+    assert.deepEqual(result, { ok: true, skipped: false });
+    assert.equal(to, "ada@example.com");
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+    delete process.env.FUB_API_KEY;
+    delete process.env.RESEND_API_KEY;
+  }
+});
+
+test("GUIDE_EMAIL_ENABLED false does not call Resend", async () => {
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  console.error = () => {};
+  let resend = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("api.resend.com")) resend += 1;
+    return new Response("{}", { status: 200 });
+  };
+  process.env.FUB_API_KEY = "test-key-not-real";
+  process.env.RESEND_API_KEY = "re_test_not_real";
+  process.env.GUIDE_EMAIL_ENABLED = "false";
+  try {
+    const result = await submitYoutubeLead(validBody());
+    assert.equal(result.ok, true);
+    assert.equal(resend, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+    delete process.env.FUB_API_KEY;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.GUIDE_EMAIL_ENABLED;
+  }
 });
 
 for (const job of queue) {
