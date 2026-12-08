@@ -27,6 +27,15 @@ import { FUB_BASE, fubHeaders, personToHomeowner } from "./fubMap";
 import { valueHome } from "./nvValue";
 import { sendWelcomeEmail } from "./email";
 import { dashboardUrl } from "./brand";
+import {
+  backlogDailyBudget,
+  backlogEmailBlockReason,
+  backlogStageBlockReason,
+  claimSellerLane,
+  readBacklogConfig,
+  releaseSellerLane,
+  type BacklogLane,
+} from "./sellerBacklog";
 
 export const SENT_TAG = "Home Report Sent";
 
@@ -182,10 +191,12 @@ export async function resetSellerReport(person: any): Promise<void> {
  * Send the home report to one FUB contact if they qualify.
  * `manual` = an agent just applied the tag (no age limit).
  * `dryRun` = evaluate and report, change nothing.
+ * `lane: "backlog"` draws the separate backlog daily budget (not the new-lead
+ * cap), and also refuses role, disposable, and bad-status addresses.
  */
 export async function maybeSendSellerReport(
   person: any,
-  opts: { manual: boolean; dryRun?: boolean }
+  opts: { manual: boolean; dryRun?: boolean; lane?: BacklogLane; backlogLimit?: number }
 ): Promise<SellerAutoResult> {
   const personId = String(person?.id ?? "");
   const skip = (reason: string): SellerAutoResult => ({ personId, status: "skipped", reason });
@@ -202,6 +213,14 @@ export async function maybeSendSellerReport(
   const record = personToHomeowner(person);
   if (!record) return skip("needs a valid email and a Nevada address with ZIP");
 
+  const lane: BacklogLane = opts.lane === "backlog" ? "backlog" : "new";
+  if (lane === "backlog") {
+    const blocked = backlogEmailBlockReason(record.email, person?.emails?.[0]?.status);
+    if (blocked) return skip(blocked);
+    const stageBlocked = backlogStageBlockReason(person?.stage, readBacklogConfig().skipStages);
+    if (stageBlocked) return skip(stageBlocked);
+  }
+
   const store = homeownerStore();
   await store.upsertContacts([record]);
   const existing = await store.getByToken(record.token);
@@ -215,15 +234,22 @@ export async function maybeSendSellerReport(
   // NOT safe against concurrent runs on its own.)
   if (!(await store.claimSellerPerson(personId))) return skip("already claimed (sent or in progress)");
 
-  // Daily budget. Over-cap leads are left untagged so a later run (next day)
-  // picks them up while they are still inside the new-lead window.
-  if (!(await store.claimSellerSend(dailyCap()))) {
+  // Daily budget. New leads and the backlog have separate counters, so a
+  // backlog run cannot spend the new-lead cap. Over-cap leads are left
+  // untagged so a later run picks them up.
+  const limit =
+    lane === "backlog"
+      ? (opts.backlogLimit ?? backlogDailyBudget(new Date(), readBacklogConfig()).budget)
+      : dailyCap();
+  if (!(await claimSellerLane(store, lane, limit))) {
     await store.releaseSellerPerson(personId);
-    return skip(`daily cap reached (${dailyCap()}/day)`);
+    return skip(
+      lane === "backlog" ? `backlog daily cap reached (${limit}/day)` : `daily cap reached (${dailyCap()}/day)`
+    );
   }
 
   if (!(await addSentTag(key, person))) {
-    await store.releaseSellerSend();
+    await releaseSellerLane(store, lane);
     await store.releaseSellerPerson(personId);
     return { personId, status: "failed", reason: "could not tag contact in FUB" };
   }
@@ -241,7 +267,7 @@ export async function maybeSendSellerReport(
     const sent = await sendWelcomeEmail(h, { reason: "seller-lead" });
     if (!sent.sent) {
       await removeSentTag(key, person);
-      await store.releaseSellerSend();
+      await releaseSellerLane(store, lane);
       await store.releaseSellerPerson(personId);
       return { personId, status: "failed", reason: sent.reason };
     }
@@ -250,7 +276,7 @@ export async function maybeSendSellerReport(
     return { personId, status: "sent" };
   } catch (e) {
     await removeSentTag(key, person);
-    await store.releaseSellerSend();
+    await releaseSellerLane(store, lane);
     await store.releaseSellerPerson(personId);
     return { personId, status: "failed", reason: String(e) };
   }

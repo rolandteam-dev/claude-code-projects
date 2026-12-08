@@ -21,7 +21,7 @@ import {
   listUnsubscribeHeaders,
   listUnsubscribeMailtoHeaders,
 } from "./brand";
-import { latestEstimate, appreciation, type Homeowner } from "./store";
+import { homeownerStore, latestEstimate, appreciation, type Homeowner } from "./store";
 
 const money = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -268,6 +268,15 @@ const DISABLED = {
   reason: "sending disabled (HOMEOWNER_EMAIL_ENABLED is not \"true\")",
 } as const;
 
+/** Count a successful send toward the backlog bounce/complaint window. Never throws. */
+function noteSent(): void {
+  try {
+    void homeownerStore().recordEmailSignal("sent").catch(() => {});
+  } catch {
+    // a stats hiccup must not fail a send that already went out
+  }
+}
+
 export async function sendWelcomeEmail(
   h: Homeowner,
   opts: { reason?: "requested" | "seller-lead" } = {}
@@ -291,6 +300,7 @@ export async function sendWelcomeEmail(
       headers: listUnsubscribeHeaders(h.token),
     });
     if (error) return { sent: false, reason: errMsg(error) };
+    noteSent();
     return { sent: true };
   } catch (e) {
     return { sent: false, reason: errMsg(e) };
@@ -341,6 +351,7 @@ export async function sendCashOfferEmail(to: {
       headers: listUnsubscribeMailtoHeaders(),
     });
     if (error) return { sent: false, reason: errMsg(error) };
+    noteSent();
     return { sent: true };
   } catch (e) {
     return { sent: false, reason: errMsg(e) };
@@ -366,6 +377,7 @@ export async function sendValueEmail(h: Homeowner): Promise<{ sent: boolean; rea
       headers: listUnsubscribeHeaders(h.token),
     });
     if (error) return { sent: false, reason: errMsg(error) };
+    noteSent();
     return { sent: true };
   } catch (e) {
     return { sent: false, reason: errMsg(e) };

@@ -119,11 +119,17 @@ export async function POST(req: Request) {
     }
     // 1) Local suppression — the digest + seller path both gate on `subscribed`.
     let suppressed = 0;
+    const store = homeownerStore();
     try {
-      suppressed = (await homeownerStore().suppressByEmail(email)).matched;
+      suppressed = (await store.suppressByEmail(email)).matched;
     } catch {
       // A store error must NOT 500 the webhook (Resend would retry-storm). The
       // FUB tag below still records it, and the suppression sync reconciles later.
+    }
+    try {
+      await store.recordEmailSignal(complaint ? "complaint" : "bounce");
+    } catch {
+      // the pause window can miss one event; suppression above still stands
     }
     // 2) Reflect to FUB so an agent sees it (and the sync has the tag to read).
     const fub = await sendHomeownerActivity(complaint ? "email-complaint" : "email-bounce", { email });

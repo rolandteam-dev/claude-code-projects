@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { homeownerStore, storeDriver } from "@/lib/homeowners/store";
+import { backlogDailyBudget, backlogPauseReason, readBacklogConfig } from "@/lib/homeowners/sellerBacklog";
 import { AdminLogin } from "@/components/AdminLogin";
 
 export const dynamic = "force-dynamic";
@@ -70,15 +71,23 @@ export default async function EngineStatusPage({
   const emailsOn = on(process.env.HOMEOWNER_EMAIL_ENABLED);
   const digestOn = on(process.env.HOMEOWNER_DIGEST_ENABLED);
   const backfillOn = on(process.env.SELLER_BACKFILL_ENABLED);
+  const backlogCfg = readBacklogConfig();
+  const backlogOn = backlogCfg.enabled;
   const digestBatch = num(process.env.HOMEOWNER_DIGEST_BATCH, 50);
   const sellerDailyCap = num(process.env.SELLER_AUTO_DAILY_CAP, 40);
   const backfillPerRun = num(process.env.SELLER_BACKFILL_PER_RUN, 10);
   const sellerPerRun = num(process.env.SELLER_AUTO_MAX_PER_RUN, 25);
 
   // Exact pipeline numbers across the whole database (not a sample).
-  const { total, eligible, subscribed, dueNow, emailed7d } = await homeownerStore().pipelineStats(14);
+  const store = homeownerStore();
+  const { total, eligible, subscribed, dueNow, emailed7d } = await store.pipelineStats(14);
+  const backlogBudget = backlogDailyBudget(new Date(), backlogCfg);
+  const backlogSentToday = await store.sellerBacklogSentToday();
+  const backlogSignals = await store.emailSignalWindow(backlogCfg.pauseWindowDays);
+  const backlogPause = backlogPauseReason(backlogSignals, backlogCfg);
 
   const backfillDryRunHref = `/api/cron/seller-backfill?key=${encodeURIComponent(key)}&dryRun=1`;
+  const backlogDryRunHref = `/api/cron/seller-backlog?key=${encodeURIComponent(key)}&dryRun=1`;
 
   const field = "font-sans text-[0.8rem] text-[var(--color-ink-soft)]";
 
@@ -158,8 +167,17 @@ export default async function EngineStatusPage({
             name: "Back-catalog seller invites",
             live: emailsOn && backfillOn,
             detail: backfillOn
-              ? `Sweeping existing Seller-tagged contacts at ≤${backfillPerRun}/day (daily ~9am PT).`
+              ? `Sweeping existing Seller-tagged contacts at ≤${backfillPerRun}/day (daily ~9am PT), inside the ${sellerDailyCap}/day new-lead cap.`
               : "Off — set SELLER_BACKFILL_ENABLED=true to begin the back-catalog ramp.",
+          },
+          {
+            name: "Seller backlog drip",
+            live: emailsOn && backlogOn && !backlogPause,
+            detail: !backlogOn
+              ? `Off — set SELLER_BACKLOG_ENABLED=true. Separate budget, starts at ${backlogCfg.startPerDay}/day.`
+              : backlogPause
+                ? `Paused: ${backlogPause}`
+                : `Today ${backlogSentToday}/${backlogBudget.budget} (week ${backlogBudget.week}). ${backlogCfg.pauseWindowDays}-day signals: ${backlogSignals.sent} sent, ${backlogSignals.bounces} bounces, ${backlogSignals.complaints} complaints.`,
           },
           {
             name: "Homeowner value digest",
@@ -206,18 +224,29 @@ export default async function EngineStatusPage({
       <div className="rounded-[12px] border border-[var(--color-line)] bg-white p-4">
         <p className={field}>
           The eligible back-catalog count requires a live Follow Up Boss scan, so it isn&apos;t loaded automatically.
-          Run the read-only preview (sends nothing):
+          Both previews send nothing. The drip preview also reports today&apos;s budget, this hour&apos;s slice, and skip reasons.
         </p>
-        <a
-          href={backfillDryRunHref}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-3 inline-block rounded-md border border-[var(--color-line)] px-4 py-2 font-sans text-[0.82rem] font-semibold text-[var(--color-gold)] hover:bg-[var(--color-sand)]"
-        >
-          Preview seller backlog (dry run) →
-        </a>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a
+            href={backlogDryRunHref}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block rounded-md border border-[var(--color-line)] px-4 py-2 font-sans text-[0.82rem] font-semibold text-[var(--color-gold)] hover:bg-[var(--color-sand)]"
+          >
+            Preview backlog drip (dry run) →
+          </a>
+          <a
+            href={backfillDryRunHref}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block rounded-md border border-[var(--color-line)] px-4 py-2 font-sans text-[0.82rem] font-semibold text-[var(--color-gold)] hover:bg-[var(--color-sand)]"
+          >
+            Preview shared-cap backfill (dry run) →
+          </a>
+        </div>
         <p className="mt-2 font-sans text-[0.66rem] text-[var(--color-muted)]">
-          Look at <code>eligibleFound</code> in the result.
+          Look at <code>eligibleFound</code>, <code>skips</code>, and <code>sent</code> (always 0 on a dry run).
+          {backlogPause ? ` Drip is paused: ${backlogPause}.` : ""} Sent today: {backlogSentToday} of {backlogBudget.budget}.
         </p>
       </div>
     </div>
