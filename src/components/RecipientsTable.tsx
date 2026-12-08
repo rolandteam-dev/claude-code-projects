@@ -199,10 +199,14 @@ export function RecipientsTable({ rows, adminKey }: { rows: RecipientRow[]; admi
 
   const control =
     "rounded-md border border-[var(--color-line)] bg-white px-3 py-2 font-sans text-[0.82rem] text-[var(--color-ink)] focus:border-[var(--color-gold)] focus:outline-none";
-  const th = "px-3 py-2.5 text-left font-sans text-[0.62rem] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)]";
-  const td = "px-3 py-2.5 align-top font-sans text-[0.82rem] text-[var(--color-ink)]";
+  const th =
+    "px-2 py-2 text-left align-bottom font-sans text-[0.62rem] font-semibold uppercase leading-tight tracking-[0.06em] text-[var(--color-muted)]";
+  const td = "px-2 py-2 align-top font-sans text-[0.82rem] text-[var(--color-ink)]";
   const sortMark = (k: SortKey) => (sortKey === k ? (dir === "asc" ? " ↑" : " ↓") : "");
-  const actionBtn = "rounded-md border px-2 py-1 text-[0.68rem] font-semibold disabled:opacity-40 disabled:cursor-wait";
+  const actionBtn =
+    "w-full whitespace-nowrap rounded-md border px-1.5 py-1 text-center text-[0.68rem] font-semibold disabled:cursor-wait disabled:opacity-40";
+  const manageSticky =
+    "sticky right-0 z-10 min-w-[7.5rem] border-l border-[var(--color-line)] shadow-[-8px_0_8px_-8px_rgba(20,22,27,0.28)]";
 
   return (
     <div>
@@ -257,20 +261,20 @@ export function RecipientsTable({ rows, adminKey }: { rows: RecipientRow[]; admi
         </div>
       )}
 
-      <div className="mt-3 overflow-x-auto rounded-[12px] border border-[var(--color-line)] bg-white">
-        <table className="w-full border-collapse">
+      <div className="mt-3 w-full min-w-0 overflow-x-auto rounded-[12px] border border-[var(--color-line)] bg-white">
+        <table className="w-full min-w-[1040px] border-collapse">
           <thead className="border-b border-[var(--color-line)] bg-[var(--color-sand)]">
             <tr>
               <th className={`${th} cursor-pointer`} onClick={() => toggleSort("name")}>Recipient{sortMark("name")}</th>
               <th className={`${th} cursor-pointer`} onClick={() => toggleSort("emailCount")}>Report / emails{sortMark("emailCount")}</th>
-              <th className={th}>First sent</th>
-              <th className={th}>Last sent</th>
+              <th className={`${th} whitespace-nowrap`}>First sent</th>
+              <th className={`${th} whitespace-nowrap`}>Last sent</th>
               <th className={`${th} cursor-pointer`} onClick={() => toggleSort("views")}>Views{sortMark("views")}</th>
               <th className={`${th} cursor-pointer`} onClick={() => toggleSort("lastActivity")}>Last activity{sortMark("lastActivity")}</th>
-              <th className={`${th} cursor-pointer`} onClick={() => toggleSort("value")}>Est. value{sortMark("value")}</th>
+              <th className={`${th} cursor-pointer whitespace-nowrap`} onClick={() => toggleSort("value")}>Est. value{sortMark("value")}</th>
               <th className={`${th} cursor-pointer`} onClick={() => toggleSort("score")}>Signal{sortMark("score")}</th>
-              <th className={th}>Dashboard</th>
-              <th className={th}>Manage</th>
+              <th className={`${th} whitespace-nowrap`}>Dashboard</th>
+              <th className={`${th} ${manageSticky} z-20 bg-[var(--color-sand)]`}>Manage</th>
             </tr>
           </thead>
           <tbody>
@@ -279,10 +283,10 @@ export function RecipientsTable({ rows, adminKey }: { rows: RecipientRow[]; admi
               const working = busy === r.token;
               return (
                 <tr key={r.token} className="border-b border-[var(--color-line)] last:border-0">
-                  <td className={td}>
+                  <td className={`${td} max-w-[16rem]`}>
                     <div className="font-semibold">{r.name}</div>
-                    <div className="text-[var(--color-muted)]">{r.phone || r.email || "—"}</div>
-                    <div className="text-[var(--color-muted)]">{[r.address, r.city, r.zip].filter(Boolean).join(", ")}</div>
+                    <div className="break-words text-[var(--color-muted)]">{r.phone || r.email || "—"}</div>
+                    <div className="break-words text-[var(--color-muted)]">{[r.address, r.city, r.zip].filter(Boolean).join(", ")}</div>
                   </td>
                   <td className={td}>
                     <span
@@ -296,24 +300,24 @@ export function RecipientsTable({ rows, adminKey }: { rows: RecipientRow[]; admi
                     </span>
                     <div className="mt-1 text-[var(--color-muted)]">{r.emailCount} email{r.emailCount === 1 ? "" : "s"}</div>
                   </td>
-                  <td className={td}>{shortDate(r.firstEmailedAt)}</td>
-                  <td className={td}>{shortDate(r.lastEmailedAt)}</td>
+                  <td className={`${td} whitespace-nowrap`}>{shortDate(r.firstEmailedAt)}</td>
+                  <td className={`${td} whitespace-nowrap`}>{shortDate(r.lastEmailedAt)}</td>
                   <td className={td}>{r.views}</td>
-                  <td className={td}>{ago(r.lastActivity)}</td>
-                  <td className={td}>{money(r.value)}</td>
+                  <td className={`${td} whitespace-nowrap`}>{ago(r.lastActivity)}</td>
+                  <td className={`${td} whitespace-nowrap`}>{money(r.value)}</td>
                   <td className={td}>
                     <span className="rounded-full px-2 py-0.5 text-[0.68rem] font-semibold" style={{ background: t.bg, color: t.fg }}>
                       {t.label} · {r.score}
                     </span>
                     {!r.subscribed && <div className="mt-1 text-[0.66rem] text-[#b4433a]">unsubscribed</div>}
                   </td>
-                  <td className={td}>
+                  <td className={`${td} whitespace-nowrap`}>
                     <a href={r.dashUrl} target="_blank" rel="noreferrer" className="font-semibold text-[var(--color-gold)] hover:underline">
                       Open →
                     </a>
                   </td>
-                  <td className={td}>
-                    <div className="flex flex-col items-start gap-1">
+                  <td className={`${td} ${manageSticky} bg-white`}>
+                    <div className="flex w-[6.75rem] flex-col items-stretch gap-1">
                       <button
                         type="button"
                         disabled={working || !r.subscribed}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { homeownerStore } from "@/lib/homeowners/store";
 import { isFirstToday, sendHomeownerActivity } from "@/lib/homeowners/fubActivity";
 import { notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
+import { maybeCreateEngagementTask } from "@/lib/homeowners/engagementTask";
 
 export const runtime = "nodejs";
 
@@ -25,6 +26,13 @@ function distinctViewDays(views: string[] | undefined, windowDays: number): Set<
  * first view of each day: a homeowner refreshing the page should be one signal,
  * not ten. The read happens before recordView so today's own view doesn't
  * suppress its own event.
+ *
+ * The Hot badge on /admin/recipients is NOT this event. It is a local score.
+ * Crossing it creates a Follow Up Boss task only through maybeCreateEngagementTask,
+ * which stays off until ENGAGEMENT_TASK_ENABLED=true. The repeat-viewer email
+ * below is a separate path (exactly 3 distinct days in 7, and only when agent
+ * alerts are enabled). Snapshot views before recordView: the memory driver
+ * mutates the same array, and the task scorer must count this view once.
  */
 export async function POST(req: Request) {
   let token: string | undefined;
@@ -38,6 +46,7 @@ export async function POST(req: Request) {
     const store = homeownerStore();
     const homeowner = await store.getByToken(token);
     const firstViewToday = isFirstToday(homeowner?.views);
+    const priorViews = [...(homeowner?.views ?? [])];
     await store.recordView(token);
     if (homeowner && firstViewToday) {
       await sendHomeownerActivity("dashboard-view", homeowner);
@@ -64,6 +73,9 @@ export async function POST(req: Request) {
           { force: true, signal: "Repeat Viewer — Checking Value" },
         );
       }
+    }
+    if (homeowner) {
+      await maybeCreateEngagementTask({ ...homeowner, views: priorViews });
     }
   } catch {
     // Never let engagement logging break the page.

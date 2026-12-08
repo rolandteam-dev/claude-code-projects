@@ -139,6 +139,15 @@ export interface HomeownerStore {
   claimSellerPerson(personId: string): Promise<boolean>;
   /** Undo claimSellerPerson when the send did not happen, so it can be retried. */
   releaseSellerPerson(personId: string): Promise<void>;
+  /**
+   * Atomically reserve one hot-engagement Follow Up Boss task for this
+   * homeowner. True when no task was claimed inside `cooldownDays`; false when
+   * one was, so a repeat dashboard view cannot stack tasks. Call
+   * releaseEngagementTask if the Follow Up Boss write does not succeed.
+   */
+  claimEngagementTask(token: string, cooldownDays: number): Promise<boolean>;
+  /** Drop a claim so the next view can retry after a failed task create. */
+  releaseEngagementTask(token: string): Promise<void>;
 }
 
 /** Calendar day in Las Vegas time (YYYY-MM-DD) — the daily send budget resets at local midnight. */
@@ -219,6 +228,8 @@ const mem: Map<string, Homeowner> = g.__homeownerStore ?? (g.__homeownerStore = 
 
 const sellerSends = new Map<string, number>();
 const sellerPeople = new Set<string>();
+/** token → epoch ms of the last hot-engagement task claim. */
+const engagementClaims = new Map<string, number>();
 // Tokens hard-deleted by an admin: the FUB import (upsertContacts) skips these so
 // a permanently-deleted contact is not re-created by the next sync.
 const blockedTokens = new Set<string>();
@@ -385,7 +396,32 @@ const memoryStore: HomeownerStore = {
   async releaseSellerPerson(personId) {
     sellerPeople.delete(personId);
   },
+  async claimEngagementTask(token, cooldownDays) {
+    const last = engagementClaims.get(token) ?? null;
+    const nowMs = Date.now();
+    if (!engagementClaimAllowed(last, nowMs, cooldownDays)) return false;
+    engagementClaims.set(token, nowMs);
+    return true;
+  },
+  async releaseEngagementTask(token) {
+    engagementClaims.delete(token);
+  },
 };
+
+/**
+ * True when a hot-engagement task may be created: never claimed, or the last
+ * claim is at least `cooldownDays` old. Shared by the in-memory driver and tests
+ * so the Postgres cutoff (same millisecond window) cannot drift.
+ */
+export function engagementClaimAllowed(
+  lastClaimedAtMs: number | null,
+  nowMs: number,
+  cooldownDays: number,
+): boolean {
+  if (lastClaimedAtMs == null) return true;
+  const days = Number.isFinite(cooldownDays) && cooldownDays > 0 ? cooldownDays : 14;
+  return nowMs - lastClaimedAtMs >= days * 86_400_000;
+}
 
 /**
  * Returns the active store: Postgres when DATABASE_URL is configured, otherwise
