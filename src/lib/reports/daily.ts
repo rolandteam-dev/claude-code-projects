@@ -16,6 +16,10 @@ import { homeownerBrand, homeownerFrom } from "@/lib/homeowners/brand";
 import { databaseClosings, databaseNewListings, type IntelMatch } from "@/lib/idx/closings";
 import { expiredMatches, type ExpiredMatch } from "@/lib/idx/expired";
 import { loadFormerMatcher } from "@/lib/idx/referral";
+import { renderReferralWatchBlock } from "@/lib/referralWatch/email";
+import { buildReferralReport, autoReferralEnabled, type ReferralReport } from "@/lib/referralWatch/report";
+import { listAlertPropertyRefs, listOpenAlerts } from "@/lib/referralWatch/store";
+import { ensureDepartureSeed, formerRoster } from "@/lib/team/roster";
 import { filterNew } from "./seen";
 
 type Matcher = (name: string) => string | null;
@@ -46,6 +50,7 @@ export type DailyData = {
   newSolds: IntelMatch[];
   newExpired: ExpiredMatch[];
   matchFormer: Matcher;
+  referral: ReferralReport;
   /** diagnostics: how many each MLS query returned, and how many matched the DB */
   pulled: RawCounts;
   matched: RawCounts;
@@ -56,11 +61,19 @@ export type DailyData = {
  * before (unless dryRun). Shared by both emails so an item is deduped once.
  */
 export async function gatherDailyData(lookbackDays: number, dryRun = false): Promise<DailyData> {
-  const [listings, solds, expired, matchFormer] = await Promise.all([
+  try {
+    await ensureDepartureSeed();
+  } catch {
+    // The report still sends if the roster seed cannot reach Postgres.
+  }
+  const [listings, solds, expired, matchFormer, alerts, propertyRefs, roster] = await Promise.all([
     databaseNewListings(lookbackDays),
     databaseClosings(lookbackDays),
     expiredMatches(lookbackDays),
     loadFormerMatcher(),
+    listOpenAlerts().catch(() => []),
+    listAlertPropertyRefs().catch(() => []),
+    formerRoster().catch(() => []),
   ]);
   const [newListings, newSolds, newExpired] = await Promise.all([
     filterNew("listed", listings.ok ? listings.matched : [], { dryRun }),
@@ -73,6 +86,28 @@ export async function gatherDailyData(lookbackDays: number, dryRun = false): Pro
     newSolds,
     newExpired,
     matchFormer,
+    referral: buildReferralReport({
+      autoEnabled: autoReferralEnabled(),
+      alerts,
+      propertyRefs,
+      solds: newSolds.map((m) => ({
+        mlsNumber: m.mlsNumber,
+        address: m.address,
+        city: m.city,
+        zip: m.zip,
+        closeDate: m.date,
+        contractDate: m.contractDate,
+        listAgent: m.listAgent,
+        buyerAgent: m.buyerAgent,
+      })),
+      listings: newListings.map((m) => ({
+        mlsNumber: m.mlsNumber,
+        address: m.address,
+        listAgent: m.listAgent,
+      })),
+      matchName: matchFormer,
+      roster,
+    }),
     pulled: {
       listings: listings.ok ? listings.pulled : 0,
       solds: solds.ok ? solds.pulled : 0,
@@ -129,11 +164,16 @@ export function renderPropertyIntelEmail(d: DailyData): string {
 
 export function renderSegmentWatchEmail(d: DailyData): string {
   const base = adminBase();
-  const referral =
-    d.newSolds.filter((m) => d.matchFormer(m.listAgent)).length +
-    d.newListings.filter((m) => d.matchFormer(m.listAgent)).length;
+  const sub = (process.env.FUB_ACCOUNT_SUBDOMAIN || "therolandteam1").trim();
+  const referral = renderReferralWatchBlock({
+    href: `${base}/admin/referral-watch`,
+    cardCount: d.referral.cardCount,
+    openCount: d.referral.openCount,
+    ingested: d.referral.ingested,
+    mlsListing: d.referral.mlsListing,
+    fubSubdomain: sub,
+  });
   const segments = [
-    { label: "⚠️ Referral watch — former teammate on your DB deal", count: referral, href: `${base}/admin/closings` },
     { label: "Expired sellers (in your database)", count: d.newExpired.length, href: `${base}/admin/expireds` },
     { label: "Closings (your database)", count: d.newSolds.length, href: `${base}/admin/closings` },
     { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/closings` },
@@ -147,20 +187,25 @@ export function renderSegmentWatchEmail(d: DailyData): string {
       </a>`,
     )
     .join("");
-  return shell("Segment Watch — Daily Summary", "What's new in each segment since the last report", rows);
+  return shell(
+    "Segment Watch — Daily Summary",
+    "What's new in each segment since the last report",
+    referral + rows,
+  );
 }
 
 /** Totals for an admin dry-run preview (no send). */
 export function dailyCounts(d: DailyData) {
-  const referral =
-    d.newSolds.filter((m) => d.matchFormer(m.listAgent)).length +
-    d.newListings.filter((m) => d.matchFormer(m.listAgent)).length;
   return {
     lookbackDays: d.lookbackDays,
     newListings: d.newListings.length,
     newSolds: d.newSolds.length,
     newExpired: d.newExpired.length,
-    referralWatch: referral,
+    referralWatch: d.referral.cardCount,
+    referralIngestedNew: d.referral.ingested.length,
+    referralOpen: d.referral.openCount,
+    referralMlsListing: d.referral.mlsListing.length,
+    referralAuto: d.referral.autoEnabled,
     // Diagnostics: raw rows the MLS returned vs. how many matched the database,
     // before dedup. Lets a dry-run tell "feed returned nothing" (pulled 0) apart
     // from "nothing in the DB overlapped" (pulled > 0, matched 0).

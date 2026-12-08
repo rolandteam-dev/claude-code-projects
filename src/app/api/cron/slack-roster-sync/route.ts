@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { syncRoster, type SlackMember } from "@/lib/team/roster";
+import { ensureDepartureSeed, pacificToday, syncRoster, type SlackMember } from "@/lib/team/roster";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -42,11 +42,16 @@ async function fetchSlackMembers(token: string): Promise<SlackMember[]> {
       const name = String(
         m.profile?.real_name_normalized || m.profile?.real_name || m.real_name || m.name || "",
       ).trim();
+      const isBot = !!m.is_bot || m.id === "USLACKBOT";
+      const status = m.deleted ? "Deactivated" : "Active";
       out.push({
         id: String(m.id),
         name,
-        status: m.deleted ? "Deactivated" : "Active",
-        isBot: !!m.is_bot || m.id === "USLACKBOT",
+        status,
+        isBot,
+        // users.list has no deactivation timestamp. Stamp today only for a
+        // deactivated human; ensureDepartureSeed's earlier dates win via LEAST.
+        departedAt: status === "Deactivated" && !isBot ? pacificToday() : null,
       });
     }
     cursor = data.response_metadata?.next_cursor || "";
@@ -80,7 +85,11 @@ export async function GET(req: Request) {
     bots: members.filter((m) => m.isBot).length,
   };
 
-  if (!dryRun) await syncRoster(members);
+  let seed: { upserted: number } | { skipped: string } | undefined;
+  if (!dryRun) {
+    seed = await ensureDepartureSeed();
+    await syncRoster(members);
+  }
 
-  return NextResponse.json({ ok: true, mode: dryRun ? "dry-run" : "synced", ...counts });
+  return NextResponse.json({ ok: true, mode: dryRun ? "dry-run" : "synced", ...counts, ...(seed ? { seed } : {}) });
 }
