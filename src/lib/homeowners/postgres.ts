@@ -73,6 +73,15 @@ function ensureSchema(): Promise<void> {
           created_at timestamptz NOT NULL DEFAULT now()
         )`,
       )
+      // One hot-engagement task claim per homeowner. The row is the dedupe
+      // lock: a repeat dashboard view inside the cooldown does not create
+      // another Follow Up Boss task.
+      .then(
+        () => s`CREATE TABLE IF NOT EXISTS homeowner_engagement_tasks (
+          token text PRIMARY KEY,
+          claimed_at timestamptz NOT NULL DEFAULT now()
+        )`,
+      )
       .then(() => undefined);
   }
   return ready;
@@ -415,5 +424,26 @@ export const postgresStore: HomeownerStore = {
   async releaseSellerSend() {
     await ensureSchema();
     await sql()`UPDATE seller_send_counts SET n = GREATEST(n - 1, 0) WHERE day = ${pacificDay()}`;
+  },
+
+  async claimEngagementTask(token, cooldownDays) {
+    await ensureSchema();
+    const days = Number.isFinite(cooldownDays) && cooldownDays > 0 ? cooldownDays : 14;
+    const cutoff = new Date(Date.now() - days * 86_400_000);
+    // Insert wins the first claim. A later view updates the timestamp only
+    // after the cooldown, and only one concurrent caller gets a RETURNING row.
+    const rows = await sql()`
+      INSERT INTO homeowner_engagement_tasks (token, claimed_at)
+      VALUES (${token}, now())
+      ON CONFLICT (token) DO UPDATE
+        SET claimed_at = now()
+        WHERE homeowner_engagement_tasks.claimed_at < ${cutoff}
+      RETURNING token`;
+    return rows.length > 0;
+  },
+
+  async releaseEngagementTask(token) {
+    await ensureSchema();
+    await sql()`DELETE FROM homeowner_engagement_tasks WHERE token = ${token}`;
   },
 };

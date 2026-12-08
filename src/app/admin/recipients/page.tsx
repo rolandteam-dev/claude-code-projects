@@ -68,7 +68,7 @@ export default async function RecipientsPage({
   const persisting = storeDriver() === "postgres";
 
   return (
-    <div className="mx-auto max-w-[1100px] px-6 py-12">
+    <div className="mx-auto w-full min-w-0 max-w-[1440px] px-4 py-12 sm:px-6">
       <div className="font-sans text-[0.7rem] uppercase tracking-[0.18em] text-[var(--color-gold)]">
         The Roland Team · Internal
       </div>
