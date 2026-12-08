@@ -1,0 +1,42 @@
+{
+  "runId": "2026-12-07-3lxl",
+  "timestamp": "2026-12-08T03:06:05.986Z",
+  "dry": false,
+  "sweeps": [],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 43333,
+      "name": "Leidy Liliana Ortega",
+      "owner": "Eric Graham",
+      "source": "Zillow Preferred",
+      "noteId": 1504440,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 53263,
+      "name": "James Hailey",
+      "owner": "Anthony Ma",
+      "source": "Sign Calls/Mailers",
+      "noteId": 1504441,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 102001,
+      "name": "Stephen Art Hughes",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1504442,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    }
+  ]
+}
