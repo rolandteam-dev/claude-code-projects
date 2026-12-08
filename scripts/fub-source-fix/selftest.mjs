@@ -9,21 +9,27 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { cronAuthorized } from "../../src/lib/fubSourceFix/auth.ts";
 import {
+  SOURCE_FIX_ASSIGNEE_EMAIL,
+  SOURCE_FIX_TASK_NAME,
   YOUTUBE_SOURCE,
   YOUTUBE_TAG,
+  assigneeIdFromUsers,
   decideSourceFix,
   extractPeopleCreatedIds,
+  findOpenSourceFixTask,
   isAgentLoftSource,
   isDryRun,
   isRecentCreated,
   isYouTubeSource,
   referrerHostIsYouTube,
   shouldInspectEvents,
+  sourceFixTaskBody,
+  taskUserIdFromEnv,
   updatePayload,
   verifyFubSignature,
   youtubeUtmInUrl,
 } from "../../src/lib/fubSourceFix/match.ts";
-import { BACKFILL_PACE_MS, FUB_RETRY_CAP_MS, fixPersonById, retryWaitMs, scanCreatedSince } from "../../src/lib/fubSourceFix/run.ts";
+import { clearTaskAssigneeCache, ensureSourceFixTask, fixPersonById, scanCreatedSince, BACKFILL_PACE_MS, FUB_RETRY_CAP_MS, retryWaitMs } from "../../src/lib/fubSourceFix/run.ts";
 
 const GUIDE =
   "https://therolandteam.com/moving-to-las-vegas-relocation-guide?utm_source=youtube";
@@ -251,6 +257,46 @@ test("update payload is only the handoff tag", () => {
   assert.equal(isYouTubeSource(YOUTUBE_SOURCE), true);
 });
 
+test("the handoff task is a Follow Up due today, assigned by user id", () => {
+  const now = new Date("2026-12-07T17:00:00Z");
+  const body = sourceFixTaskBody(101921, 42, now);
+  assert.deepEqual(body, {
+    personId: 101921,
+    assignedUserId: 42,
+    name: "Change source to YouTube, then remove the tag",
+    type: "Follow Up",
+    dueDate: "2026-12-07",
+  });
+  assert.equal(body.name, SOURCE_FIX_TASK_NAME);
+  assert.equal(SOURCE_FIX_ASSIGNEE_EMAIL, "robby@therolandteam.com");
+});
+
+test("an open task with the exact name blocks a duplicate; a completed one does not", () => {
+  const open = { name: SOURCE_FIX_TASK_NAME, isCompleted: 0 };
+  const done = { name: SOURCE_FIX_TASK_NAME, isCompleted: 1, completed: "2026-01-01T00:00:00Z" };
+  const other = { name: "Call the lead", isCompleted: 0 };
+  assert.equal(findOpenSourceFixTask([done, other]), false);
+  assert.equal(findOpenSourceFixTask([open]), true);
+  assert.equal(findOpenSourceFixTask([{ name: ` ${SOURCE_FIX_TASK_NAME} `, isCompleted: false }]), true);
+  assert.equal(findOpenSourceFixTask([{ name: SOURCE_FIX_TASK_NAME.toLowerCase(), isCompleted: 0 }]), false);
+});
+
+test("assignee id comes from the matching email, and the env override is a positive integer", () => {
+  assert.equal(
+    assigneeIdFromUsers({
+      users: [
+        { id: 3, email: "other@therolandteam.com", status: "Active" },
+        { id: 9, email: "Robby@TheRolandTeam.com", status: "Active" },
+      ],
+    }),
+    9,
+  );
+  assert.equal(assigneeIdFromUsers({ users: [{ id: 9, email: "robby@therolandteam.com", status: "Deleted" }] }), null);
+  assert.equal(taskUserIdFromEnv({ FUB_SOURCE_FIX_TASK_USER_ID: "77" }), 77);
+  assert.equal(taskUserIdFromEnv({}), null);
+  assert.equal(taskUserIdFromEnv({ FUB_SOURCE_FIX_TASK_USER_ID: "nope" }), null);
+});
+
 test("signature is HMAC-SHA256 of base64(raw body) with the system key", () => {
   const raw = JSON.stringify({
     eventId: "152d60c0-79da-4018-a9af-28aec8a71c94",
@@ -374,7 +420,18 @@ function fakeFub({ person = AGENTLOFT_PERSON, events = [generalInquiry()], peopl
       return jsonResponse({ people: people ?? [], _metadata: {} });
     }
     if (method === "PUT" && u.pathname === `/v1/people/${person.id}`) {
-      return jsonResponse({ id: person.id, source: "YouTube" }, status.put ?? 200);
+      return jsonResponse({ id: person.id }, status.put ?? 200);
+    }
+    if (u.pathname === "/v1/tasks" && method === "GET") {
+      return jsonResponse({ tasks: status.tasks ?? [], _metadata: {} });
+    }
+    if (u.pathname === "/v1/users" && method === "GET") {
+      return jsonResponse({
+        users: status.users ?? [{ id: 42, email: "robby@therolandteam.com", status: "Active" }],
+      });
+    }
+    if (u.pathname === "/v1/tasks" && method === "POST") {
+      return jsonResponse({ id: 9 }, status.taskPost ?? 200);
     }
     return jsonResponse({ error: "unexpected" }, 500);
   };
@@ -382,6 +439,7 @@ function fakeFub({ person = AGENTLOFT_PERSON, events = [generalInquiry()], peopl
 }
 
 function runOpts(fetchImpl, extra = {}) {
+  clearTaskAssigneeCache();
   const logs = [];
   return {
     opts: {
@@ -391,6 +449,7 @@ function runOpts(fetchImpl, extra = {}) {
       fetchImpl,
       log: (line) => logs.push(line),
       nowMs: NOW,
+      env: {},
       ...extra,
     },
     logs,
@@ -408,11 +467,14 @@ test("dry-run logs the person id and does not PUT", async () => {
   const line = logs.join("\n");
   assert.match(line, /person=102019/);
   assert.match(line, /would tag/);
+  assert.match(line, /wouldCreateTask/);
   assert.match(line, /via=utm/);
   assert.equal(line.includes("set source"), false);
   assert.equal(line.includes("therolandteam.com"), false);
+  assert.equal(line.toLowerCase().includes("robby@"), false);
   assert.equal(line.includes("utm_source"), false);
   assert.equal(line.includes("Robert"), false);
+  assert.equal(calls.some((c) => c.method === "POST"), false);
 });
 
 test("apply PUTs only the tag", async () => {
@@ -427,6 +489,18 @@ test("apply PUTs only the tag", async () => {
   assert.deepEqual(body, { tags: ["Switch Source to YouTube"] });
   assert.equal(Object.keys(body).length, 1);
   assert.equal("source" in body, false);
+  const post = calls.find((c) => c.method === "POST");
+  assert.ok(post, "expected a task");
+  assert.match(post.href, /\/v1\/tasks$/);
+  const task = JSON.parse(post.body);
+  assert.deepEqual(task, {
+    personId: 102019,
+    assignedUserId: 42,
+    name: "Change source to YouTube, then remove the tag",
+    type: "Follow Up",
+    dueDate: "2026-12-07",
+  });
+  assert.equal(result.task, "created");
 });
 
 test("an existing tag is not written again", async () => {
@@ -503,7 +577,137 @@ test("the backfill pace waits before each Follow Up Boss call", async () => {
   });
   await fixPersonById("102019", opts);
   assert.equal(BACKFILL_PACE_MS, 250);
-  assert.deepEqual(sleeps, [BACKFILL_PACE_MS, BACKFILL_PACE_MS]);
+  assert.deepEqual(sleeps, [BACKFILL_PACE_MS, BACKFILL_PACE_MS, BACKFILL_PACE_MS, BACKFILL_PACE_MS]);
+});
+
+test("an open handoff task is not created again, and the tag is still added", async () => {
+  const { fetchImpl, calls } = fakeFub({
+    status: { tasks: [{ name: "Change source to YouTube, then remove the tag", isCompleted: 0 }] },
+  });
+  const { opts, logs } = runOpts(fetchImpl, { dry: false });
+  const result = await fixPersonById("102019", opts);
+  assert.equal(result.wrote, true);
+  assert.equal(result.task, "exists");
+  assert.equal(calls.some((c) => c.method === "POST"), false);
+  assert.match(logs.join("\n"), /task exists person=102019/);
+});
+
+test("a completed handoff task does not block a new one", async () => {
+  const { fetchImpl, calls } = fakeFub({
+    status: {
+      tasks: [{ name: "Change source to YouTube, then remove the tag", isCompleted: 1, completed: "2026-01-01T00:00:00Z" }],
+    },
+  });
+  const { opts } = runOpts(fetchImpl, { dry: false });
+  const result = await fixPersonById("102019", opts);
+  assert.equal(result.task, "created");
+  assert.equal(calls.filter((c) => c.method === "POST").length, 1);
+});
+
+test("a missing assignee still tags and does not post a task", async () => {
+  const { fetchImpl, calls } = fakeFub({ status: { users: [] } });
+  const { opts, logs } = runOpts(fetchImpl, { dry: false });
+  const result = await fixPersonById("102019", opts);
+  assert.equal(result.wrote, true);
+  assert.equal(result.task, "skipped");
+  assert.equal(calls.some((c) => c.method === "POST"), false);
+  const line = logs.join("\n");
+  assert.match(line, /task skipped person=102019 no assignee/);
+  assert.equal(line.toLowerCase().includes("robby@"), false);
+});
+
+test("FUB_SOURCE_FIX_TASK_USER_ID assigns the task without listing users", async () => {
+  let userGets = 0;
+  const { fetchImpl, calls } = fakeFub();
+  const wrapped = async (url, init) => {
+    if (new URL(url).pathname === "/v1/users") userGets++;
+    return fetchImpl(url, init);
+  };
+  const { opts } = runOpts(wrapped, { dry: false, env: { FUB_SOURCE_FIX_TASK_USER_ID: "77" } });
+  const result = await fixPersonById("102019", opts);
+  assert.equal(result.task, "created");
+  assert.equal(userGets, 0);
+  const task = JSON.parse(calls.find((c) => c.method === "POST").body);
+  assert.equal(task.assignedUserId, 77);
+});
+
+test("the assignee lookup is cached across people", async () => {
+  let userGets = 0;
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method || "GET";
+    if (u.pathname === "/v1/users") {
+      userGets++;
+      return jsonResponse({ users: [{ id: 42, email: "robby@therolandteam.com", status: "Active" }] });
+    }
+    if (u.pathname.startsWith("/v1/people/") && method === "GET") {
+      return jsonResponse({ ...AGENTLOFT_PERSON, id: Number(u.pathname.split("/").pop()) });
+    }
+    if (u.pathname === "/v1/events") return jsonResponse({ events: [generalInquiry()], _metadata: {} });
+    if (u.pathname === "/v1/tasks" && method === "GET") return jsonResponse({ tasks: [] });
+    if (method === "PUT" || method === "POST") return jsonResponse({ id: 1 });
+    return jsonResponse({ error: "unexpected" }, 500);
+  };
+  const { opts } = runOpts(fetchImpl, { dry: false });
+  await fixPersonById("102019", opts);
+  await fixPersonById("102020", opts);
+  assert.equal(userGets, 1);
+});
+
+test("ensure-task posts for an already-tagged person who has no open task", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method || "GET";
+    calls.push({ method, href: u.href, body: init.body ? String(init.body) : null });
+    if (u.pathname === "/v1/people/101921" && method === "GET") {
+      return jsonResponse({ id: 101921, source: "TheRolandTeam.com", tags: ["Switch Source to YouTube"] });
+    }
+    if (u.pathname === "/v1/tasks" && method === "GET") return jsonResponse({ tasks: [] });
+    if (u.pathname === "/v1/users") {
+      return jsonResponse({ users: [{ id: 42, email: "robby@therolandteam.com", status: "Active" }] });
+    }
+    if (method === "POST") return jsonResponse({ id: 9 });
+    return jsonResponse({ error: "unexpected" }, 500);
+  };
+  const { opts, logs } = runOpts(fetchImpl, { dry: false });
+  const result = await ensureSourceFixTask("101921", opts);
+  assert.deepEqual(result, { personId: "101921", task: "created" });
+  assert.equal(calls.some((c) => c.method === "PUT"), false);
+  const task = JSON.parse(calls.find((c) => c.method === "POST").body);
+  assert.equal(task.personId, 101921);
+  assert.equal(task.name, "Change source to YouTube, then remove the tag");
+  assert.equal(logs.join("\n").includes("robby@"), false);
+});
+
+test("ensure-task dry-run logs wouldCreateTask and skips a person without the tag", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method || "GET";
+    calls.push({ method, body: init.body ? String(init.body) : null });
+    if (u.pathname === "/v1/people/101921") {
+      return jsonResponse({ id: 101921, source: "TheRolandTeam.com", tags: ["Switch Source to YouTube"] });
+    }
+    if (u.pathname === "/v1/people/101922") {
+      return jsonResponse({ id: 101922, source: "TheRolandTeam.com", tags: ["Website"] });
+    }
+    if (u.pathname === "/v1/tasks") return jsonResponse({ tasks: [] });
+    if (u.pathname === "/v1/users") {
+      return jsonResponse({ users: [{ id: 42, email: "robby@therolandteam.com" }] });
+    }
+    if (method === "POST") return jsonResponse({ id: 9 });
+    return jsonResponse({ error: "unexpected" }, 500);
+  };
+  const dry = runOpts(fetchImpl, { dry: true });
+  const preview = await ensureSourceFixTask("101921", dry.opts);
+  assert.equal(preview.task, "would-create");
+  assert.match(dry.logs.join("\n"), /person=101921 wouldCreateTask/);
+  assert.equal(calls.some((c) => c.method === "POST"), false);
+  const missing = runOpts(fetchImpl, { dry: false });
+  const skipped = await ensureSourceFixTask("101922", missing.opts);
+  assert.equal(skipped.task, "no-tag");
+  assert.equal(calls.some((c) => c.method === "POST"), false);
 });
 
 test("another source is not read for events and is not written", async () => {
