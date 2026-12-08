@@ -19,7 +19,8 @@ import {
   youtubeSections,
   youtubeSeo,
 } from "../../src/content/youtubeRelocation.ts";
-import { combinedGuidePdfUrl, relocationGuides } from "../../src/content/relocationGuides.ts";
+import { combinedGuidePdfUrl, guideContact, relocationGuides } from "../../src/content/relocationGuides.ts";
+import { guideEmailHtml, guideEmailText } from "../../src/lib/guides/email.ts";
 import { prepareYoutubeLead, submitYoutubeLead, youtubeFubLead } from "../../src/lib/youtube/lead.ts";
 
 const PAGE = `${YOUTUBE_CANONICAL}?utm_source=youtube&utm_medium=video&v=${PINNED_VIDEO_ID}`;
@@ -304,6 +305,23 @@ test("the app host allowlist includes the YouTube page and not the marketing blo
   assert.equal(appHostToolAllowed("/youtube-fake"), false);
 });
 
+test("the guide email footer has no street address", () => {
+  const html = guideEmailHtml("Ada");
+  const text = guideEmailText("Ada");
+  for (const body of [html, text]) {
+    assert.equal(body.includes("Pecos"), false);
+    assert.equal(body.includes("5860"), false);
+    assert.equal(body.includes("89120"), false);
+    assert.equal(body.includes("The Roland Team | LPT Realty"), true);
+    assert.equal(body.includes("Equal Housing Opportunity"), true);
+    assert.equal(body.includes("You asked for these guides at guide.therolandteam.com"), true);
+  }
+  const youtube = guideEmailHtml("Ada", "https://app.therolandteam.com");
+  assert.equal(youtube.includes("You asked for these guides at app.therolandteam.com"), true);
+  assert.equal(youtube.includes("guide.therolandteam.com"), false);
+  assert.equal(guideContact.phoneDisplay, "(702) 830-7568");
+});
+
 test("the guide email is sent to the lead with both guides linked, not attached", async () => {
   const realFetch = globalThis.fetch;
   const realInfo = console.info;
@@ -338,6 +356,11 @@ test("the guide email is sent to the lead with both guides linked, not attached"
     assert.equal(resend.body.subject, "Your Las Vegas guides");
     assert.equal(resend.body.attachments, undefined);
     assert.equal(resend.body.html.includes(combinedGuidePdfUrl), true);
+    assert.equal(resend.body.html.includes("You asked for these guides at app.therolandteam.com"), true);
+    assert.equal(resend.body.html.includes("guide.therolandteam.com"), false);
+    assert.equal(resend.body.html.includes("Pecos"), false);
+    assert.equal(resend.body.html.includes("5860"), false);
+    assert.equal(resend.body.text.includes("You asked for these guides at app.therolandteam.com"), true);
     for (const guide of relocationGuides) {
       assert.equal(resend.body.html.includes(guide.readUrl), true, guide.slug);
       assert.equal(resend.body.html.includes(guide.pdfUrl), true, guide.slug);

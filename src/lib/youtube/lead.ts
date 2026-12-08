@@ -13,6 +13,7 @@ import { sendGuideEmail } from "@/lib/guides/email";
 import {
   PINNED_VIDEO_ID,
   YOUTUBE_CANONICAL,
+  YOUTUBE_ORIGIN,
   YOUTUBE_FUB_SOURCE,
   YOUTUBE_FUB_TAGS,
   timelineOptions,
@@ -196,7 +197,11 @@ async function emailGuides(
   sendGuides: GuideMailer,
 ): Promise<void> {
   try {
-    const mail = await sendGuides({ email: lead.email, firstName: lead.firstName });
+    const mail = await sendGuides({
+      email: lead.email,
+      firstName: lead.firstName,
+      askedAt: YOUTUBE_ORIGIN,
+    });
     if (mail.sent && mail.id) console.info("youtube-lead: guide email sent", { id: mail.id });
     else if (mail.id) console.error("youtube-lead: guide email not sent", { id: mail.id });
     else console.error("youtube-lead: guide email not sent");

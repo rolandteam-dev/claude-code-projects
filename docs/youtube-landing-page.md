@@ -18,6 +18,8 @@ API routes are not host-gated.
 
 After a saved lead, the same "Your Las Vegas guides" email that
 guide.therolandteam.com sends goes out through Resend (`RESEND_API_KEY`).
+The YouTube send names app.therolandteam.com in "You asked for these guides at".
+The footer has no street address.
 Set `GUIDE_EMAIL_ENABLED` to `"false"` to switch that email off. A mail
 failure does not fail the signup. The thank-you page says the guides are on
 the way to the inbox and links each guide (read online and PDF) plus the
