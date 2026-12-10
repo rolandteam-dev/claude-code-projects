@@ -5,6 +5,7 @@ import { sendWelcomeEmail } from "@/lib/homeowners/email";
 import { sendHomeownerActivity } from "@/lib/homeowners/fubActivity";
 import { notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
 import { notifyGrokbot } from "@/lib/grokbot";
+import { recordHomeownerIntent } from "@/lib/homeowners/intentLog";
 
 export const runtime = "nodejs";
 
@@ -31,6 +32,20 @@ export async function POST(req: Request) {
     // The request itself is the seller signal — it must reach the CRM even when
     // email is switched off, which is why this is not tied to the send above.
     await sendHomeownerActivity("home-value-request", homeowner);
+    await recordHomeownerIntent({
+      action: "home_value_request",
+      channel: "signup",
+      token: homeowner.token,
+      email: homeowner.email,
+      phone: homeowner.phone,
+      fubPersonId: homeowner.fubPersonId,
+      firstName: homeowner.firstName,
+      lastName: homeowner.lastName,
+      address: homeowner.address,
+      city: homeowner.city,
+      state: homeowner.state,
+      zip: homeowner.zip,
+    });
     // Speed-to-lead: a brand-new home-value signup is a strong seller signal —
     // alert the assigned agent (or team fallback) directly. force:true because
     // the signup's own tags aren't in the hot-click set. Off unless enabled.
