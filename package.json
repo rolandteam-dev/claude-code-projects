@@ -20,6 +20,7 @@
     "seller-backlog:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/seller-backlog.selftest.mjs",
     "pond-alert:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/pond-alert.selftest.mjs",
     "details-task:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/details-task.selftest.mjs",
+    "fub-activity:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/fub-activity.selftest.mjs",
     "segment-watch:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/segment-watch-links.selftest.mjs",
     "grokbot:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/grokbot.selftest.mjs",
     "zip:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/homeowners/zip.selftest.mjs",

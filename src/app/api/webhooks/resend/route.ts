@@ -12,8 +12,12 @@ export const runtime = "nodejs";
  * means stop mailing this address, now:
  *   • locally we flip the homeowner to unsubscribed (the value digest and the
  *     seller path both gate on `subscribed`), so the recurring send drops them, and
- *   • we tag the FUB contact "Bounced" / "Unsubscribed" so an agent sees why we
- *     went quiet and the FUB suppression sync keeps every system aligned.
+ *   • we tag the existing FUB contact "Bounced" / "Unsubscribed" (plus a note)
+ *     so an agent sees why we went quiet and the FUB suppression sync keeps
+ *     every system aligned. This does not create a FUB event. An event would
+ *     text the team a lead alert ("Email Deliverability") for a bounce or a
+ *     spam report, which is not a new lead. If Follow Up Boss has no person
+ *     with that email, the tag is skipped; local suppression still stands.
  * Repeatedly mailing dead/complaining addresses is the fastest way to sink a
  * young sending domain for everyone, so this is the most important signal here.
  * Transient bounces (mailbox full, greylisting) are recoverable and ignored.
@@ -131,7 +135,10 @@ export async function POST(req: Request) {
     } catch {
       // the pause window can miss one event; suppression above still stands
     }
-    // 2) Reflect to FUB so an agent sees it (and the sync has the tag to read).
+    // 2) Reflect onto the existing FUB person (tags + note, no event) so an
+    //    agent sees it and the suppression sync has the tag to read. A miss
+    //    here must not change the 200 — Resend would retry-storm a 5xx, and
+    //    the local unsubscribe above already stopped our own sends.
     const fub = await sendHomeownerActivity(complaint ? "email-complaint" : "email-bounce", { email });
     return NextResponse.json({ ok: true, event: payload.type, suppressed, fub: fub.sent });
   }
