@@ -261,6 +261,20 @@ const daysQuiet = (contact, now) => {
   return Math.max(0, daysBetween(from, now));
 };
 
+/**
+ * Does a contact pass the combined list's own exclusions (lead bucket, paused
+ * owner group)? The same test runCombinedList applies after the union, exported
+ * so the live-stage lists (live-stages.mjs) exclude exactly the same leads.
+ */
+export function passesCombinedExclusions(contact, combinedList, now = Date.now()) {
+  const exclusions = {
+    groups: (combinedList?.list_filters?.groups ?? []).map((group) =>
+      group.filter((c) => !(c.object === "battr.aida_lists" && c.field === "source_list_ids"))
+    ),
+  };
+  return evaluateSet(exclusions, contact, now);
+}
+
 /** Run every member list, then combine. Returns one record per contact. */
 export function runCombinedList(contacts, combinedList, now = Date.now()) {
   const { resolved, missing } = memberListsOf(combinedList);

@@ -177,7 +177,7 @@ const nurtureList = ({ id, name, timeframe, atRiskDays, neglectedDays }) => ({
  * cut was 30 days; Mike: why give someone a month's break on a buyer we are
  * showing homes to?) Stages with a live deal (offers, listing, contract) are NOT here.
  */
-const livePipelineList = ({ id, name, stage, atRiskDays, neglectedDays }) => ({
+export const livePipelineList = ({ id, name, stage, atRiskDays, neglectedDays }) => ({
   id,
   name,
   audit_type: "contact_list",
@@ -188,6 +188,30 @@ const livePipelineList = ({ id, name, stage, atRiskDays, neglectedDays }) => ({
     groups: [[daysSince(LAST_COMM, ">", neglectedDays), contact(AT_RISK_SINCE, "!=", null, { value_data_type: "text" })]],
   },
 });
+
+/** Appointment Set (Mike, 10 Dec 2026: 4 / 7, swept like the team lists). */
+export const APPOINTMENT_SET_LIST_ID = 1160;
+
+/**
+ * The combined list with extra member lists added for tonight — how Appointment Set
+ * joins the six without switching on the whole "extended" profile. Returns a copy;
+ * the configured list is never mutated.
+ */
+export function combinedWithMembers(combined, extraIds = []) {
+  if (!extraIds.length) return combined;
+  return {
+    ...combined,
+    list_filters: {
+      groups: (combined.list_filters?.groups ?? []).map((group) =>
+        group.map((c) =>
+          c.object === "battr.aida_lists" && c.field === "source_list_ids"
+            ? { ...c, value: [...new Set([...(Array.isArray(c.value) ? c.value : []), ...extraIds])] }
+            : c
+        )
+      ),
+    },
+  };
+}
 
 /** Our actionable list of no-timeframe Nurture leads (Battr's own CLEAN UP list, 1145, only reports). */
 export const NO_TIMEFRAME_LIST_ID = 1163;
@@ -269,7 +293,10 @@ export const lists = [
   },
 
   // Ours (see livePipelineList): the stages Battr never acted on.
-  livePipelineList({ id: 1160, name: "📅 Appointment Set", stage: "Appointment Set", atRiskDays: 5, neglectedDays: 8 }),
+  // Appointment Set: 4 / 7 since 10 Dec 2026 (Mike), and swept like the six team lists
+  // when rules.appointmentSetSweeps is on (it joins the combined list from
+  // rules.liveStageActionsStartOn; see appointmentSetMemberIds below).
+  livePipelineList({ id: APPOINTMENT_SET_LIST_ID, name: "📅 Appointment Set", stage: "Appointment Set", atRiskDays: 4, neglectedDays: 7 }),
   livePipelineList({ id: 1161, name: "🤝 Met with Customer", stage: "Met with Customer", atRiskDays: 5, neglectedDays: 8 }),
   livePipelineList({ id: 1162, name: "🏡 Showing Homes", stage: "Showing Homes", atRiskDays: 3, neglectedDays: 6 }),
 

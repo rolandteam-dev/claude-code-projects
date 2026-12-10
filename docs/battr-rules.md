@@ -161,8 +161,8 @@ leads.
 
 Defined in `scripts/battr/lists.mjs`, switched on only by `rules.profile = "extended"`:
 Lead/Attempted over 10 days at **5 / 8**; Spoke with Customer without a timeframe **7 / 10**;
-Appointment Set **5 / 8**, Met with Customer **5 / 8**, Showing Homes **3 / 6**; Submitting Offers
-**2 / never**; Nurture without a timeframe **30 / 33**; NOCONTACT leads moved to Missed
+Appointment Set **5 / 8** (4 / 7 and live since 10 Dec — see §8), Met with Customer **5 / 8**, Showing Homes **3 / 6**; Submitting Offers
+**2 / never** (Met with Customer onward are nudge-and-escalate since 10 Dec — see §8); Nurture without a timeframe **30 / 33**; NOCONTACT leads moved to Missed
 Opportunities. Nothing there is deleted; it waits for the parity check to pass.
 
 ## 7. A warning is only good for the stretch of silence it was issued in
@@ -171,3 +171,66 @@ The `Battr At Risk Since` stamp is never cleared. The audit therefore counts it 
 agent has not touched the lead since the stamp's audit (7 PM PT on the stamp date). A lead that
 was warned, worked, and later goes quiet again is warned again before it can be swept
 (`warningIsCurrent` in `scripts/battr/contact.mjs`). Added 25 Nov 2026 (Mike), before sweeping starts.
+
+## 8. Mike's rules of 10 Dec 2026 — upcoming tasks and appointments, and live-stage clients
+
+These are **Mike's** rules (10 Dec 2026), not Battr's. Settings live in `scripts/battr/rules.mjs`.
+
+### 8a. A future or today task or appointment holds the lead (`holdOnUpcomingCommitment`)
+
+> "if there's a future appt or pending task we can use that and not sweep or nudge. but it needs
+> to be a future task/appt or dated for today... any overdue tasks and appts do not count"
+
+Before anything is done with an at-risk or neglected lead, on **every** list (the six team lists,
+Appointment Set, and the live-stage clients below), the run reads Follow Up Boss in bulk:
+
+- **open tasks** (`GET /v1/tasks?isCompleted=false&dueStart=…`) due on the audit day or later, and
+- **appointments** (`GET /v1/appointments?start=…&end=…`) starting on the audit day or later; the
+  lead is whoever is on the invite as a person (`invitees[].personId`).
+
+"Today" is the audit day in Pacific time. A timed task counts on the Pacific day of its
+`dueDateTime`, otherwise its `dueDate`. Such a lead is **held**: not nudged, not swept, not
+escalated, and listed in the report ("Held: upcoming task or appointment") with the date. An
+**overdue** open task, a **past** appointment, a **completed** task or a **cancelled** appointment
+does not hold. If either read fails, **every** lead the night would have acted on is held, and the
+report says so — nothing is acted on a guess. Code: `scripts/battr/commitments.mjs`.
+
+### 8b. Appointment Set is swept like the team lists (`appointmentSetSweeps`, on)
+
+At risk (nudge) after **more than 4** quiet days; neglected after **more than 7** and already
+warned — then the normal sweep rules: Tue–Fri, warning grace, the nightly / per-agent / per-pond
+caps, and the normal pond routing (Money Time / Shark Tank by lead age, DNC to Missed
+Opportunities). It joins the combined list as member list 1160 from `liveStageActionsStartOn`.
+Set the switch to `false` to make Appointment Set nudge-only (never swept) on the same clock.
+`appointmentSetEscalates` (default **off**) also puts neglected Appointment Set leads on the
+escalation digest.
+
+### 8c. Live-stage clients: nudge, then escalate — never swept (`escalationStages`)
+
+| Stage | At risk (agent nudged) | Escalated (and already warned) |
+| --- | --- | --- |
+| Met with Customer | > 5 days | > 8 days |
+| Showing Homes | > 3 days | > 6 days |
+| Submitting Offers | > 2 days | > 5 days (our +3; it had no neglected tier) |
+| Listing Agreement | > 10 days | > 13 days |
+| Active Listing | > 10 days | > 13 days |
+| Under Contract | > 10 days | > 13 days |
+
+At risk: the assigned agent gets a note on the lead ("This client is going quiet…", no pond
+warning) and a line in their nightly email. Escalated: the lead goes on **one nightly digest to
+`escalateTo`** (Robby Mendoza, FUB user 111; his email is read from FUB at run time), grouped by
+stage, with every stage's count and the **50** most overdue leads (`maxEscalationDigestRows`);
+the agent's email lists it under "Clients past the follow-up line" and says it is never moved to
+a pond. These leads are **never swept**. **Closed** is not on the list: it stays report-only, as
+does the report-only "📖 Current & Upcoming Clients" (10 / 13) list, unchanged.
+
+Flood control: live-stage nudges have their own nightly batch (`maxLiveStageNudgesPerNight`, 25,
+most overdue first), so a backlog of stale stages cannot trip the team-list nudge ceiling or crowd
+those nudges out; the **10-per-agent** limit is shared with the team-list nudges. A lead reaches
+the digest only after it has been warned, so the backlog reaches Robby gradually.
+
+### 8d. Start date (`liveStageActionsStartOn`, default **2026-12-12**)
+
+Nothing in 8b–8c acts before this Pacific audit day: until then the report shows a preview and no
+live-stage lead is nudged, swept or escalated. Change the date (or set `null`) to move it. The
+upcoming task / appointment hold (8a) applies from the first run.

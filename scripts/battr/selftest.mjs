@@ -37,6 +37,9 @@ import { pondForLead, pondForSweep, matchPond, ageInDays } from "./ponds.mjs";
 import { FubClient } from "./fub.mjs";
 import { appendComparisons, readComparisons, drift } from "./compare.mjs";
 import { rules } from "./rules.mjs";
+import { indexCommitments, commitmentHold, taskDueDay, isTaskCompleted, appointmentHolds, appointmentPersonIds, loadCommitments } from "./commitments.mjs";
+import { classifyLiveStages, liveStageLists, liveStageActionsOn, extraMemberIds, planLiveNudges, escalates, buildEscalationDigest, renderEscalationText, renderEscalationHtml, escalationSubject } from "./live-stages.mjs";
+import { combinedWithMembers } from "./lists.mjs";
 import { OURS_SEP_25, SEP_25, TIMELINE, SEP_8, SEP_10, SEP_11, SEP_12, SEP_13, SEP_15, SEP_16, SEP_17, SEP_18, SEP_20, SEP_22, SEP_24, FUB_FIELDS, SOURCE_COUNTS, observedLists } from "./observed.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -445,12 +448,12 @@ check("the sweep is fed by the active profile's lists — Battr's six by default
   }
 });
 
-check("live-pipeline lists: nudge at 5 days (3 for showings), sweepable 3 days later, and no live deal stage", () => {
+check("live-pipeline lists: nudge at 5 days (4 for Appointment Set since 10 Dec, 3 for showings), 3 days later is the second line, and no live deal stage", () => {
   const get = (name) => lists.find((l) => l.name === name);
   const days = (set) => (set.groups.flat().find((c) => c.transform?.type === "days_since")).value;
   const stageOf = (l) => l.list_filters.groups[0].find((c) => c.field === "stage_name").value;
   assert.deepEqual([days(get("🤝 Met with Customer").at_risk_filters), days(get("🤝 Met with Customer").neglected_filters)], [5, 8]);
-  assert.deepEqual([days(get("📅 Appointment Set").at_risk_filters), days(get("📅 Appointment Set").neglected_filters)], [5, 8]);
+  assert.deepEqual([days(get("📅 Appointment Set").at_risk_filters), days(get("📅 Appointment Set").neglected_filters)], [4, 7], "Mike, 10 Dec 2026: Appointment Set is 4 / 7");
   assert.deepEqual([days(get("🏡 Showing Homes").at_risk_filters), days(get("🏡 Showing Homes").neglected_filters)], [3, 6]);
   const covered = ["📅 Appointment Set", "🤝 Met with Customer", "🏡 Showing Homes"].flatMap((n) => stageOf(get(n)));
   for (const live of ["Submitting Offers", "Listing Agreement", "Active Listing", "Under Contract", "Pending", "Closed"]) {
@@ -2406,7 +2409,7 @@ check("rows without a usable id or date are dropped, not guessed at", () => {
 // ------------------------------------------------------------------ end-to-end
 
 /** A stand-in FUB API serving fixtures, so the real client code is exercised. */
-function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
+function fixtureServer({ failTextsFor = [], now = Date.now(), extra = {}, failPaths = [] } = {}) {
   // Dates here are relative to `now` (the wall clock, unless a test pins one),
   // not the frozen NOW the unit tests use. The end-to-end run is a subprocess
   // with its own Date.now(), so fixtures built from a fixed date drift a day
@@ -2430,7 +2433,8 @@ function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
     warm({ id: 103, name: "Long Gone", assignedTo: "Brett Smith", assignedUserId: 12, customBattrAtRiskSince: ago(4) }),
     // neglected, but unworkable — report only
     warm({ id: 104, name: "Bad Number", assignedTo: "Brett Smith", assignedUserId: 12, tags: ["BAD_PHONE"], customBattrAtRiskSince: ago(4) }),
-    // excluded: no list covers a contract stage
+    // Under Contract: no TEAM list covers it, so it is never nudged by them or swept. Since
+    // 10 Dec 2026 it is a live-stage client (nudge + escalate); called two days ago, so compliant.
     warm({ id: 105, name: "In Escrow", assignedTo: "Brett Smith", assignedUserId: 12, stage: "Under Contract" }),
     // NEGLECTED ON CALLS, but texted three days ago. FUB will not serve texts
     // in bulk, so the first pass cannot see that and reads this lead as
@@ -2447,6 +2451,7 @@ function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
     { personId: 102, created: ago(12), isIncoming: false },
     { personId: 103, created: ago(40), isIncoming: false },
     { personId: 104, created: ago(40), isIncoming: false },
+    { personId: 105, created: ago(2), isIncoming: false },
     { personId: 106, created: ago(40), isIncoming: false },
   ];
 
@@ -2456,8 +2461,11 @@ function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
   const routes = {
     "/users": { users: [{ id: 11, name: "Nicole Miller" }, { id: 12, name: "Brett Smith" }] },
     "/ponds": { ponds: [{ id: 900, name: "Shark Tank" }, { id: 901, name: "Money Time" }] },
-    "/people": { people },
-    "/calls": { calls },
+    "/people": { people: [...people, ...(extra.people ?? [])] },
+    "/calls": { calls: [...calls, ...(extra.calls ?? [])] },
+    // Upcoming task / appointment hold (10 Dec 2026). Served whole; the engine judges the dates.
+    "/tasks": { tasks: extra.tasks ?? [] },
+    "/appointments": { appointments: extra.appointments ?? [] },
     // NOT listed: /textMessages. The handler below answers it the way FUB does
     // — 400 in bulk, the thread when a personId is given.
     "/emails": { emails: [] },
@@ -2479,6 +2487,10 @@ function fixtureServer({ failTextsFor = [], now = Date.now() } = {}) {
     }
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname;
+    if (failPaths.includes(path)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ errorMessage: "forbidden" }));
+    }
 
     // Confirmed live: FUB refuses a bulk text read and serves one person's
     // thread. Reproducing both halves is what makes the backfill path testable;
@@ -3685,7 +3697,7 @@ check("the email origin finding reaches the report, not the run log", () => {
   // number has gone somewhere nobody reads, after the owner-group warning, the
   // At Risk Since stamp and the paused-agent count.
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
-  assert.match(src, /passedOver, emailBackfill, forcedDry \}\);/, "the tally must be handed to the report");
+  assert.match(src, /passedOver, emailBackfill, forcedDry \}\)/, "the tally must be handed to the report");
   assert.match(src, /emailBackfill = null, forcedDry = false \}\) \{/, "and the report must accept it");
   assert.match(src, /Email counted as work/, "and print it");
   assert.match(src, /origin fields present on the sample/, "with the field names, which is the finding");
@@ -4722,6 +4734,307 @@ check("the state Battr owns is the state that went missing", () => {
   });
 }
 
+
+
+// ------------------------------------------- upcoming task / appointment hold, live stages (Mike, 10 Dec 2026)
+
+console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10 Dec 2026)");
+
+{
+  const TODAY = "2026-12-15";
+  const idx = (tasks = [], appointments = [], failed = null) => indexCommitments({ tasks, appointments, todayYmd: TODAY, failed });
+
+  check("hold: an open task due in the future holds the lead", () => {
+    const i = idx([{ id: 1, personId: 501, dueDate: "2026-12-20", isCompleted: 0 }]);
+    assert.equal(commitmentHold(501, i)?.kind, "task");
+    assert.match(commitmentHold(501, i).reason, /open task due 2026-12-20/);
+    assert.equal(commitmentHold(502, i), null, "another lead is not held");
+  });
+
+  check("hold: an open task dated today holds the lead (Pacific day, timed or not)", () => {
+    assert.equal(commitmentHold(501, idx([{ id: 1, personId: 501, dueDate: TODAY, isCompleted: false }]))?.kind, "task");
+    // 11:30 PM PT on the 15th is 07:30 UTC on the 16th: still today in Pacific time.
+    const timed = idx([{ id: 2, personId: 501, dueDate: "2026-12-16", dueDateTime: "2026-12-16T07:30:00Z", isCompleted: 0 }]);
+    assert.equal(taskDueDay({ dueDateTime: "2026-12-16T07:30:00Z" }), TODAY);
+    assert.match(commitmentHold(501, timed).reason, /\(today\)/);
+  });
+
+  check("hold: an overdue open task does NOT hold the lead", () => {
+    assert.equal(commitmentHold(501, idx([{ id: 1, personId: 501, dueDate: "2026-12-14", isCompleted: 0 }])), null);
+    // 5:30 PM PT on the 14th is the 15th in UTC — still overdue, as FUB's own dueDate says.
+    assert.equal(commitmentHold(501, idx([{ id: 2, personId: 501, dueDate: "2026-12-14", dueDateTime: "2026-12-15T01:30:00Z", isCompleted: 0 }])), null);
+  });
+
+  check("hold: a completed task does NOT hold the lead, even one dated in the future", () => {
+    assert.equal(commitmentHold(501, idx([{ id: 1, personId: 501, dueDate: "2026-12-20", isCompleted: 1, completed: "2026-12-14T18:00:00Z" }])), null);
+    assert.equal(commitmentHold(501, idx([{ id: 1, personId: 501, dueDate: "2026-12-20", isCompleted: true }])), null);
+    assert.equal(isTaskCompleted({ isCompleted: 0, completed: null }), false);
+  });
+
+  check("hold: an appointment today or later holds every lead invited to it; a past or cancelled one does not", () => {
+    const appts = [
+      { id: 10, start: "2026-12-18T19:00:00Z", invitees: [{ userId: 11, personId: null }, { personId: 601 }] },
+      { id: 11, start: "2026-12-15T16:00:00Z", invitees: [{ personId: 602 }, { personId: 603 }] }, // 8 AM PT today
+      { id: 12, start: "2026-12-14T23:00:00Z", invitees: [{ personId: 604 }] }, // 3 PM PT yesterday
+      { id: 13, start: "2026-12-19T19:00:00Z", outcome: "Canceled", invitees: [{ personId: 605 }] },
+    ];
+    const i = idx([], appts);
+    assert.equal(commitmentHold(601, i)?.kind, "appointment");
+    assert.match(commitmentHold(602, i).reason, /appointment on 2026-12-15 \(today\)/);
+    assert.equal(commitmentHold(603, i)?.kind, "appointment", "every lead on the invite");
+    assert.equal(commitmentHold(604, i), null, "a past appointment does not hold");
+    assert.equal(commitmentHold(605, i), null, "a cancelled appointment does not hold");
+    assert.deepEqual(appointmentPersonIds(appts[0]), [601], "agents on the invite are users, not leads");
+    assert.equal(appointmentHolds({ start: "2026-12-15T07:59:00Z" }, TODAY), false, "11:59 PM PT yesterday is yesterday");
+  });
+
+  check("hold: a failed task or appointment read holds every lead — nothing is acted on a guess", () => {
+    const i = idx([], [], "tasks: FUB GET /tasks → 403");
+    const h = commitmentHold(777, i);
+    assert.equal(h?.kind, "lookup_failed");
+    assert.match(h.reason, /lookup failed/);
+  });
+
+  check("hold: loadCommitments reads two bulk windows and reports a failure instead of throwing", async () => {
+    const seen = [];
+    const ok = { openTasksDueFrom: async (d) => (seen.push(["tasks", d]), [{ id: 1, personId: 9, dueDate: TODAY, isCompleted: 0 }]), appointmentsBetween: async (s, e) => (seen.push(["appts", s, e]), []) };
+    const i = await loadCommitments(ok, TODAY);
+    assert.equal(i.failed, null);
+    assert.equal(commitmentHold(9, i)?.kind, "task");
+    assert.deepEqual(seen[0], ["tasks", "2026-12-14"], "the window opens a day early and is judged in Pacific time");
+    assert.equal(seen[1][1], "2026-12-14T00:00:00Z");
+    const bad = { openTasksDueFrom: async () => { throw new Error("403"); }, appointmentsBetween: async () => [] };
+    const j = await loadCommitments(bad, TODAY);
+    assert.match(j.failed, /tasks: 403/);
+    assert.equal(commitmentHold(1, j)?.kind, "lookup_failed");
+  });
+
+  check("hold: the audit applies it on every list before nudges, sweeps and escalation", () => {
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    const hold = src.indexOf('status: "held_upcoming"');
+    assert.ok(hold > 0, "the hold sets its own status");
+    assert.ok(hold < src.indexOf("// 5a. nudge"), "before the nudges");
+    assert.ok(hold < src.indexOf("// 5b. sweep"), "before the sweeps");
+    assert.ok(hold < src.indexOf("// 5d. ESCALATION DIGEST"), "before the escalation");
+    assert.ok(src.indexOf("const liveResults = results.filter((r) => r.liveStage)") > hold, "live-stage leads are split out after the hold");
+    assert.equal(rules.holdOnUpcomingCommitment, true);
+  });
+}
+
+{
+  const NOW2 = Date.parse("2026-12-15T18:00:00Z");
+  const ago2 = (n) => new Date(NOW2 - n * DAY_MS).toISOString();
+  const combined = lists.find((l) => l.audit_type === "combined_contact_lists");
+  const person = (id, stage, quietDays, stampDaysAgo = null) =>
+    normalizeContact(
+      { id, name: `Test ${id}`, created: ago2(90), assignedUserId: 11, assignedTo: "Nicole Miller", stage, source: "Zillow Preferred", tags: [], ...(stampDaysAgo !== null ? { customBattrAtRiskSince: ago2(stampDaysAgo).slice(0, 10) } : {}) },
+      buildTouchIndex({ calls: [{ personId: id, created: ago2(quietDays), isIncoming: false }], texts: [], emails: [] }).get(id),
+      { atRiskSince: "customBattrAtRiskSince" }
+    );
+
+  check("Met with Customer: at risk is nudged, neglected goes to the escalation digest, and it is never swept", () => {
+    const recs = classifyLiveStages([person(1, "Met with Customer", 6), person(2, "Met with Customer", 20, 5), person(3, "Met with Customer", 2)], rules, NOW2, { combined });
+    assert.deepEqual(recs.map((r) => r.status), ["at_risk", "neglected", "compliant"]);
+    assert.ok(recs.every((r) => r.liveStage), "marked live-stage, so the sweep never sees them");
+    assert.equal(escalates(recs[1], rules), true);
+    const digest = buildEscalationDigest([recs[1]], rules, { auditDay: "2026-12-15" });
+    assert.equal(digest.to.name, "Robby Mendoza");
+    assert.equal(digest.stages[0].stage, "Met with Customer");
+    assert.match(renderEscalationText(digest), /MET WITH CUSTOMER \(1\)/);
+    assert.match(renderEscalationHtml(digest), /people\/view\/2/);
+    // Never a sweep: not a member of the combined list, by id or by stage.
+    assert.ok(!memberListsOf(combinedWithMembers(combined, extraMemberIds(rules, true))).ids.some((id) => recs.some((r) => r.source_list_ids.includes(id))));
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.ok(src.indexOf("results = results.filter((r) => !r.liveStage)") < src.indexOf("const sweepOnPaper"), "live-stage leads leave the sweep population first");
+  });
+
+  check("live stages: every stage Mike named escalates on its own clock; Closed stays report-only", () => {
+    const want = { "Met with Customer": [5, 8], "Showing Homes": [3, 6], "Submitting Offers": [2, 5], "Listing Agreement": [10, 13], "Active Listing": [10, 13], "Under Contract": [10, 13] };
+    const got = Object.fromEntries(liveStageLists(rules).map((l) => [l.live.stage, [l.live.atRiskDays, l.live.neglectedDays]]));
+    assert.deepEqual(got, want);
+    assert.ok(!Object.keys(got).includes("Closed"));
+    assert.equal(classifyLiveStages([person(9, "Closed", 200, 10)], rules, NOW2, { combined }).length, 0, "Closed is never nudged or escalated");
+    const showing = classifyLiveStages([person(4, "Showing Homes", 4), person(5, "Showing Homes", 7, 2)], rules, NOW2, { combined });
+    assert.deepEqual(showing.map((r) => r.status), ["at_risk", "neglected"]);
+    // The report-only Current & Upcoming Clients list is unchanged.
+    const cuc = listById(1149);
+    assert.equal(cuc.report_only, true);
+    assert.ok(!memberListsOf(combinedWithMembers(combined, extraMemberIds(rules, true))).ids.includes(1149));
+  });
+
+  check("live stages: a neglected lead must have been warned first; unwarned it is only at risk", () => {
+    const [r] = classifyLiveStages([person(6, "Under Contract", 40)], rules, NOW2, { combined });
+    assert.equal(r.status, "at_risk");
+  });
+
+  check("Appointment Set: 4 / 7, swept with the team lists from the start date; with the switch off it is nudge-only", () => {
+    assert.equal(rules.appointmentSetSweeps, true);
+    assert.equal(rules.appointmentSetEscalates, false, "escalation for Appointment Set is off by default");
+    assert.deepEqual(extraMemberIds(rules, true), [1160]);
+    assert.deepEqual(extraMemberIds(rules, false), [], "nothing before the start date");
+    const run = runCombinedList([person(7, "Appointment Set", 9, 4), person(8, "Appointment Set", 5)], combinedWithMembers(combined, [1160]), NOW2);
+    assert.deepEqual(run.records.map((r) => r.status), ["neglected", "at_risk"]);
+    assert.ok(!liveStageLists(rules).some((l) => l.live.stage === "Appointment Set"), "while it sweeps it is not a live-stage list");
+    assert.ok(!memberListsOf(combined).ids.includes(1160), "the configured list itself is not mutated");
+    const off = { ...rules, appointmentSetSweeps: false };
+    assert.deepEqual(extraMemberIds(off, true), []);
+    const appt = liveStageLists(off).find((l) => l.live.stage === "Appointment Set");
+    assert.deepEqual([appt.live.atRiskDays, appt.live.neglectedDays, appt.live.escalates], [4, 7, false]);
+    const [n] = classifyLiveStages([person(7, "Appointment Set", 9, 4)], off, NOW2, { combined });
+    assert.equal(n.liveStage, true, "nudge-only: never in the sweep population");
+    assert.equal(escalates(n, off), false);
+    const offEsc = { ...off, appointmentSetEscalates: true };
+    const [m] = classifyLiveStages([person(7, "Appointment Set", 9, 4)], offEsc, NOW2, { combined });
+    assert.equal(escalates(m, offEsc), true, "the escalation switch is read when the stage is classified");
+  });
+
+  check("live stages: start date gate, and an env override for previews", () => {
+    assert.equal(rules.liveStageActionsStartOn, "2026-12-12");
+    assert.equal(liveStageActionsOn(rules, "2026-12-11", {}), false);
+    assert.equal(liveStageActionsOn(rules, "2026-12-12", {}), true);
+    assert.equal(liveStageActionsOn(rules, "2026-12-10", { BATTR_LIVE_STAGE_ACTIONS_START_ON: "2026-12-10" }), true);
+  });
+
+  check("live-stage nudges: own nightly batch, most overdue first, per-agent limit shared with team-list nudges", () => {
+    const L = (id, owner, days, atRiskDays = 5) => ({ id, owner, daysSinceTouch: days, liveClock: { atRiskDays } });
+    const main = Array.from({ length: 8 }, (_, i) => L(100 + i, "Agent A", 20));
+    const plan = planLiveNudges([L(1, "Agent A", 30), L(2, "Agent A", 29), L(3, "Agent A", 28), L(4, "Agent B", 6)], { mainSend: main, perAgent: 10, batch: 25 });
+    assert.deepEqual([...plan.sendIds].sort(), [1, 2, 4]);
+    assert.match(plan.held[0].holdReason, /shared with team-list nudges/);
+    const capped = planLiveNudges(Array.from({ length: 30 }, (_, i) => L(i, `Agent ${i % 10}`, 10 + i)), { perAgent: 10, batch: 25 });
+    assert.equal(capped.send.length, 25);
+    assert.equal(capped.send[0].id, 29, "most overdue first");
+  });
+
+  check("escalation digest: grouped by stage, every count shown, at most the row cap listed", () => {
+    const recs = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, name: `Fake Client ${i + 1}`, owner: "Nicole Miller", stage: i % 2 ? "Showing Homes" : "Under Contract", daysSinceTouch: 10 + i, source: "Zillow", status: "neglected", liveStage: true }));
+    const d = buildEscalationDigest(recs, rules, { auditDay: "2026-12-15" });
+    assert.equal(d.total, 60);
+    assert.equal(d.shownCount, 50);
+    assert.deepEqual(d.stages.map((s) => s.stage), ["Showing Homes", "Under Contract"], "in the configured stage order");
+    assert.deepEqual(d.stages.map((s) => s.total), [30, 30]);
+    assert.ok(d.stages.flatMap((s) => s.shown).every((r) => r.daysSinceTouch >= 20), "the most overdue are the ones listed");
+    assert.match(renderEscalationText(d), /The 50 most overdue are listed below \(of 60\)/);
+    assert.match(escalationSubject(d), /^60 clients/);
+  });
+
+  check("agent email: a live-stage client past the line is never threatened with a pond, and names who was told", () => {
+    const base = { ownerId: 11, owner: "Nicole Miller", contact: { owner_group_ids: [] }, source: "Zillow" };
+    const [d] = buildAgentDigests(
+      [
+        { ...base, id: 1, name: "Fake Showing", status: "neglected", liveStage: true, daysSinceTouch: 9 },
+        { ...base, id: 2, name: "Fake Met", status: "at_risk", liveStage: true, daysSinceTouch: 6 },
+      ],
+      { rules, auditDay: "2026-12-15", sweepsStartOn: rules.sweepsStartOn }
+    );
+    assert.equal(d.neglected.length, 0);
+    assert.equal(d.escalated.length, 1);
+    assert.equal(d.atRisk.length, 1);
+    const text = renderDigestText(d);
+    assert.match(text, /CLIENTS PAST THE FOLLOW-UP LINE \(1\)/);
+    assert.match(text, /never moved to a pond/);
+    assert.match(text, /Robby Mendoza has been sent the list/);
+    assert.doesNotMatch(text, /WAY OVERDUE/);
+    assert.match(renderDigestHtml(d), /Clients past the follow-up line/);
+    assert.match(digestSubject(d), /^2 of your leads/);
+  });
+
+  check("docs: the 10 Dec 2026 rules are written down as Mike's", () => {
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /10 Dec 2026/);
+    assert.match(doc, /holdOnUpcomingCommitment/);
+    assert.match(doc, /liveStageActionsStartOn/);
+    assert.match(doc, /escalationStages/);
+  });
+}
+
+// End-to-end: the engine, live, against fixtures with tasks, appointments and live stages.
+{
+  const NOW_E = "2026-12-15T18:00:00.000Z"; // Tue 10 AM PT: a sweep night after the live-stage start
+  const origin = Date.parse(NOW_E);
+  const agoE = (n) => new Date(origin - n * DAY_MS).toISOString();
+  const stamp = (n) => agoE(n).slice(0, 10);
+  const P = (id, stage, quiet, stampAgo = null) => ({
+    person: lead({ id, name: `Fixture ${id}`, stage, created: agoE(60), assignedTo: "Nicole Miller", assignedUserId: 11, ...(stampAgo !== null ? { customBattrAtRiskSince: stamp(stampAgo) } : {}) }),
+    call: { personId: id, created: agoE(quiet), isIncoming: false },
+  });
+  const fx = [
+    P(201, "Appointment Set", 20, 5), // neglected, warned → swept like the team lists
+    P(202, "Appointment Set", 20, 5), // neglected, but an appointment in two days → held
+    P(203, "Met with Customer", 20, 5), // neglected → escalation, never swept
+    P(204, "Met with Customer", 6), // at risk, unwarned → live-stage nudge
+    P(205, "Showing Homes", 10, 4), // neglected → escalation
+    P(206, "Lead", 12), // Warm Back Up at risk, open task due TODAY → held
+    P(207, "Lead", 12), // at risk, task OVERDUE → still nudged
+    P(208, "Lead", 12), // at risk, task in the future but COMPLETED → still nudged
+    P(209, "Closed", 60, 30), // report-only
+    P(210, "Under Contract", 20, 5), // neglected → escalation, never swept
+  ];
+  const extra = {
+    people: fx.map((f) => f.person),
+    calls: fx.map((f) => f.call),
+    tasks: [
+      { id: 1, personId: 206, dueDate: "2026-12-15", isCompleted: 0 },
+      { id: 2, personId: 207, dueDate: "2026-12-14", isCompleted: 0 },
+      { id: 3, personId: 208, dueDate: "2026-12-18", isCompleted: 1, completed: agoE(1) },
+    ],
+    appointments: [
+      { id: 9, start: new Date(origin + 2 * DAY_MS).toISOString(), invitees: [{ userId: 11, personId: null }, { personId: 202 }] },
+      { id: 8, start: agoE(3), invitees: [{ personId: 207 }] },
+    ],
+  };
+  const envE = (port) => ({ FUB_API_KEY: "test-key", FUB_API_BASE: `http://127.0.0.1:${port}`, BATTR_LIVE: "true", BATTR_NOW: NOW_E, BATTR_LIVE_STAGE_ACTIONS_START_ON: "2026-12-12", RESEND_API_KEY: "" });
+  const touchedIds = (writes) => new Set(writes.filter((w) => /^PUT \/people\/\d+/.test(w)).map((w) => Number(/people\/(\d+)/.exec(w)[1])));
+
+  const fxs = fixtureServer({ now: NOW_E, extra });
+  await new Promise((r) => fxs.server.listen(0, "127.0.0.1", r));
+  try {
+    const { stdout } = await runNightly(envE(fxs.server.address().port));
+    // Debug aid, like BATTR_TEST_DUMP above.
+    if (process.env.BATTR_TEST_DUMP_LIVE) writeFileSync(process.env.BATTR_TEST_DUMP_LIVE, stdout);
+    const ids = touchedIds(fxs.writes);
+    await check("e2e hold: a task due today and an upcoming appointment hold the lead; overdue and completed tasks do not", () => {
+      assert.ok(!ids.has(206), "206 (task due today) is not nudged");
+      assert.ok(!ids.has(202), "202 (appointment in two days) is not swept");
+      assert.ok(ids.has(207), "207 (overdue task, past appointment) is nudged");
+      assert.ok(ids.has(208), "208 (completed task) is nudged");
+      assert.match(stdout, /## Held: upcoming task or appointment/);
+      assert.match(stdout, /\| 206 \| .* \| open task due 2026-12-15 \(today\) \|/);
+      assert.match(stdout, /\| 202 \| 📅 Appointment Set \| .* \| neglected \| appointment on 2026-12-17 \|/);
+    });
+    await check("e2e: Appointment Set is swept like the team lists; Met with Customer and the other live stages never are", () => {
+      assert.ok(ids.has(201), "201 (Appointment Set, warned, neglected) is swept");
+      assert.match(stdout, /\| Fixture 201 \| Nicole Miller \| Shark Tank \|/);
+      assert.ok(!ids.has(203) && !ids.has(205) && !ids.has(210), "neglected live-stage clients are not touched");
+      assert.ok(ids.has(204), "204 (Met with Customer, at risk) gets the agent nudge");
+      assert.ok(!ids.has(209), "Closed is report-only");
+      assert.match(stdout, /Appointment Set \(swept like the team lists, 4 \/ 7\):\*\* 0 at risk, 1 neglected, 1 held .*; 0 in tonight's team-list nudge batch, 1 in tonight's sweep batch; 1 swept tonight \(Shark Tank: 1\)/);
+    });
+    await check("e2e: the escalation digest to Robby lists the neglected live-stage clients by stage", () => {
+      assert.match(stdout, /Escalation digest to Robby Mendoza:\*\* 3 lead\(s\) — digest was not sent \(RESEND_API_KEY is not set\)/);
+      assert.match(stdout, /\| Met with Customer \| 1 \|/);
+      assert.match(stdout, /\| Showing Homes \| 1 \|/);
+      assert.match(stdout, /\| Under Contract \| 1 \|/);
+      assert.match(stdout, /\| 203 \| Met with Customer \| Nicole Miller \| 20 \|/);
+      assert.doesNotMatch(stdout, /\| 201 \| Appointment Set \|/, "Appointment Set escalation is off by default");
+    });
+  } finally {
+    fxs.server.close();
+  }
+
+  const fxf = fixtureServer({ now: NOW_E, extra, failPaths: ["/tasks"] });
+  await new Promise((r) => fxf.server.listen(0, "127.0.0.1", r));
+  try {
+    const { stdout } = await runNightly(envE(fxf.server.address().port));
+    await check("e2e hold: a failed task read holds every lead the night would have acted on", () => {
+      assert.equal(touchedIds(fxf.writes).size, 0, "nothing is nudged, stamped or swept");
+      assert.match(stdout, /The task\/appointment read FAILED/);
+      assert.match(stdout, /Escalation digest to Robby Mendoza:\*\* 0 lead/);
+    });
+  } finally {
+    fxf.server.close();
+  }
+}
 
 console.log(`\n${passed} checks passed${process.exitCode ? " — with failures above" : ""}\n`);
 
