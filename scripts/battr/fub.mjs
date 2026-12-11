@@ -175,6 +175,28 @@ export class FubClient {
   }
 
   /**
+   * Open (not completed) tasks due on or after `dueFromYmd` (YYYY-MM-DD), every
+   * agent, one bulk read. FUB filters on `dueStart`; the caller passes the day
+   * BEFORE the audit day and judges the exact Pacific due day itself, because a
+   * timed task's `dueDateTime` is UTC and FUB's own filter is not documented as
+   * Pacific. See commitments.mjs. Read-only.
+   */
+  openTasksDueFrom(dueFromYmd) {
+    return this.paginate("/tasks", { isCompleted: false, dueStart: dueFromYmd });
+  }
+
+  /**
+   * Appointments whose start falls in [startIso, endIso], every calendar, one
+   * bulk read. Confirmed live on 10 Dec 2026: FUB honours `start` + `end`
+   * together (38 upcoming, and none of the upcoming ones in the latest 800 by
+   * creation were missing from it); `start` alone does not filter usefully.
+   * Read-only.
+   */
+  appointmentsBetween(startIso, endIso) {
+    return this.paginate("/appointments", { start: startIso, end: endIso });
+  }
+
+  /**
    * The audit population. `smartListId` reproduces Battr's audit list exactly
    * when available; without it we fall back to every non-trashed person and let
    * the exclusion rules do the filtering.

@@ -37,6 +37,7 @@ export function buildAgentDigests(
     neglected: [],
     swept: [],
     unanswered: [],
+    escalated: [],
   });
 
   const admit = (record) => {
@@ -52,6 +53,13 @@ export function buildAgentDigests(
     if (record.status !== "at_risk" && record.status !== "neglected") continue;
     const row = admit(record);
     if (!row) continue;
+
+    // Live-stage clients (Mike, 10 Dec 2026) are never swept: at risk is a normal "reach
+    // out" line, past the line is "your manager has been told" — never a pond warning.
+    if (record.liveStage) {
+      (record.status === "neglected" ? row.escalated : row.atRisk).push(record);
+      continue;
+    }
 
     // Three buckets, not two. A lead already moved tonight must never be listed
     // as "reach out today to keep this" — the agent would call a lead they no
@@ -74,17 +82,18 @@ export function buildAgentDigests(
   for (const record of unanswered) {
     const row = admit(record);
     if (!row) continue;
-    if (row.neglected.some((r) => r.id === record.id) || row.swept.some((r) => r.id === record.id)) continue;
+    if (row.neglected.some((r) => r.id === record.id) || row.swept.some((r) => r.id === record.id) || row.escalated.some((r) => r.id === record.id)) continue;
     row.atRisk = row.atRisk.filter((r) => r.id !== record.id);
     row.unanswered.push(record);
   }
 
   const digests = [...byAgent.values()];
-  const total = (d) => d.atRisk.length + d.neglected.length + d.swept.length + d.unanswered.length;
+  const total = (d) => d.atRisk.length + d.neglected.length + d.swept.length + d.unanswered.length + d.escalated.length;
   const finish = (d) => ({
     ...d,
     sweepDays,
     sweepsStartOn,
+    escalateToName: digestRules?.escalateTo?.name ?? null,
     auditDay: dayOf(auditDay),
     neglected: d.neglected.map((r) => {
       const sweepOn = earliestSweepDate(r, stampOf(r), digestRules, { auditDay, sweepsStartOn });
@@ -92,6 +101,7 @@ export function buildAgentDigests(
       return { ...r, ...(sweepOn ? { sweepOn } : {}), ...(pondName ? { pondName } : {}) };
     }),
     atRisk: d.atRisk.map((r) => {
+      if (r.liveStage) return r; // never swept: no pond name
       const pondName = dncSweepPondName(r, digestRules);
       return pondName ? { ...r, pondName } : r;
     }),
@@ -196,6 +206,10 @@ const line = (r, digest) => `  • ${r.name}${quiet(r)}${r.source ? ` (${r.sourc
 const waitLine = (r) =>
   `  • ${r.name} — waiting ${r.waitingDays ?? "?"} days for a call back${r.source ? ` (${r.source})` : ""}`;
 
+/** Live-stage clients past the line: never moved, the escalation contact is told. */
+export const escalationSentence = (digest) =>
+  `these stay with you (they are never moved to a pond), and ${digest.escalateToName || "your team lead"} has been sent the list. Reach out today.`;
+
 const HOW_IT_WORKS = [
   "How this works:",
   "  • \"At risk\" means it has been longer than the follow-up time for that lead since you last called, texted or emailed them.",
@@ -224,6 +238,10 @@ export function renderDigestText(digest) {
   if (digest.atRisk.length) {
     parts.push(`AT RISK (${digest.atRisk.length}) — it has been too long since you contacted these:`);
     parts.push(...digest.atRisk.map(line), "");
+  }
+  if (digest.escalated?.length) {
+    parts.push(`CLIENTS PAST THE FOLLOW-UP LINE (${digest.escalated.length}) — ${escalationSentence(digest)}`);
+    parts.push(...digest.escalated.map(line), "");
   }
   if (digest.swept?.length) {
     parts.push(`MOVED TO THE POND TONIGHT (${digest.swept.length}) — no longer assigned to you:`);
@@ -259,6 +277,9 @@ export function renderDigestHtml(digest) {
       : "",
     digest.atRisk.length
       ? `<h3>At risk (${digest.atRisk.length})</h3><p style="color:#666">It has been too long since you contacted these.</p>${list(digest.atRisk)}`
+      : "",
+    digest.escalated?.length
+      ? `<h3>Clients past the follow-up line (${digest.escalated.length})</h3><p>${esc(escalationSentence(digest))}</p>${list(digest.escalated)}`
       : "",
     digest.swept?.length
       ? `<h3>Moved to the pond tonight (${digest.swept.length})</h3><p style="color:#666">No longer assigned to you.</p>${list(digest.swept)}`
@@ -310,10 +331,10 @@ export async function deliverDigests(digests, { channel = "report_only", fub, us
         // swept tonight opens in a pond the agent may not even be able to see.
         const anchor =
           digest.unanswered?.[0] ??
-          [...digest.neglected, ...digest.atRisk].sort((a, b) => (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0))[0];
+          [...digest.neglected, ...(digest.escalated ?? []), ...digest.atRisk].sort((a, b) => (b.daysSinceTouch ?? 0) - (a.daysSinceTouch ?? 0))[0];
         if (!anchor) continue;
 
-        const total = new Set([...digest.atRisk, ...digest.neglected, ...(digest.unanswered ?? [])].map((r) => r.id ?? r)).size;
+        const total = new Set([...digest.atRisk, ...digest.neglected, ...(digest.escalated ?? []), ...(digest.unanswered ?? [])].map((r) => r.id ?? r)).size;
         const name =
           `Battr: ${total} of your leads need a call or text` +
           (digest.neglected.length ? ` (${digest.neglected.length} way overdue)` : "");
@@ -342,7 +363,7 @@ export function digestSubject(digest) {
   // Count each lead once, and never count the waiting leads inside "need a call or text":
   // they are a separate section, so the subject must add up to the body.
   const waitingIds = new Set((digest.unanswered ?? []).map((r) => r.id ?? r));
-  const others = [...digest.atRisk, ...digest.neglected].filter((r) => !waitingIds.has(r.id ?? r)).length;
+  const others = [...digest.atRisk, ...digest.neglected, ...(digest.escalated ?? [])].filter((r) => !waitingIds.has(r.id ?? r)).length;
   if (waiting && others) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back, ${others} more need a call or text`;
   if (waiting) return `${waiting} lead${waiting === 1 ? "" : "s"} waiting on a call back`;
   return `${others} of your leads need a call or text`;

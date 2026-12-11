@@ -48,7 +48,22 @@ const AUDIT_DAY = auditDate();
  * Battr does, rather than the 1 AM GitHub actually starts at. See schedule.mjs.
  */
 const AUDIT_NOW = auditInstant().getTime();
-import { lists, reportOnlyLists, longestCommWindowDays, NO_TIMEFRAME_LIST_ID, BATTR_PARITY } from "./battr/lists.mjs";
+import { lists, reportOnlyLists, longestCommWindowDays, NO_TIMEFRAME_LIST_ID, BATTR_PARITY, combinedWithMembers, listById } from "./battr/lists.mjs";
+import { loadCommitments, commitmentHold } from "./battr/commitments.mjs";
+import {
+  liveStageActionsOn,
+  liveStageStartOn,
+  extraMemberIds,
+  classifyLiveStages,
+  planLiveNudges,
+  escalates,
+  buildEscalationDigest,
+  escalationSubject,
+  renderEscalationText,
+  renderEscalationHtml,
+  renderLiveStageSection,
+  renderCommitmentSection,
+} from "./battr/live-stages.mjs";
 import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./battr/caps.mjs";
 import { isDncSweepExempt, hasDncTag, warningGraceHold } from "./battr/sweep-gates.mjs";
 import { renderParitySections, overdueDays } from "./battr/parity.mjs";
@@ -899,6 +914,12 @@ async function main() {
   // `customBattrAtRiskSince` off each contact to enforce the warn-first
   // interlock, so the field's API name has to be known while normalizing.
   const fields = await resolveCustomFields(fub, log);
+
+  // Live-stage clients and Appointment Set sweeps (Mike, 10 Dec 2026) act from
+  // rules.liveStageActionsStartOn. Before it they are classified and previewed only.
+  const liveStartOn = liveStageStartOn(rules);
+  const liveOn = liveStageActionsOn(rules, ptDate(AUDIT_DAY));
+  log(`  live-stage actions: ${liveOn ? "ON" : `preview only until ${liveStartOn}`}${liveOn && rules.appointmentSetSweeps ? " — Appointment Set sweeps with the team lists" : ""}`);
   // Classification is a closure because it reads the touch index, and the
   // backfill below can move last-touch forward for the leads that matter.
   // Running it again is cheaper and less error-prone than patching results.
@@ -942,8 +963,10 @@ async function main() {
 
     let results;
     if (rules.mode === "lists") {
-      const combined = lists.find((l) => l.audit_type === "combined_contact_lists");
-      if (!combined) throw new Error("mode is 'lists' but no combined list is configured.");
+      const configured = lists.find((l) => l.audit_type === "combined_contact_lists");
+      if (!configured) throw new Error("mode is 'lists' but no combined list is configured.");
+      // Appointment Set joins the six from the live-stage start date (rules.appointmentSetSweeps).
+      const combined = combinedWithMembers(configured, extraMemberIds(rules, liveOn));
 
       const run = runCombinedList(contacts, combined, AUDIT_NOW);
       if (run.missingMemberLists.length) {
@@ -1047,6 +1070,10 @@ async function main() {
         }
         return r;
       });
+      // Live-stage clients (Mike, 10 Dec 2026): classified here so pass 2 verifies them like
+      // any candidate, then split out of `results` after the holds (see liveResults below).
+      const inCombined = new Set([...run.records, ...run.excluded].map((r) => r.id));
+      results = results.concat(classifyLiveStages(contacts, rules, AUDIT_NOW, { combined, skipIds: inCombined }));
     } else {
       results = contacts.map((c) => classifySimple(c, touchIndex, rules, AUDIT_NOW));
     }
@@ -1054,6 +1081,11 @@ async function main() {
   };
 
   let results = classifyPopulation();
+
+  // Upcoming task / appointment hold (Mike, 10 Dec 2026). Two bulk GETs, read before
+  // pass 2 so a held lead costs no per-person lookups. See commitments.mjs.
+  const commitments = rules.holdOnUpcomingCommitment ? await loadCommitments(fub, ptDate(AUDIT_DAY), { log }) : null;
+  const heldByCommitment = (id) => (commitments ? commitmentHold(id, commitments) : null);
 
   // 4b. BACKFILL THE CHANNEL FUB WOULD NOT SERVE IN BULK
   //
@@ -1101,7 +1133,7 @@ async function main() {
       atRisk: results.filter((r) => r.status === "at_risk").length,
       neglected: results.filter((r) => r.status === "neglected").length,
     });
-    const candidates = results.filter((r) => r.status === "at_risk" || r.status === "neglected");
+    const candidates = results.filter((r) => (r.status === "at_risk" || r.status === "neglected") && !heldByCommitment(r.id));
     const toVerify = candidates.slice(0, rules.maxVerifyLeads);
     for (const over of candidates.slice(rules.maxVerifyLeads)) {
       unverified.set(over.id, `over tonight's verification ceiling (${rules.maxVerifyLeads} leads)`);
@@ -1200,6 +1232,32 @@ async function main() {
         : r
     );
   }
+
+  // THE UPCOMING TASK / APPOINTMENT HOLD (Mike, 10 Dec 2026), on every list: a lead with an
+  // open task due today or later, or an appointment today or later, is not nudged, swept or
+  // escalated. A failed read holds every such lead. Held, not dropped: the report lists them.
+  const commitmentHeld = [];
+  results = results.map((r) => {
+    if (r.status !== "at_risk" && r.status !== "neglected" && r.status !== "unverified") return r;
+    const hold = heldByCommitment(r.id);
+    if (!hold) return r;
+    const held = {
+      ...r,
+      status: "held_upcoming",
+      wasStatus: r.status === "unverified" ? r.wasStatus : r.status,
+      holdKind: hold.kind,
+      holdReason: hold.reason,
+      heldList: r.liveStage ? r.liveList : (r.source_list_ids ?? []).map((id) => listById(id)?.name ?? `#${id}`).join(" + "),
+    };
+    commitmentHeld.push(held);
+    return held;
+  });
+  if (commitments) log(`  ${commitmentHeld.length} at-risk/neglected lead(s) held by an upcoming task or appointment`);
+
+  // Live-stage clients leave `results` here: everything below that counts, nudges, sweeps or
+  // compares against Battr reads the team lists only. They are acted on in 5a-live and 5d.
+  const liveResults = results.filter((r) => r.liveStage);
+  results = results.filter((r) => !r.liveStage);
 
   // DNC (rules.dncSweepsToPond, Mike 30 Nov 2026): marked here so the sweep,
   // the agent email and the report all route them to Missed Opportunities.
@@ -1389,6 +1447,55 @@ async function main() {
         log(`  nudge failed for ${lead.name} (#${lead.id}): ${err.message}`);
       }
     }
+  }
+
+  // 5a-live. LIVE-STAGE NUDGES (Mike, 10 Dec 2026). Never swept. Their own nightly batch
+  // (rules.maxLiveStageNudgesPerNight, most overdue first) so a backlog of stale stages can
+  // neither trip the team-list ceiling nor crowd those nudges out; the per-agent limit is
+  // shared with the team-list nudges planned above.
+  const liveWarned = (l) => (fields.atRiskSince ? Boolean(l.contact?.custom_fields?.fub?.customBattrAtRiskSince) : false);
+  const liveNudgePlan = planLiveNudges(
+    liveResults.filter((l) => l.status === "at_risk" && !liveWarned(l)),
+    {
+      mainSend: nudgePlan.tripped ? [] : nudgePlan.send,
+      perAgent: rules.maxNudgesPerAgentPerNight,
+      batch: rules.maxLiveStageNudgesPerNight ?? 25,
+    }
+  );
+  actions.liveNudgePlan = liveNudgePlan;
+  actions.liveNudged = [];
+  if (liveOn && only === null && (args.stage === "both" || args.stage === "at-risk") && nudgesAllowedToday) {
+    for (const lead of liveNudgePlan.send) {
+      try {
+        const created = await fub.note(lead.id, rules.liveStageNudgeNote(lead));
+        sweepLog.nudges.push({
+          personId: lead.id,
+          name: lead.name,
+          owner: lead.owner,
+          source: lead.source,
+          noteId: created?.id ?? null,
+          fields: fields.atRiskSince ? [fields.atRiskSince, ...(fields.lastNudged ? [fields.lastNudged] : [])] : [],
+          liveStage: lead.stage,
+        });
+        if (fields.atRiskSince) {
+          await fub.updateFields(lead.id, {
+            [fields.atRiskSince]: today,
+            ...(fields.lastNudged ? { [fields.lastNudged]: today } : {}),
+          });
+          if (lead.contact) {
+            lead.contact.custom_fields ??= {};
+            lead.contact.custom_fields.fub ??= {};
+            lead.contact.custom_fields.fub.customBattrAtRiskSince = today;
+          }
+        }
+        actions.liveNudged.push(lead);
+      } catch (err) {
+        log(`  live-stage nudge failed for #${lead.id}: ${err.message}`);
+      }
+    }
+    log(`  live-stage nudges: ${actions.liveNudged.length} of ${liveNudgePlan.total} at risk and not yet warned; ${liveNudgePlan.held.length} wait their turn`);
+  } else {
+    log(`  live-stage nudges NOT sent tonight (${!liveOn ? `start date ${liveStartOn}` : only !== null ? "single-lead test" : !nudgesAllowedToday ? "nudges not allowed tonight" : "stage not selected"}) — ${liveNudgePlan.send.length} would go`);
   }
 
   // 5b. sweep
@@ -1619,6 +1726,37 @@ async function main() {
       log(`  NOCONTACT → ${moPond.name}: ${moved} moved${noContactHeld ? `, ${noContactHeld} waiting for the next night (cap ${rules.maxNoContactMovesPerRun})` : ""}`);
     }
   }
+  // 5d. ESCALATION DIGEST (Mike, 10 Dec 2026). Neglected live-stage clients (past the second
+  // number AND already warned) go on one nightly email to rules.escalateTo, grouped by stage.
+  // Appointment Set only when rules.appointmentSetEscalates is on. Never a sweep.
+  const sweptTonight = new Set(actions.swept.map((s) => s.personId));
+  const escalation = buildEscalationDigest(
+    [...liveResults, ...results].filter((r) => escalates(r, rules) && !sweptTonight.has(r.id)),
+    rules,
+    { auditDay: today }
+  );
+  const escalationDelivery = { sent: false, reason: null, to: null };
+  if (!liveOn) escalationDelivery.reason = `preview — live-stage actions start ${liveStartOn}`;
+  else if (only !== null) escalationDelivery.reason = "single-lead test";
+  else if (!touchUsable) escalationDelivery.reason = touchReason;
+  else if (!escalation.total) escalationDelivery.reason = "nobody past the line tonight";
+  else if (dry) escalationDelivery.reason = "dry run";
+  else if (!mailConfigured()) escalationDelivery.reason = "RESEND_API_KEY is not set";
+  else {
+    const to = users.find((u) => Number(u.id) === Number(rules.escalateTo?.fubUserId))?.email;
+    if (!to) escalationDelivery.reason = `no email on FUB user #${rules.escalateTo?.fubUserId}`;
+    else {
+      try {
+        await sendMail({ to, subject: escalationSubject(escalation), text: renderEscalationText(escalation), html: renderEscalationHtml(escalation) });
+        escalationDelivery.sent = true;
+        escalationDelivery.to = to;
+      } catch (err) {
+        escalationDelivery.reason = `send failed: ${err.message}`;
+      }
+    }
+  }
+  log(`  escalation digest (${rules.escalateTo?.name ?? "—"}): ${escalation.total} lead(s)${escalationDelivery.sent ? " — sent" : ` — not sent (${escalationDelivery.reason})`}`);
+
   if (capHeldIds.size) log(`  ${capHeldIds.size} no-timeframe Nurture leads wait for a later night (nudge cap ${rules.maxNoTimeframeNudgesPerRun} a night)`);
 
   // An over-the-cap night is a fault, not a night's work. Nothing was done; Mike is
@@ -1815,8 +1953,13 @@ async function main() {
   const digestResults = results.filter(
     (r) => !capHeldIds.has(r.id) && !nudgePlan.heldIds.has(r.id) && !(isNoContactLead(r) && !sweptIds.has(r.id))
   );
+  // Live-stage clients join the agent email from the start date: at risk (nudged tonight or
+  // already warned), and past the line ("your manager has been told" — never a pond threat).
+  const liveDigestResults = liveOn
+    ? liveResults.filter((r) => (r.status === "at_risk" && !liveNudgePlan.heldIds.has(r.id)) || r.status === "neglected")
+    : [];
   const digests = touchUsable
-    ? buildAgentDigests(digestResults, {
+    ? buildAgentDigests([...digestResults, ...liveDigestResults], {
         excludeGroupIds: rules.excludeOwnerGroupIds,
         sweepDays: rules.neglectedDays,
         // Always pass the start date and the audit day so the agent email can
@@ -1852,7 +1995,36 @@ async function main() {
     only !== null
       ? `> ## 🔬 SINGLE-LEAD LIVE TEST — lead #${only} only\n>\n> ${sweepLog.nudges.length ? `Nudged: ${sweepLog.nudges.map((n) => `${n.name} (#${n.personId}, ${n.owner}, ${n.source || "no source"})`).join("; ")}. Undo: \`node scripts/battr-audit.mjs --undo=${runId}\`` : "Nothing was written to Follow Up Boss."} Everything below is tonight's normal read-only audit; no other lead was touched and no agent was emailed.\n\n`
       : "";
-  const markdown = testBanner + buildReport({ runId, dry, population: people.length, results, actions, ponds, agentStats, alerts, replyDiag, unanswered, reportLists, touchIncomplete, unenforceable, comparisonDrift, gap, stageTracking, passedOver, emailBackfill, forcedDry });
+  const apptSet = results.filter((r) => lower(r.stage) === "appointment set");
+  const apptSwept = actions.swept.filter((s) => apptSet.some((r) => r.id === s.personId));
+  const apptByPond = [...apptSwept.reduce((m, s) => m.set(s.pondName, (m.get(s.pondName) ?? 0) + 1), new Map())].map(([p, n]) => `${p}: ${n}`).join(", ");
+  const markdown =
+    testBanner +
+    buildReport({ runId, dry, population: people.length, results, actions, ponds, agentStats, alerts, replyDiag, unanswered, reportLists, touchIncomplete, unenforceable, comparisonDrift, gap, stageTracking, passedOver, emailBackfill, forcedDry }) +
+    "\n\n" +
+    renderCommitmentSection({ index: commitments, held: commitmentHeld, enabled: Boolean(rules.holdOnUpcomingCommitment) }) +
+    "\n" +
+    renderLiveStageSection({
+      liveOn,
+      startOn: liveStartOn,
+      liveResults,
+      liveNudgePlan,
+      liveNudged: actions.liveNudged,
+      escalation,
+      escalationDelivery,
+      appointmentSet: rules.appointmentSetSweeps
+        ? {
+            atRisk: apptSet.filter((r) => r.status === "at_risk").length,
+            neglected: apptSet.filter((r) => r.status === "neglected").length,
+            held: apptSet.filter((r) => r.status === "held_upcoming").length,
+            swept: apptSwept.length,
+            sweptByPond: apptByPond,
+            nudgedTonight: (nudgePlan.send ?? []).filter((l) => lower(l.stage) === "appointment set").length,
+            sweepEligible: (sweepPlan.send ?? []).filter((l) => lower(l.stage) === "appointment set").length,
+          }
+        : null,
+      dry,
+    });
   // A single-lead test sends the one report and no stage emails: those would
   // list every at-risk lead as "held" and bury the one that was tested.
   const stageEmails = only !== null ? [] : buildStageEmails({

@@ -643,6 +643,71 @@ export const rules = {
    */
   maxEmailChecksPerRun: 100,
 
+  // ------------------------------------- upcoming task / appointment hold (Mike, 10 Dec 2026)
+  /**
+   * A lead with an OPEN task due today or later, or an appointment starting today or
+   * later (Pacific, judged on the audit day), is neither nudged, swept nor escalated —
+   * on every list. Overdue open tasks, past appointments, completed tasks and
+   * cancelled appointments do not count. If the task or appointment read fails, every
+   * lead the night would have acted on is held. See commitments.mjs.
+   */
+  holdOnUpcomingCommitment: true,
+
+  // -------------------------------------------------- live-stage clients (Mike, 10 Dec 2026)
+  /**
+   * Nothing below acts before this Pacific audit day (YYYY-MM-DD): until then the
+   * report previews it and no live-stage lead is nudged, swept or escalated. Default
+   * set at the PR; change it (or null = no gate) to move the go-live night. The
+   * environment variable BATTR_LIVE_STAGE_ACTIONS_START_ON overrides it for one run
+   * (previews and the self-test).
+   */
+  liveStageActionsStartOn: "2026-12-12",
+
+  /**
+   * Appointment Set (Mike, 10 Dec 2026): SWEEPABLE, on the same rules as the six team
+   * lists — at risk (nudge) after more than 4 quiet days, neglected after more than 7
+   * AND already warned, then Tue–Fri, warning grace, nightly / per-agent / per-pond
+   * caps and the normal pond routing. The clock lives on list 1160 in lists.mjs.
+   * false = Appointment Set is nudge-only (never swept) on the same clock.
+   */
+  appointmentSetSweeps: true,
+  /** Also list neglected Appointment Set leads in the escalation digest. Off by default. */
+  appointmentSetEscalates: false,
+
+  /**
+   * Live-stage clients that are NUDGED and ESCALATED, never swept (Mike, 10 Dec 2026).
+   * At risk: the agent gets the usual note and digest line. Neglected (past the second
+   * number AND already warned): the lead goes on the escalation digest to
+   * `escalateTo`, grouped by stage. Clocks are each stage's existing ones (lists.mjs:
+   * Met with Customer 5/8, Showing Homes 3/6; Current & Upcoming Clients 10/13 for the
+   * listing and contract stages). Submitting Offers had a 2-day nudge and no neglected
+   * tier; 5 days (the usual +3) is our assumption for its escalation line.
+   * Closed is not here: it stays report-only.
+   */
+  escalationStages: [
+    { stage: "Met with Customer", atRiskDays: 5, neglectedDays: 8 },
+    { stage: "Showing Homes", atRiskDays: 3, neglectedDays: 6 },
+    { stage: "Submitting Offers", atRiskDays: 2, neglectedDays: 5 },
+    { stage: "Listing Agreement", atRiskDays: 10, neglectedDays: 13 },
+    { stage: "Active Listing", atRiskDays: 10, neglectedDays: 13 },
+    { stage: "Under Contract", atRiskDays: 10, neglectedDays: 13 },
+  ],
+  /** Who gets the nightly escalation digest. The email is read off this FUB user at run time. */
+  escalateTo: { name: "Robby Mendoza", fubUserId: 111 },
+  /** The digest lists every stage's count, and at most this many leads (most overdue first). */
+  maxEscalationDigestRows: 50,
+  /**
+   * Live-stage nudges get their own nightly batch (most overdue first), so a backlog
+   * of stale stages can neither trip the team-list nudge ceiling (maxNudgeBacklog) nor
+   * crowd out team-list nudges. The per-agent limit (maxNudgesPerAgentPerNight) is
+   * SHARED: team-list nudges and live-stage nudges together stay at 10 per agent.
+   */
+  maxLiveStageNudgesPerNight: 25,
+  /** Note left on a live-stage lead when it is nudged. No pond warning: these are never swept. */
+  liveStageNudgeNote: (lead) =>
+    `This client is going quiet - reach out and keep them going! 🙌\n\n` +
+    `${lead.daysSinceTouch ?? "Several"} days with no outreach. Stage: ${lead.stage || "unknown"}. Source: ${lead.source || "unknown"}.`,
+
   // ------------------------------------------------------------------ behavior
   /**
    * Superseded by `inboundCountsAsTouch`. It used to run the at-risk clock at
