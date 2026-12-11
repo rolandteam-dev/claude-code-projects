@@ -164,6 +164,54 @@ node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/regi
 
 Logs and the backfill report contain person ids only.
 
+## YouTube feed embed (AgentLoft)
+
+A chrome-free grid of Mike Roland's latest uploads, served from the homeowner
+host so it can be iframed into therolandteam.com (AgentLoft, which we do not
+edit). The same `YouTubeFeed` component (`src/components/YouTubeFeed.tsx`) can
+be rendered directly on our own pages.
+
+The server reads the public Atom feed (no API key) and caches it for one hour.
+If YouTube errors, the last good list is kept; with nothing saved yet, the
+frame shows the heading and subscribe link instead of an error page.
+`YOUTUBE_CHANNEL_ID` overrides the channel (default `UCK4Efthaql_d3h1iKsDaATQ`).
+`?limit=12` shows more videos, capped at 15.
+
+Paste this into an AgentLoft HTML widget. `1240` fits the default six videos
+when the frame is two columns wide (under 1024px), which is about 1230px tall.
+At three columns the same six videos are about 700px tall. The page posts
+`{ type: "roland-youtube-embed", height }` to the parent; the script below
+sizes the frame to the content. Without the script, the fixed height is what
+AgentLoft uses. Framing is allowed only from `therolandteam.com` and
+`www.therolandteam.com`.
+
+```html
+<iframe
+  id="roland-youtube"
+  src="https://home.therolandteam.com/embed/youtube"
+  title="Latest videos from Mike Roland"
+  width="100%"
+  height="1240"
+  style="border:0;display:block;width:100%;max-width:100%;background:transparent;"
+  loading="lazy"
+></iframe>
+<script>
+  window.addEventListener("message", function (event) {
+    if (event.origin !== "https://home.therolandteam.com") return;
+    var data = event.data;
+    if (!data || data.type !== "roland-youtube-embed" || typeof data.height !== "number") return;
+    var frame = document.getElementById("roland-youtube");
+    if (frame) frame.style.height = Math.ceil(data.height) + "px";
+  });
+</script>
+```
+
+A longer grid: `https://home.therolandteam.com/embed/youtube?limit=12`
+
+```bash
+npm run youtube:test
+```
+
 ## Lead sweep engine (internal Battr)
 
 A daily audit of the FUB database that finds leads the assigned agent has gone
