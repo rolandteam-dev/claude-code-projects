@@ -4,7 +4,8 @@
  *
  *  - Property Intelligence: homes IN your database newly LISTED or SOLD.
  *  - Segment Watch: a one-line count per segment of what's NEW since the last
- *    report (new expireds / closings / listings in your database).
+ *    report (high-intent sellers, new expireds / closings / listings in your
+ *    database, and the Referral Watch).
  *
  * MLS sold/expired data lags, so we pull a WIDE look-back window and report only
  * items we haven't reported before (see seen.ts) — "new since yesterday" the way
@@ -20,6 +21,7 @@ import { renderReferralWatchBlock } from "@/lib/referralWatch/email";
 import { buildReferralReport, autoReferralEnabled, type ReferralReport } from "@/lib/referralWatch/report";
 import { listAlertPropertyRefs, listOpenAlerts } from "@/lib/referralWatch/store";
 import { ensureDepartureSeed, formerRoster } from "@/lib/team/roster";
+import { loadHighIntent, renderHighIntentBlock, type HighIntentPerson } from "./highIntent";
 import { filterNew } from "./seen";
 
 type Matcher = (name: string) => string | null;
@@ -49,6 +51,7 @@ export type DailyData = {
   newListings: IntelMatch[];
   newSolds: IntelMatch[];
   newExpired: ExpiredMatch[];
+  highIntent: HighIntentPerson[];
   matchFormer: Matcher;
   referral: ReferralReport;
   /** diagnostics: how many each MLS query returned, and how many matched the DB */
@@ -66,7 +69,7 @@ export async function gatherDailyData(lookbackDays: number, dryRun = false): Pro
   } catch {
     // The report still sends if the roster seed cannot reach Postgres.
   }
-  const [listings, solds, expired, matchFormer, alerts, propertyRefs, roster] = await Promise.all([
+  const [listings, solds, expired, matchFormer, alerts, propertyRefs, roster, highIntent] = await Promise.all([
     databaseNewListings(lookbackDays),
     databaseClosings(lookbackDays),
     expiredMatches(lookbackDays),
@@ -74,6 +77,7 @@ export async function gatherDailyData(lookbackDays: number, dryRun = false): Pro
     listOpenAlerts().catch(() => []),
     listAlertPropertyRefs().catch(() => []),
     formerRoster().catch(() => []),
+    loadHighIntent({ lookbackDays, dryRun }).catch(() => [] as HighIntentPerson[]),
   ]);
   const [newListings, newSolds, newExpired] = await Promise.all([
     filterNew("listed", listings.ok ? listings.matched : [], { dryRun }),
@@ -85,6 +89,7 @@ export async function gatherDailyData(lookbackDays: number, dryRun = false): Pro
     newListings,
     newSolds,
     newExpired,
+    highIntent,
     matchFormer,
     referral: buildReferralReport({
       autoEnabled: autoReferralEnabled(),
@@ -173,6 +178,10 @@ export function renderSegmentWatchEmail(d: DailyData): string {
     mlsListing: d.referral.mlsListing,
     fubSubdomain: sub,
   });
+  const highIntent = renderHighIntentBlock(d.highIntent ?? [], {
+    href: `${base}/admin/high-intent`,
+    fubSubdomain: sub,
+  });
   const segments = [
     { label: "Expired sellers (in your database)", count: d.newExpired.length, href: `${base}/admin/expireds` },
     { label: "Closings (your database)", count: d.newSolds.length, href: `${base}/admin/closings` },
@@ -190,7 +199,7 @@ export function renderSegmentWatchEmail(d: DailyData): string {
   return shell(
     "Segment Watch — Daily Summary",
     "What's new in each segment since the last report",
-    referral + rows,
+    referral + highIntent + rows,
   );
 }
 
@@ -201,6 +210,7 @@ export function dailyCounts(d: DailyData) {
     newListings: d.newListings.length,
     newSolds: d.newSolds.length,
     newExpired: d.newExpired.length,
+    highIntentSellers: d.highIntent?.length ?? 0,
     referralWatch: d.referral.cardCount,
     referralIngestedNew: d.referral.ingested.length,
     referralOpen: d.referral.openCount,

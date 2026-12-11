@@ -4,6 +4,7 @@ import { ingestHomeowner } from "@/lib/homeowners/ingest";
 import { sendCashOfferEmail } from "@/lib/homeowners/email";
 import { cashOfferAlertLead, notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
 import { notifyGrokbot } from "@/lib/grokbot";
+import { recordHomeownerIntent } from "@/lib/homeowners/intentLog";
 
 export const runtime = "nodejs";
 
@@ -73,9 +74,10 @@ export async function POST(req: Request) {
   });
 
   // 2. Track the homeowner (best-effort; needs an email to create a dashboard)
+  let trackedToken: string | undefined;
   if (d.email) {
     try {
-      await ingestHomeowner({
+      const tracked = await ingestHomeowner({
         firstName: d.firstName,
         lastName: d.lastName,
         email: d.email,
@@ -88,6 +90,7 @@ export async function POST(req: Request) {
         emailConsent: d.emailConsent,
         callTextConsent: d.callTextConsent,
       });
+      trackedToken = tracked.token;
     } catch {
       // non-fatal
     }
@@ -108,6 +111,21 @@ export async function POST(req: Request) {
     fubPersonId: crm.personId,
     phone: crm.personId ? undefined : d.phone,
     sourceId: new Date().toISOString().slice(0, 10),
+  });
+
+  await recordHomeownerIntent({
+    action: "cash_offer",
+    channel: "form",
+    token: trackedToken,
+    email: d.email,
+    phone: d.phone,
+    fubPersonId: crm.personId,
+    firstName: d.firstName,
+    lastName: d.lastName,
+    address: d.address,
+    city: d.city,
+    state: d.state,
+    zip: d.zip,
   });
 
   return NextResponse.json({ ok: true });

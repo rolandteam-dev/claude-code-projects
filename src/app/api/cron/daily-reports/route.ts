@@ -13,7 +13,8 @@ export const maxDuration = 60;
 
 /**
  * Daily internal reports: Property Intelligence (homes in your DB newly
- * listed/sold) + Segment Watch (what's new per segment). Our replacement for
+ * listed/sold) + Segment Watch (high-intent sellers, plus what's new per
+ * segment). Our replacement for
  * the Fello emails of the same names.
  *
  * Reports NEW items (deduped) from a wide look-back window — because MLS data

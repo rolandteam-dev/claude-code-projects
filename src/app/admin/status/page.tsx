@@ -135,6 +135,7 @@ export default async function EngineStatusPage({
           { href: `/admin/closings?key=${encodeURIComponent(key)}`, label: "Closings →" },
           { href: `/admin/listings?key=${encodeURIComponent(key)}`, label: "New listings →" },
           { href: `/admin/expireds?key=${encodeURIComponent(key)}`, label: "Expired listings →" },
+          { href: `/admin/high-intent?key=${encodeURIComponent(key)}`, label: "High intent sellers →" },
           { href: `/admin/sellers?key=${encodeURIComponent(key)}`, label: "Seller Radar →" },
           { href: `/admin/dnc?key=${encodeURIComponent(key)}`, label: "DNC scrub →" },
         ].map((l) => (

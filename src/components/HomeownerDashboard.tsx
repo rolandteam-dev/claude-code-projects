@@ -305,6 +305,7 @@ export function HomeownerDashboard(p: DashboardProps) {
           email: p.email,
           phone: p.phone,
           address: fullAddress,
+          token: p.token,
           type,
           source: "Homeowner Dashboard",
           tags,
