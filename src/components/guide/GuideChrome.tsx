@@ -44,11 +44,7 @@ export function GuideFooter() {
   return (
     <footer className="mt-auto border-t border-line-soft">
       <div className="mx-auto flex max-w-[1312px] flex-col gap-2 px-5 py-7 font-sans text-[13px] leading-[1.5] text-muted-2 md:flex-row md:items-center md:justify-between md:px-8 md:py-8">
-        <div>
-          {guideContact.legalName}
-          <span className="hidden md:inline"> · {guideContact.address}</span>
-          <span className="block md:hidden">{guideContact.address}</span>
-        </div>
+        <div>{guideContact.legalName}</div>
         <div className="flex flex-wrap gap-x-5 gap-y-1">
           <a href={guideContact.phoneHref} className="no-underline hover:text-gold-deep">
             {guideContact.phoneDisplay}

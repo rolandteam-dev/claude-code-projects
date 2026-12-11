@@ -26,6 +26,21 @@ export type FubLead = {
   customFields?: Record<string, string>;
   /** Assign the new person straight to this FUB user (skips lead-flow routing). */
   assignedUserId?: number;
+  /** Landing page the lead submitted, stored on the event (FUB `pageUrl`). */
+  pageUrl?: string;
+  /** Same link on the person (FUB `person.sourceUrl`). */
+  sourceUrl?: string;
+  /**
+   * UTM campaign on the event. `source` is required by FUB when this object
+   * is sent. Omitted fields are left off the payload.
+   */
+  campaign?: {
+    source: string;
+    medium?: string;
+    term?: string;
+    content?: string;
+    campaign?: string;
+  };
 };
 
 export async function sendFubLead(lead: FubLead): Promise<{ sent: boolean; reason?: string; personId?: string }> {
@@ -51,7 +66,10 @@ export async function sendFubLead(lead: FubLead): Promise<{ sent: boolean; reaso
       assignedUserId: lead.assignedUserId || undefined,
       // FUB custom fields are set as top-level person keys (e.g. customHomeDashboard).
       ...(lead.customFields ?? {}),
+      sourceUrl: lead.sourceUrl || undefined,
     },
+    pageUrl: lead.pageUrl || undefined,
+    campaign: lead.campaign?.source ? lead.campaign : undefined,
   };
 
   try {
