@@ -36,6 +36,11 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Battr audit output — persisted to Neon via scripts/battr/state-sync.mjs, never
+# git. Real lead names + FUB ids must not enter history. (Existing tracked files
+# are removed in the separate history-cleanup step.)
+/battr-logs/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
