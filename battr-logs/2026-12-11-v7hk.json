@@ -1,0 +1,126 @@
+{
+  "runId": "2026-12-11-v7hk",
+  "timestamp": "2026-12-12T03:07:18.943Z",
+  "dry": false,
+  "sweeps": [
+    {
+      "personId": 82245,
+      "name": "Alexandros Gkikas",
+      "previousOwner": "Kenny Chung",
+      "fromUserId": 20,
+      "fromUserName": "Kenny Chung",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 15,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-12-06"
+    },
+    {
+      "personId": 84788,
+      "name": "Zhao He",
+      "previousOwner": "Kenny Chung",
+      "fromUserId": 20,
+      "fromUserName": "Kenny Chung",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 15,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-12-06"
+    },
+    {
+      "personId": 99928,
+      "name": "Jesse Davidson",
+      "previousOwner": "Shantele Marcum",
+      "fromUserId": 113,
+      "fromUserName": "Shantele Marcum",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 36,
+      "source": "TheRolandTeam.com",
+      "atRiskSince": "2026-12-08"
+    },
+    {
+      "personId": 100243,
+      "name": "Daniel Salazar",
+      "previousOwner": "Kenny Chung",
+      "fromUserId": 20,
+      "fromUserName": "Kenny Chung",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 13,
+      "source": "TheRolandTeam.com",
+      "atRiskSince": "2026-12-08"
+    },
+    {
+      "personId": 101517,
+      "name": "Terrance James",
+      "previousOwner": "Kenny Chung",
+      "fromUserId": 20,
+      "fromUserName": "Kenny Chung",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 13,
+      "source": "YouTube",
+      "atRiskSince": "2026-12-08"
+    },
+    {
+      "personId": 101659,
+      "name": "Jonathan Cisneros",
+      "previousOwner": "Kenny Chung",
+      "fromUserId": 20,
+      "fromUserName": "Kenny Chung",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 13,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-08"
+    }
+  ],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 54736,
+      "name": "Ken Benson",
+      "owner": "Kenny Chung",
+      "source": "Realtor.com",
+      "noteId": 1508206,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101952,
+      "name": "James Wondra",
+      "owner": "Karen Valdivia",
+      "source": "zbuyer.com",
+      "noteId": 1508207,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101978,
+      "name": "Latwanshree Kidd",
+      "owner": "Anthony Ma",
+      "source": "Ylopo LSA",
+      "noteId": 1508208,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 102011,
+      "name": "Darius Shorter",
+      "owner": "Jason Shawver",
+      "source": "Zillow Preferred",
+      "noteId": 1508209,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    }
+  ]
+}
