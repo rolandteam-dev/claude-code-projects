@@ -34,7 +34,7 @@ RUUSTER_COUNT_ALLOW_LIVE=true RUUSTER_EXCLUSION_FILE=/secure/exclusions.txt npm 
 
 `RUUSTER_COUNT_ALLOW_LIVE` must be exactly `true`. Without it, `--live` refuses to run and does not call Follow Up Boss.
 
-The command pages `GET /v1/people` and asks only for emails, tags, stage, and source. A `next` link that is not on `api.followupboss.com` is refused. If the read fails, the process exits with an error and does not print a partial census of people.
+The command pages with GET and asks only for emails, tags, stage, and source. If Follow Up Boss rejects that field list, it retries once without the filter. Extra fields in the response are dropped before the totals are printed. A `next` link that is not on `api.followupboss.com` is refused. If the read fails, the process exits with an error and does not print a partial census of people.
 
 `truncated: true` means the page cap (2,000 pages) was hit and the totals are incomplete.
 

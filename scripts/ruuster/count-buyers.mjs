@@ -47,12 +47,20 @@ export async function readPeople(client, opts = {}) {
   let path = opts.firstPath ?? "/v1/people?limit=100&fields=emails,tags,stage,source";
   const seen = new Set();
   let truncated = false;
+  let droppedFields = false;
 
   for (let page = 0; page < maxPages; page++) {
     if (seen.has(path)) break;
     seen.add(path);
     resolveReadUrl("https://api.followupboss.com", path);
     const res = await client.getJson(path);
+    // Some accounts reject a short field list. One retry without it is still a GET.
+    if (!res.ok && people.length === 0 && !droppedFields && res.reason === "fub_400" && path.includes("fields=")) {
+      droppedFields = true;
+      seen.delete(path);
+      path = "/v1/people?limit=100";
+      continue;
+    }
     if (!res.ok) throw new Error(`Follow Up Boss read failed (${res.reason})`);
     const body = res.body && typeof res.body === "object" ? res.body : {};
     const batch = Array.isArray(body.people) ? body.people : [];

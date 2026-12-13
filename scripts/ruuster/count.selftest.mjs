@@ -145,6 +145,18 @@ test("paging stays on the read client and stops at a foreign next link", async (
   assert.equal(page.truncated, false);
   assert.equal("post" in client, false);
 
+  const recovered = await readPeople({
+    async getJson(path) {
+      if (path.includes("fields=")) return { ok: false, status: 400, reason: "fub_400" };
+      return {
+        ok: true,
+        status: 200,
+        body: { people: [{ emails: [{ value: "a@example.com" }], tags: ["Buyer"], stage: "Lead", source: "YouTube" }] },
+      };
+    },
+  });
+  assert.equal(recovered.people.length, 1);
+
   await assert.rejects(
     () =>
       readPeople({
