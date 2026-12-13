@@ -3,6 +3,8 @@ import { fubHeaders } from "@/lib/homeowners/fubMap";
 import { notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
 import { maybeCreateDetailsTask } from "@/lib/homeowners/detailsTask";
 import { eventForLeadTags, fubPersonIdFromEvent, notifyGrokbot } from "@/lib/grokbot";
+import { intentFromLeadTags, type IntentChannel } from "@/lib/homeowners/intent";
+import { recordHomeownerIntent } from "@/lib/homeowners/intentLog";
 
 export const runtime = "nodejs";
 
@@ -26,6 +28,8 @@ type LeadInput = {
   tag?: string; // single tag (back-compat)
   tags?: string[] | string; // one or more tags (array or comma-separated)
   source?: string;
+  /** Dashboard token, when the ask came from a homeowner dashboard. Not sent to Follow Up Boss. */
+  token?: string;
   // Consent checkboxes (FormData sends "on" when checked; absent when not).
   emailConsent?: boolean | string;
   callTextConsent?: boolean | string;
@@ -53,12 +57,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "An email or phone is required." }, { status: 400, headers: CORS });
   }
 
-  const key = process.env.FUB_API_KEY;
-  if (!key) {
-    // CRM not configured yet — don't break the UX; Mike adds the key in Vercel.
-    return NextResponse.json({ ok: true, queued: false }, { headers: CORS });
-  }
-
   // Prefer explicit first/last fields; fall back to splitting a single name.
   let firstName = (data.firstName ?? "").trim();
   let lastName = (data.lastName ?? "").trim();
@@ -83,6 +81,31 @@ export async function POST(req: Request) {
   const tags = [...new Set(rawTags.filter(Boolean))];
 
   const address = data.address?.trim();
+  const intentAction = intentFromLeadTags(tags);
+  const intentChannel: IntentChannel = /dashboard/i.test(data.source ?? "") ? "dashboard" : "page";
+
+  const rememberIntent = async (fubPersonId?: string) => {
+    if (!intentAction) return;
+    await recordHomeownerIntent({
+      action: intentAction,
+      channel: intentChannel,
+      token: data.token,
+      email: data.email,
+      phone: data.phone,
+      fubPersonId,
+      firstName,
+      lastName,
+      address,
+    });
+  };
+
+  const key = process.env.FUB_API_KEY;
+  if (!key) {
+    // CRM not configured yet — don't break the UX; Mike adds the key in Vercel.
+    // The local intent log still records a seller ask so Segment Watch can see it.
+    await rememberIntent();
+    return NextResponse.json({ ok: true, queued: false }, { headers: CORS });
+  }
 
   const body = {
     source: data.source || "Website",
@@ -108,6 +131,7 @@ export async function POST(req: Request) {
     });
     if (!res.ok) {
       const detail = (await res.text()).slice(0, 300);
+      await rememberIntent();
       return NextResponse.json({ ok: false, error: `CRM error ${res.status}`, detail }, { status: 502, headers: CORS });
     }
     let fubPersonId: string | undefined;
@@ -148,8 +172,10 @@ export async function POST(req: Request) {
         sourceId: new Date().toISOString().slice(0, 10),
       });
     }
+    await rememberIntent(fubPersonId);
     return NextResponse.json({ ok: true, queued: true }, { headers: CORS });
   } catch {
+    await rememberIntent();
     return NextResponse.json({ ok: false, error: "Could not reach CRM." }, { status: 502, headers: CORS });
   }
 }

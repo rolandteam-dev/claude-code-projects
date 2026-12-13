@@ -6,7 +6,7 @@
  * and views are stored as JSONB arrays to mirror the record shape exactly.
  */
 import postgres from "postgres";
-import { computePipelineStats, pacificDay, pondUserAt, type EstimatePoint, type Homeowner, type HomeownerStore } from "./store";
+import { computePipelineStats, pacificDay, pondUserAt, type EstimatePoint, type Homeowner, type HomeownerIdentity, type HomeownerStore } from "./store";
 import { storedZip } from "./zip";
 
 let sqlClient: ReturnType<typeof postgres> | null = null;
@@ -140,6 +140,23 @@ function rowToHomeowner(r: any): Homeowner {
     callTextConsent: r.call_text_consent ?? undefined,
     dnc: r.dnc ?? undefined,
     estimates: (r.estimates ?? []) as EstimatePoint[],
+    views: (r.views ?? []) as string[],
+  };
+}
+
+function rowToIdentity(r: any): HomeownerIdentity {
+  return {
+    token: r.token,
+    firstName: r.first_name,
+    lastName: r.last_name,
+    email: r.email,
+    phone: r.phone ?? undefined,
+    address: r.address,
+    city: r.city,
+    state: r.state,
+    zip: storedZip(r.zip),
+    fubPersonId: r.fub_person_id ?? undefined,
+    subscribed: !!r.subscribed,
     views: (r.views ?? []) as string[],
   };
 }
@@ -586,5 +603,45 @@ export const postgresStore: HomeownerStore = {
       UPDATE homeowner_engagement_tasks
       SET assigned_user_id = ${userId}
       WHERE token = ${token}`;
+  },
+
+  async matchHomeowner(keys) {
+    await ensureSchema();
+    if (keys.token) {
+      const rows = await sql()`
+        SELECT token, first_name, last_name, email, phone, address, city, state, zip, fub_person_id, subscribed, views
+        FROM homeowners WHERE token = ${keys.token} LIMIT 1`;
+      if (rows.length) return rowToIdentity(rows[0]);
+    }
+    if (keys.fubPersonId?.trim()) {
+      const rows = await sql()`
+        SELECT token, first_name, last_name, email, phone, address, city, state, zip, fub_person_id, subscribed, views
+        FROM homeowners WHERE fub_person_id = ${keys.fubPersonId.trim()}
+        ORDER BY subscribed DESC, updated_at DESC LIMIT 1`;
+      if (rows.length) return rowToIdentity(rows[0]);
+    }
+    const email = keys.email?.trim().toLowerCase();
+    if (email) {
+      const rows = await sql()`
+        SELECT token, first_name, last_name, email, phone, address, city, state, zip, fub_person_id, subscribed, views
+        FROM homeowners WHERE lower(email) = ${email}
+        ORDER BY subscribed DESC, updated_at DESC LIMIT 1`;
+      if (rows.length) return rowToIdentity(rows[0]);
+    }
+    return null;
+  },
+
+  async listSubscribedViewersSince(sinceIso) {
+    await ensureSchema();
+    const day = sinceIso.slice(0, 10);
+    const rows = await sql()`
+      SELECT token, first_name, last_name, email, phone, address, city, state, zip, fub_person_id, subscribed, views
+      FROM homeowners
+      WHERE subscribed = true
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements_text(COALESCE(views, '[]'::jsonb)) AS elem
+          WHERE left(elem, 10) >= ${day}
+        )`;
+    return rows.map(rowToIdentity);
   },
 };

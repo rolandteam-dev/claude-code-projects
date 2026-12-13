@@ -71,6 +71,25 @@ export type Homeowner = {
   dnc?: boolean;
 };
 
+/**
+ * Homeowner fields the high-intent report needs. Estimates stay off this shape
+ * so a daily scan never pulls valuation dollars into the email job.
+ */
+export type HomeownerIdentity = {
+  token: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+  fubPersonId?: string;
+  subscribed: boolean;
+  views: string[];
+};
+
 /** Exact pipeline counts across the WHOLE database (not a sample). */
 export type PipelineStats = {
   total: number;
@@ -185,6 +204,16 @@ export interface HomeownerStore {
   nextDetailsPondUser(userIds: number[]): Promise<number | null>;
   /** Remember which user received this homeowner's latest hot-engagement task. */
   recordEngagementTaskAssignee(token: string, userId: number): Promise<void>;
+  /**
+   * One homeowner for an intent event. Token, then Follow Up Boss id, then
+   * email. Duplicate emails prefer a subscribed row, then the newest update.
+   */
+  matchHomeowner(keys: { token?: string; email?: string; fubPersonId?: string }): Promise<HomeownerIdentity | null>;
+  /**
+   * Subscribed homeowners with at least one dashboard view on or after
+   * `sinceIso` (compared on the UTC date prefix). Used to find repeat viewers.
+   */
+  listSubscribedViewersSince(sinceIso: string): Promise<HomeownerIdentity[]>;
 }
 
 /** Calendar day in Las Vegas time (YYYY-MM-DD) — the daily send budget resets at local midnight. */
@@ -281,6 +310,31 @@ let detailsPondSeq = 0;
 // Tokens hard-deleted by an admin: the FUB import (upsertContacts) skips these so
 // a permanently-deleted contact is not re-created by the next sync.
 const blockedTokens = new Set<string>();
+
+function toIdentity(h: Homeowner): HomeownerIdentity {
+  return {
+    token: h.token,
+    firstName: h.firstName,
+    lastName: h.lastName,
+    email: h.email,
+    phone: h.phone,
+    address: h.address,
+    city: h.city,
+    state: h.state,
+    zip: h.zip,
+    fubPersonId: h.fubPersonId,
+    subscribed: h.subscribed,
+    views: h.views ?? [],
+  };
+}
+
+function preferIdentity(hits: Homeowner[]): Homeowner | null {
+  if (!hits.length) return null;
+  return [...hits].sort((a, b) => {
+    if (a.subscribed !== b.subscribed) return a.subscribed ? -1 : 1;
+    return a.updatedAt < b.updatedAt ? 1 : -1;
+  })[0];
+}
 
 const memoryStore: HomeownerStore = {
   async getByToken(token) {
@@ -510,6 +564,29 @@ const memoryStore: HomeownerStore = {
   async recordEngagementTaskAssignee(token, userId) {
     if (!token || !Number.isInteger(userId) || userId <= 0) return;
     engagementAssignees.set(token, userId);
+  },
+  async matchHomeowner(keys) {
+    if (keys.token) {
+      const byToken = mem.get(keys.token);
+      if (byToken) return toIdentity(byToken);
+    }
+    if (keys.fubPersonId) {
+      const id = keys.fubPersonId.trim();
+      const byFub = preferIdentity([...mem.values()].filter((h) => h.fubPersonId === id));
+      if (byFub) return toIdentity(byFub);
+    }
+    const email = keys.email?.trim().toLowerCase();
+    if (email) {
+      const byEmail = preferIdentity([...mem.values()].filter((h) => h.email.trim().toLowerCase() === email));
+      if (byEmail) return toIdentity(byEmail);
+    }
+    return null;
+  },
+  async listSubscribedViewersSince(sinceIso) {
+    const day = sinceIso.slice(0, 10);
+    return [...mem.values()]
+      .filter((h) => h.subscribed && (h.views ?? []).some((v) => v.slice(0, 10) >= day))
+      .map(toIdentity);
   },
 };
 
