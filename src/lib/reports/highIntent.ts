@@ -5,6 +5,10 @@
  * dashboard view timestamps already on the homeowner row. Neither path calls
  * Follow Up Boss for the action itself. The assigned-agent name is not stored
  * on the homeowner, so a missing name gets one best-effort people lookup.
+ *
+ * A contact is listed only for a qualifying action inside the report window
+ * that report_seen has not already sent. The score that orders them sums every
+ * distinct event and repeat-viewer signal they have, decayed by age.
  */
 import { findAlertPerson } from "@/lib/homeowners/agentAlert";
 import { homeownerBrand } from "@/lib/homeowners/brand";
@@ -19,6 +23,11 @@ import {
   type IntentAction,
 } from "@/lib/homeowners/intent";
 import { listIntentEventsSince, type StoredIntent } from "@/lib/homeowners/intentLog";
+import {
+  scoreIntentSignals,
+  type IntentScoreLine,
+  type IntentSignal,
+} from "@/lib/homeowners/intentScore";
 import { homeownerStore, type HomeownerIdentity } from "@/lib/homeowners/store";
 import { filterNew } from "@/lib/reports/seen";
 
@@ -44,6 +53,26 @@ export type HighIntentPerson = {
   actions: HighIntentAction[];
   rank: number;
   latestAt: string;
+  /** Raw total after the repeat-viewer cap. Rows sort on this. */
+  score: number;
+  scoreRounded: number;
+  /** "Score 142: Cash offer (2d ago) + 3 other actions" */
+  reason: string;
+  /** Every event that went into the score, strongest contribution first. */
+  breakdown: IntentScoreLine[];
+  /** Uncapped decayed repeat-viewer points, for the admin cap note. */
+  repeatViewerPoints: number;
+  repeatViewerCapped: boolean;
+};
+
+export type HighIntentSelectOpts = {
+  now?: Date;
+  halfLifeDays?: number;
+  /**
+   * Events that add to the score but do not put someone on the list
+   * (outside the report window, or already marked seen).
+   */
+  history?: Hit[];
 };
 
 type Hit = {
@@ -72,64 +101,132 @@ function withinWindow(iso: string, sinceMs: number): boolean {
   return Number.isFinite(t) && t >= sinceMs;
 }
 
-/** Drop unsubscribed / bounced rows and already-reported keys, then one row per person. */
-export function selectHighIntent(hits: Hit[], seenKeys?: Set<string>): HighIntentPerson[] {
-  const groups = new Map<string, HighIntentPerson>();
+function actionOf(hit: Hit): HighIntentAction {
+  return {
+    action: hit.action,
+    label: intentLabel(hit.action, hit.channel),
+    when: formatIntentWhen(hit.occurredAt),
+    at: hit.occurredAt,
+    rank: intentRank(hit.action),
+  };
+}
+
+function signalOf(hit: Hit): IntentSignal {
+  return {
+    action: hit.action,
+    channel: hit.channel,
+    occurredAt: hit.occurredAt,
+    dedupeKey: hit.dedupeKey,
+  };
+}
+
+function blankPerson(groupKey: string, hit: Hit): HighIntentPerson {
+  const action = actionOf(hit);
+  return {
+    groupKey,
+    token: hit.who.token,
+    name: personName(hit.who),
+    email: hit.who.email ?? "",
+    phone: hit.who.phone ?? "",
+    address: formatIntentAddress(hit.who),
+    fubPersonId: hit.who.fubPersonId ?? "",
+    assignedAgent: hit.assignedAgent.trim(),
+    actions: [action],
+    rank: action.rank,
+    latestAt: hit.occurredAt,
+    score: 0,
+    scoreRounded: 0,
+    reason: "Score 0",
+    breakdown: [],
+    repeatViewerPoints: 0,
+    repeatViewerCapped: false,
+  };
+}
+
+/** Fill identity gaps. Qualifying hits also append the action line shown in the email. */
+function mergeHit(person: HighIntentPerson, hit: Hit, addAction: boolean) {
+  if (addAction) {
+    const action = actionOf(hit);
+    if (!person.actions.some((item) => item.label === action.label && item.at === action.at)) {
+      person.actions.push(action);
+    }
+    person.rank = Math.min(person.rank, action.rank);
+  }
+  if (!person.fubPersonId && hit.who.fubPersonId) person.fubPersonId = hit.who.fubPersonId;
+  if (!person.assignedAgent && hit.assignedAgent.trim()) person.assignedAgent = hit.assignedAgent.trim();
+  if (!person.address && formatIntentAddress(hit.who)) person.address = formatIntentAddress(hit.who);
+  if (person.name === "Unnamed contact") person.name = personName(hit.who);
+  if (Date.parse(hit.occurredAt) > Date.parse(person.latestAt)) person.latestAt = hit.occurredAt;
+}
+
+/**
+ * Drop unsubscribed / bounced rows and already-reported keys, then one row per
+ * person. Already-reported keys and `opts.history` still count toward the score
+ * when that person has some other qualifying action.
+ */
+export function selectHighIntent(
+  hits: Hit[],
+  seenKeys?: Set<string>,
+  opts?: HighIntentSelectOpts,
+): HighIntentPerson[] {
+  const groups = new Map<string, { person: HighIntentPerson; signals: IntentSignal[] }>();
+  const seenDropped: Hit[] = [];
   for (const hit of hits) {
     if (!hit.who.subscribed) continue;
-    if (seenKeys?.has(hit.dedupeKey)) continue;
-    const groupKey = intentGroupKey(hit.who);
-    if (!groupKey) continue;
-    const action: HighIntentAction = {
-      action: hit.action,
-      label: intentLabel(hit.action, hit.channel),
-      when: formatIntentWhen(hit.occurredAt),
-      at: hit.occurredAt,
-      rank: intentRank(hit.action),
-    };
-    const existing = groups.get(groupKey);
-    if (!existing) {
-      groups.set(groupKey, {
-        groupKey,
-        token: hit.who.token,
-        name: personName(hit.who),
-        email: hit.who.email ?? "",
-        phone: hit.who.phone ?? "",
-        address: formatIntentAddress(hit.who),
-        fubPersonId: hit.who.fubPersonId ?? "",
-        assignedAgent: hit.assignedAgent.trim(),
-        actions: [action],
-        rank: action.rank,
-        latestAt: hit.occurredAt,
-      });
+    if (seenKeys?.has(hit.dedupeKey)) {
+      seenDropped.push(hit);
       continue;
     }
-    if (!existing.actions.some((item) => item.label === action.label && item.at === action.at)) {
-      existing.actions.push(action);
+    const groupKey = intentGroupKey(hit.who);
+    if (!groupKey) continue;
+    const existing = groups.get(groupKey);
+    if (!existing) {
+      groups.set(groupKey, { person: blankPerson(groupKey, hit), signals: [signalOf(hit)] });
+      continue;
     }
-    if (!existing.fubPersonId && hit.who.fubPersonId) existing.fubPersonId = hit.who.fubPersonId;
-    if (!existing.assignedAgent && hit.assignedAgent.trim()) existing.assignedAgent = hit.assignedAgent.trim();
-    if (!existing.address && formatIntentAddress(hit.who)) existing.address = formatIntentAddress(hit.who);
-    if (existing.name === "Unnamed contact") existing.name = personName(hit.who);
-    if (Date.parse(hit.occurredAt) > Date.parse(existing.latestAt)) existing.latestAt = hit.occurredAt;
-    existing.rank = Math.min(existing.rank, action.rank);
+    mergeHit(existing.person, hit, true);
+    existing.signals.push(signalOf(hit));
   }
-  const people = [...groups.values()];
-  for (const person of people) {
+
+  for (const hit of [...seenDropped, ...(opts?.history ?? [])]) {
+    const groupKey = intentGroupKey(hit.who);
+    if (!groupKey) continue;
+    const existing = groups.get(groupKey);
+    if (!existing) continue;
+    mergeHit(existing.person, hit, false);
+    existing.signals.push(signalOf(hit));
+  }
+
+  const people = [...groups.values()].map(({ person, signals }) => {
+    const scored = scoreIntentSignals(signals, { now: opts?.now, halfLifeDays: opts?.halfLifeDays });
+    person.score = scored.score;
+    person.scoreRounded = scored.rounded;
+    person.reason = scored.reason;
+    person.breakdown = scored.breakdown;
+    person.repeatViewerPoints = scored.repeatViewerPoints;
+    person.repeatViewerCapped = scored.repeatViewerCapped;
+    for (const line of scored.breakdown) {
+      if (Date.parse(line.at) > Date.parse(person.latestAt)) person.latestAt = line.at;
+    }
     person.actions.sort((a, b) => a.rank - b.rank || Date.parse(b.at) - Date.parse(a.at));
-  }
-  people.sort((a, b) => a.rank - b.rank || Date.parse(b.latestAt) - Date.parse(a.latestAt));
+    return person;
+  });
+  people.sort((a, b) => b.score - a.score || Date.parse(b.latestAt) - Date.parse(a.latestAt));
   return people;
 }
 
-function repeatHits(viewers: HomeownerIdentity[], sinceMs: number): Hit[] {
+/** Every repeat-viewer crossing on these homeowners, including ones outside the report window. */
+function repeatHitsFrom(people: HomeownerIdentity[]): Hit[] {
+  const seen = new Set<string>();
   const hits: Hit[] = [];
-  for (const who of viewers) {
+  for (const who of people) {
+    const id = who.token || intentGroupKey(who);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
     if (!who.subscribed) continue;
     const groupKey = intentGroupKey(who);
     if (!groupKey) continue;
     for (const crossing of repeatViewerCrossings(who.views)) {
-      if (!withinWindow(crossing.at, sinceMs)) continue;
       hits.push({
         dedupeKey: repeatViewerDedupeKey(groupKey, crossing.day),
         action: "repeat_viewer",
@@ -143,18 +240,43 @@ function repeatHits(viewers: HomeownerIdentity[], sinceMs: number): Hit[] {
   return hits;
 }
 
+function dedupeHits(hits: Hit[]): Hit[] {
+  const seen = new Set<string>();
+  const out: Hit[] = [];
+  for (const hit of hits) {
+    if (!hit.dedupeKey || seen.has(hit.dedupeKey)) continue;
+    seen.add(hit.dedupeKey);
+    out.push(hit);
+  }
+  return out;
+}
+
+function matchCacheKey(event: StoredIntent): string {
+  if (event.token.trim()) return `t:${event.token.trim()}`;
+  if (event.fubPersonId.trim()) return `f:${event.fubPersonId.trim()}`;
+  if (event.email.trim()) return `e:${event.email.trim().toLowerCase()}`;
+  return "";
+}
+
 async function hitsFromStored(events: StoredIntent[]): Promise<Hit[]> {
+  const cache = new Map<string, HomeownerIdentity | null>();
   const hits: Hit[] = [];
   for (const event of events) {
+    const cacheKey = matchCacheKey(event);
     let who: HomeownerIdentity | null = null;
-    try {
-      who = await homeownerStore().matchHomeowner({
-        token: event.token,
-        email: event.email,
-        fubPersonId: event.fubPersonId,
-      });
-    } catch {
-      who = null;
+    if (cacheKey && cache.has(cacheKey)) {
+      who = cache.get(cacheKey) ?? null;
+    } else {
+      try {
+        who = await homeownerStore().matchHomeowner({
+          token: event.token,
+          email: event.email,
+          fubPersonId: event.fubPersonId,
+        });
+      } catch {
+        who = null;
+      }
+      if (cacheKey) cache.set(cacheKey, who);
     }
     if (!who) continue;
     hits.push({
@@ -179,7 +301,11 @@ async function defaultLookup(who: { email?: string; phone?: string }): Promise<s
   }
 }
 
-/** Fill agent names that were not captured when the ask was logged. Bounded so the cron still sends. */
+/**
+ * Fill agent names that were not captured when the ask was logged.
+ * `people` is already highest-score first, so the lookup budget goes to them.
+ * Bounded so the cron still sends.
+ */
 export async function fillAssignedAgents(
   people: HighIntentPerson[],
   lookup: (who: { email?: string; phone?: string }) => Promise<string>,
@@ -207,7 +333,8 @@ export async function fillAssignedAgents(
  * Homeowners who took a high-intent action inside the look-back and have not
  * been reported yet (unless dedupe is off, for the admin page). Unsubscribed
  * and bounced contacts (`subscribed === false`) are left out. Dry-run does not
- * mark keys seen.
+ * mark keys seen. The score also includes older events and events already
+ * marked seen; those do not add a row by themselves.
  */
 export async function loadHighIntent(opts: {
   lookbackDays: number;
@@ -220,24 +347,26 @@ export async function loadHighIntent(opts: {
 }): Promise<HighIntentPerson[]> {
   const now = opts.now ?? new Date();
   const sinceMs = now.getTime() - opts.lookbackDays * DAY_MS;
-  const since = new Date(sinceMs);
   // Repeat-viewer math needs the 7 days before a crossing that lands in the window.
   const viewSince = new Date(sinceMs - 7 * DAY_MS).toISOString();
   const [stored, viewers] = await Promise.all([
-    listIntentEventsSince(since),
+    listIntentEventsSince(new Date(0)),
     homeownerStore().listSubscribedViewersSince(viewSince).catch(() => []),
   ]);
-  const hits = [...(await hitsFromStored(stored)), ...repeatHits(viewers, sinceMs)].filter(
+  const storedHits = await hitsFromStored(stored);
+  const all = dedupeHits([...storedHits, ...repeatHitsFrom([...storedHits.map((hit) => hit.who), ...viewers])]).filter(
     (hit) => hit.who.subscribed && hit.dedupeKey,
   );
-  let fresh = hits;
+  const inWindow = all.filter((hit) => withinWindow(hit.occurredAt, sinceMs));
+  const older = all.filter((hit) => !withinWindow(hit.occurredAt, sinceMs));
+  let seenKeys: Set<string> | undefined;
   if (opts.dedupe !== false) {
-    const keyed = hits.map((hit) => ({ ...hit, mlsNumber: hit.dedupeKey }));
+    const keyed = inWindow.map((hit) => ({ ...hit, mlsNumber: hit.dedupeKey }));
     const kept = await filterNew("intent", keyed, { dryRun: opts.dryRun });
     const allowed = new Set(kept.map((hit) => hit.dedupeKey));
-    fresh = hits.filter((hit) => allowed.has(hit.dedupeKey));
+    seenKeys = new Set(inWindow.map((hit) => hit.dedupeKey).filter((key) => !allowed.has(key)));
   }
-  const people = selectHighIntent(fresh);
+  const people = selectHighIntent(inWindow, seenKeys, { history: older, now });
   await fillAssignedAgents(people, opts.lookupAgent ?? defaultLookup, {
     max: opts.agentMax,
     budgetMs: opts.agentBudgetMs,
@@ -279,6 +408,7 @@ export function renderHighIntentBlock(
         <tr><td style="padding:10px 0;border-bottom:1px solid #eceef1;">
           <a href="${esc(link)}" style="font-size:15px;font-weight:600;color:#8a6d2b;text-decoration:none;">${esc(person.name)}</a>
           <div style="font-size:13px;color:#6a6f76;margin-top:2px;">${esc(person.address || "Address unavailable")}</div>
+          <div style="font-size:13px;font-weight:600;color:#3f3d56;margin-top:4px;">${esc(person.reason)}</div>
           ${actions}
           <div style="font-size:13px;color:#6a6f76;margin-top:2px;">Assigned agent: ${esc(agent)}</div>
         </td></tr>`;
