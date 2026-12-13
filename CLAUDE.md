@@ -102,6 +102,7 @@ Wake-up email layer for cold buyer contacts (`src/lib/engine/`). It sends no lis
 - `RUUSTER_BOUNCE_PAUSE` / `RUUSTER_COMPLAINT_PAUSE` / `RUUSTER_PAUSE_MIN_SENT` — auto-pause at **2%** bounces (after 50 sends) or **0.1%** complaints.
 - `RUUSTER_BUYER_TAGS` — default `Buyer,Buyer Lead`. `*` counts every contact who is not tagged Seller.
 - `npm run ruuster:test` — no network.
+- `npm run ruuster:count` — read-only buyer census (`docs/ruuster/buyer-count.md`). Prints counts only. A live read also needs `RUUSTER_COUNT_ALLOW_LIVE` exactly `"true"` and `--live`. It cannot write to Follow Up Boss.
 
 ## Gotchas (Repliers / estimator)
 - **`class` is NOT detached-vs-attached on GLVAR.** Detached homes in an HOA/PUD are filed under `CondoProperty`, so filtering the comp query by `class=ResidentialProperty` (for "Single Family") returned an empty bucket across ~half the valley (Summerlin, Anthem, Green Valley, Southern Highlands, Mountain's Edge). `src/lib/idx/estimate.ts` no longer sends `class`; it pulls all comps and classifies each in-app (`styleWantFor` / `styleTextOf` / `matchesStyle`), **failing open** — a comp is dropped only when its own style text positively reads as attached. The style field names vary by MLS; `/api/admin/estimate-test?...&comps=1` dumps the `byStyle` map + sample `details` to find the real ones.
