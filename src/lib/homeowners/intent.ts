@@ -2,13 +2,14 @@
  * High-intent seller signals for the Segment Watch email.
  *
  * The actions themselves are decided here. Persistence (intentLog) and the
- * email (reports/highIntent) only carry these shapes. Ranking puts an explicit
- * seller ask above someone who is only watching their value.
+ * email (reports/highIntent) only carry these shapes. Person order is the
+ * decaying score in intentScore.ts. intentRank only orders the actions
+ * listed on one row.
  */
 import { eventForLeadTags } from "@/lib/grokbot";
 import { pacificDay } from "@/lib/homeowners/store";
 
-/** Strongest first. Repeat viewer is the view signal; everything above it is an ask. */
+/** Display order for the actions on one row. Person ranking is the score. */
 export const INTENT_ACTIONS = [
   "list_with_us",
   "cash_offer",

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AdminLogin } from "@/components/AdminLogin";
+import { REPEAT_VIEWER_SCORE_CAP, readIntentScoreHalfLifeDays } from "@/lib/homeowners/intentScore";
 import { loadHighIntent, fubPersonUrl } from "@/lib/reports/highIntent";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,7 @@ export default async function HighIntentPage({
     agentMax: 20,
   });
 
+  const halfLife = readIntentScoreHalfLifeDays();
   const label = "font-sans text-[0.62rem] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]";
   const cell = "px-3 py-2.5 font-sans text-[0.82rem] text-[var(--color-ink)] align-top";
 
@@ -50,8 +52,10 @@ export default async function HighIntentPage({
       <h1 className="mt-1 font-serif text-[2rem] text-[var(--color-ink)]">High intent sellers</h1>
       <p className="mt-2 font-sans text-[0.9rem] text-[var(--color-ink-soft)]">
         Homeowners who asked to list, requested a cash offer or CMA, used the equity calculator, requested a home
-        value, or checked their value on 3 days in a week. Last {sinceDays} days. The morning email lists only the
-        ones it has not already sent.{" "}
+        value, or checked their value on 3 days in a week. Someone is listed when that happened in the last{" "}
+        {sinceDays} {sinceDays === 1 ? "day" : "days"}. Rows are ordered by a score that halves every {halfLife}{" "}
+        {halfLife === 1 ? "day" : "days"}, counting older asks too. The
+        morning email lists only the people it has not already sent.{" "}
         {[1, 7, 14, 45].map((d) => (
           <a
             key={d}
@@ -74,10 +78,10 @@ export default async function HighIntentPage({
         </div>
       ) : (
         <div className="mt-6 overflow-x-auto rounded-[12px] border border-[var(--color-line)] bg-white">
-          <table className="w-full border-collapse">
+          <table className="w-full min-w-[880px] border-collapse">
             <thead>
               <tr className="border-b border-[var(--color-line)]">
-                {["Name", "Property", "Action", "Assigned agent"].map((heading) => (
+                {["Name", "Property", "Score", "What counted", "Assigned agent"].map((heading) => (
                   <th key={heading} className={`${cell} ${label}`}>
                     {heading}
                   </th>
@@ -107,10 +111,25 @@ export default async function HighIntentPage({
                     </td>
                     <td className={cell}>{person.address || "—"}</td>
                     <td className={cell}>
-                      {person.actions.map((action) => (
-                        <div key={`${action.label}-${action.at}`}>
-                          {action.label}
-                          <span className="text-[var(--color-muted)]"> · {action.when}</span>
+                      <div className="font-semibold">{person.scoreRounded}</div>
+                      <div className="mt-1 max-w-[16rem] text-[0.75rem] leading-snug text-[var(--color-ink-soft)]">
+                        {person.reason}
+                      </div>
+                      {person.repeatViewerCapped ? (
+                        <div className="mt-1 max-w-[16rem] text-[0.72rem] leading-snug text-[var(--color-muted)]">
+                          Repeat viewer points capped at {REPEAT_VIEWER_SCORE_CAP} ({person.repeatViewerPoints.toFixed(1)}{" "}
+                          before the cap).
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className={cell}>
+                      {person.breakdown.map((line) => (
+                        <div key={line.dedupeKey} className="mb-2.5 last:mb-0">
+                          <div>{line.label}</div>
+                          <div className="text-[0.75rem] text-[var(--color-muted)]">
+                            {line.points.toFixed(1)} pts · weight {line.weight} · {line.ageLabel}
+                          </div>
+                          <div className="text-[0.75rem] text-[var(--color-muted)]">{line.when}</div>
                         </div>
                       ))}
                     </td>
