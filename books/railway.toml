@@ -1,0 +1,12 @@
+# Railway service root directory must be this folder (`books/`), not the monorepo root.
+# The marketing site at the repo root is a separate Vercel project. Do not point it here.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "python -m ledger.cli serve"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"

@@ -1,0 +1,22 @@
+Profit and Loss Detail
+October 2026
+
+Income
+Commission Income
+Team Commission Income
+Buyer Income
+10/06/2026 MSR-2026-10-01 Journal Entry 100 Synthetic Lane 10,000.00 10,000.00
+Total for Buyer Income 10,000.00
+Total for Team Commission Income 10,000.00
+Total for Commission Income 10,000.00
+Total Income 10,000.00
+
+Expenses
+Lead Gen/Marketing
+Entertainment/Other
+Meals
+10/03/2026 Debit STARBUCKS STORE 12 12.50 12.50
+Total for Meals 12.50
+Total for Entertainment/Other 12.50
+Total for Lead Gen/Marketing 12.50
+Total Expenses 12.50

@@ -1,0 +1,158 @@
+# Books — Mike S Roland LLC
+
+Phase 1 of an in-house ledger for Mike S Roland LLC (DBA The Roland Team). It is meant to run beside the outside bookkeeping service for two or three monthly closes. This folder is self-contained so it can move to its own repository later. It does not mount routes on the marketing site.
+
+Money is integer cents. Journals are append-only. A correction is a reversing entry. A closed month rejects new lines.
+
+## What Phase 1 does
+
+- Chart of accounts and one entity, multi-entity ready (`entity_id` on every table).
+- Plaid sync for the five in-scope accounts, stored by last-4 only: 8000, 5283, 2174, 6641, and the Amex card (masks 3007 and 2009 post to the same liability).
+- Categorization: vendor rules, then prior merchant history, then an AI suggestion. Only a rule or history match can post. Ask buckets and equity never auto-post. AI suggestions always wait for a person.
+- Commission journals. October 2026 onward uses one journal per closing. August and September use the same lines as a split deposit. Gross, deductions, and net cash must tie before posting.
+- Gusto expense CSV (fee, employer tax, wages, and contractor payees named in `GUSTO_PAYEE_MAP`). Payroll-account cash lines are not expensed a second time.
+- Monthly profit and loss with percent of income, plus transaction detail, as PDF and Excel. Drive upload when a service account is configured.
+- `books reconcile` compares a month to a target file or to an imported P&L detail and prints line-item diffs. The October 2026 acceptance totals live in `config/october_2026_targets.example.json` and are checked against the live ledger, not in unit tests.
+
+## Layout
+
+```
+books/
+  src/ledger/     Python package (FastAPI, posting, reports)
+  migrations/     Postgres schema
+  config/         Acceptance target and a synthetic closing example
+  web/            Next.js review UI (its own app)
+  tests/          Synthetic fixtures only
+```
+
+## Local setup
+
+```bash
+cd books
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+export PYTHONPATH=src
+export DATABASE_URL=postgresql://books:books@localhost:5432/books
+python -m ledger.cli migrate
+pytest
+```
+
+API:
+
+```bash
+PYTHONPATH=src python -m ledger.cli serve
+```
+
+Review UI, from `books/web` (port 3210, so it does not take the marketing site's port):
+
+```bash
+npm install
+npm run dev
+```
+
+Set `BOOKS_API_URL` if the API is not on `http://127.0.0.1:8000`. With no Google OAuth client id, the UI opens in local review mode. Set `BOOKS_ALLOW_DEMO=1` only on a local database, then use **Load synthetic sample**. That sample is invented. It is not a client file.
+
+SQLite works for a local demo (`DATABASE_URL=sqlite:////tmp/books.sqlite`). Railway should use Postgres. The SQL migration runs only on Postgres.
+
+## Railway
+
+Create a **separate** Railway service. Set the service root directory to `books/`, not the repository root. The Dockerfile in this folder is the build. Do not point the rolandluxury.com Vercel project at this folder.
+
+1. Add a Postgres plugin in the same project. Railway injects `DATABASE_URL`.
+2. Set the env vars below. Leave secrets out of git.
+3. Start command is already `python -m ledger.cli serve`. The service migrates and seeds on boot.
+4. Optional second service, or a cron, runs `python -m ledger.cli sync-plaid`. It is not scheduled by default.
+5. Deploy the Next.js app in `books/web` on its own (Vercel or another Railway service) with `BOOKS_API_URL` pointing at the private API. This phase does not deploy either one.
+
+## Plaid link flow
+
+The service needs its own Plaid keys. A personal finance connection is not a credential this process can use.
+
+1. Create a Plaid application. Set `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PLAID_ENV` (`sandbox` until the production secret is approved).
+2. Run Plaid Link for Wells Fargo and for American Express. Link returns a `public_token`.
+3. Exchange it (the access token is printed once; put it in Railway, do not commit it):
+
+```bash
+PYTHONPATH=src python -m ledger.cli plaid-exchange <public_token>
+```
+
+4. Store the Wells Fargo access token in `PLAID_ACCESS_TOKEN_WELLS_FARGO` and the Amex token in `PLAID_ACCESS_TOKEN_AMEX`.
+5. `python -m ledger.cli sync-plaid` pulls transactions, upserts by Plaid id, and folds a pending row into the posted id. Accounts outside the five masks are ignored. `PLAID_SYNC_START` defaults to `2026-08-01`.
+
+## Acceptance check
+
+After the October activity and the twenty closings are in the live database (loaded from a private file, not from git):
+
+```bash
+PYTHONPATH=src python -m ledger.cli reconcile \
+  --month 2026-10 \
+  --target config/october_2026_targets.example.json
+```
+
+Or set `BOOKS_PNL_TARGET` to that path, or to a JSON object. The command prints each line, the books amount, the target, and the difference. Exit code 1 means a line is outside the tolerance (default $1.00). Add account paths under `accounts` in the target file when you want line-item parity beyond the seven summary totals. `--sn` compares to rows imported by `import-sn-detail` from a local text export of the outside P&L.
+
+Closing JSON (dollars, not cents) is loaded with `import-closings file.json --post`. See `config/closings.example.json`. Do not commit real property addresses or client names.
+
+## Environment variables
+
+Required names from the brief, plus two optional controls:
+
+| Name | Use |
+|---|---|
+| `DATABASE_URL` | Postgres connection. `postgres://` URLs are normalized for SQLAlchemy. |
+| `PLAID_CLIENT_ID` | Plaid client id |
+| `PLAID_SECRET` | Plaid secret |
+| `PLAID_ENV` | `sandbox`, `development`, or `production` |
+| `PLAID_ACCESS_TOKEN_WELLS_FARGO` | Wells Fargo item |
+| `PLAID_ACCESS_TOKEN_AMEX` | American Express item |
+| `PLAID_SYNC_START` | Optional. Default `2026-08-01`. Empty keeps the full window. |
+| `GUSTO_CLIENT_ID` | Reserved for a later Gusto API. Phase 1 uses CSV. |
+| `GUSTO_CLIENT_SECRET` | Reserved |
+| `GUSTO_REFRESH_TOKEN` | Reserved |
+| `GUSTO_PAYEE_MAP` | Optional JSON of normalized payee to account code |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Drive upload. Share the Books folder with the service account. |
+| `DRIVE_REPORTS_FOLDER_ID` | Destination folder |
+| `GOOGLE_OAUTH_CLIENT_ID` | Review UI sign-in |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Also signs the session cookie |
+| `AUTH_ALLOWED_EMAILS` | Comma-separated allowlist |
+| `AI_API_KEY` | Anthropic key. Suggestions only; never auto-posts. |
+| `AI_MODEL` | Optional. Default `claude-sonnet-4-5` |
+| `APP_BASE_URL` | Review UI origin, used as the OAuth redirect base |
+| `BOOKS_API_TOKEN` | Optional. When set, the API requires `Authorization: Bearer`. |
+| `BOOKS_API_URL` | Review UI only. Where the Python API listens. |
+| `BOOKS_PNL_TARGET` | Optional path or JSON for `books reconcile`. |
+| `BOOKS_ALLOW_DEMO` | Set to `1` only on a local database to load synthetic rows. |
+
+Copy `env.example` to `.env`. Values stay out of git.
+
+## Commands
+
+```bash
+python -m ledger.cli migrate
+python -m ledger.cli seed
+python -m ledger.cli serve
+python -m ledger.cli sync-plaid
+python -m ledger.cli import-gusto payroll.csv
+python -m ledger.cli import-sn-detail report.txt --month 2026-10 --history
+python -m ledger.cli import-closings closings.json --post
+python -m ledger.cli import-opening balances.json
+python -m ledger.cli report --month 2026-10 --out ./var --drive
+python -m ledger.cli reconcile --month 2026-10 --target config/october_2026_targets.example.json
+```
+
+Gusto CSV columns: `date` (`YYYY-MM-DD`), `amount` (dollars), `kind` (`fee`, `employer_tax`, `wages`, `contractor`), optional `payee`, `description`, `external_id`.
+
+Opening balances are a private JSON file: `{"as_of":"2026-07-31","balances":{"bs.bank.8000":"0.00"}}`. Positive amounts are normal balances (cash on hand, or a card balance owed). The plug is Opening balance equity. Do not commit the real file.
+
+## Phase 2
+
+- Balance sheet, statement of cash flows, year-to-date, prior-year comparison, trailing quarters, and the quarterly snapshot (tax view vs business view).
+- Disbursement PDF extraction. Phase 1 is a manual closing form plus JSON import.
+- Gusto API instead of the CSV, using the reserved client credentials.
+- Opening balances for the carried legacy accounts (receivables, advances, loans, inactive cards) loaded from a private file.
+- August and September 2026 back-history on the split-deposit method, checked against those reports the same way October is checked.
+- A hosted Plaid Link page, instead of the CLI exchange.
+- Whatever report layout replaces the current one after the January 2027 bookkeeping platform change.
+
+The reports say cash basis, while commission income is recognized on the closing journal. This replica follows that treatment and prints the note on the P&L. A CPA should confirm it before the outside service is cancelled.

@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+.venv/
+*.pyc
+.mypy_cache/
+web/node_modules/
+web/.next/
+web/out/
+var/
+*.sqlite
+*.sqlite3
