@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // In-house books service (its own Next app). Keep it out of the marketing lint.
+    "books/**",
   ]),
 ]);
 

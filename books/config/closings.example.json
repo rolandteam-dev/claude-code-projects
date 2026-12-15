@@ -1,0 +1,20 @@
+{
+  "closings": [
+    {
+      "file_no": "MSR-2026-10-01",
+      "property_address": "100 Synthetic Lane",
+      "close_date": "2026-10-06",
+      "side": "buyer",
+      "stream": "team",
+      "method": "journal",
+      "gross": "10000.00",
+      "lpt_fee": "195.00",
+      "agent_name": "Agent Example",
+      "agent_payout": "4000.00",
+      "referral_kind": "zillow",
+      "referral": "1500.00",
+      "tc_fee": "300.00",
+      "net": "4005.00"
+    }
+  ]
+}

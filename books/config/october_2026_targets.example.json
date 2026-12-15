@@ -1,0 +1,16 @@
+{
+  "month": "2026-10",
+  "entity": "mike-s-roland-llc",
+  "tolerance_cents": 100,
+  "note": "October 2026 Simple Numbers acceptance totals. Run `books reconcile` against the live ledger. This file is not a transaction export.",
+  "totals": {
+    "Total Income": 25622031,
+    "Total Cost of Goods Sold": 16337408,
+    "Gross Profit": 9284623,
+    "Total Expenses": 3919823,
+    "Net Operating Income": 5364800,
+    "Net Other Income": 114220,
+    "Net Income": 5479020
+  },
+  "accounts": {}
+}
