@@ -201,8 +201,10 @@ export default async function ClosingsPage({
             </div>
           )}
           <p className="mt-4 font-sans text-[0.66rem] text-[var(--color-muted)]">
-            Read-only — pulls sold listings from the MLS and matches them to your contacts by street number + street +
-            ZIP. The listing agent is shown so you can flag a sale that may owe a referral.
+            Read-only — pulls sold listings from the MLS and matches them to every stored address, including
+            out-of-state contacts, by street number + street + ZIP. Coverage outside the Las Vegas MLS area is
+            limited to listings that board actually carries. The listing agent is shown so you can flag a sale that
+            may owe a referral.
           </p>
         </>
       )}

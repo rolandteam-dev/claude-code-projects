@@ -6,7 +6,7 @@
  * and views are stored as JSONB arrays to mirror the record shape exactly.
  */
 import postgres from "postgres";
-import { computePipelineStats, pacificDay, pondUserAt, type EstimatePoint, type Homeowner, type HomeownerIdentity, type HomeownerStore } from "./store";
+import { computePipelineStats, pacificDay, pondUserAt, type EstimatePoint, type Homeowner, type HomeownerAddress, type HomeownerIdentity, type HomeownerMatchRow, type HomeownerStore } from "./store";
 import { storedZip } from "./zip";
 
 let sqlClient: ReturnType<typeof postgres> | null = null;
@@ -63,6 +63,8 @@ function ensureSchema(): Promise<void> {
       .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS email_consent boolean`)
       .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS call_text_consent boolean`)
       .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS dnc boolean`)
+      // Every Follow Up Boss street, so daily reports can match a later address.
+      .then(() => s`ALTER TABLE homeowners ADD COLUMN IF NOT EXISTS addresses jsonb NOT NULL DEFAULT '[]'::jsonb`)
       // Permanently-deleted contacts: the FUB import skips any token listed here,
       // so a hard delete is not undone by the next sync.
       .then(
@@ -113,7 +115,31 @@ function ensureSchema(): Promise<void> {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+function parseAddresses(raw: unknown, fallback: HomeownerAddress): HomeownerAddress[] {
+  const out: HomeownerAddress[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const street = String((item as { street?: unknown }).street ?? "").trim();
+      if (!street) continue;
+      const row = item as { city?: unknown; state?: unknown; zip?: unknown };
+      out.push({
+        street,
+        city: String(row.city ?? "").trim(),
+        state: String(row.state ?? "").trim(),
+        zip: storedZip(String(row.zip ?? "")),
+      });
+    }
+  }
+  if (out.length) return out;
+  return fallback.street ? [fallback] : [];
+}
+
 function rowToHomeowner(r: any): Homeowner {
+  const address = String(r.address ?? "");
+  const city = String(r.city ?? "");
+  const state = String(r.state ?? "");
+  const zip = storedZip(r.zip);
   return {
     id: r.id,
     token: r.token,
@@ -121,10 +147,11 @@ function rowToHomeowner(r: any): Homeowner {
     lastName: r.last_name,
     email: r.email,
     phone: r.phone ?? undefined,
-    address: r.address,
-    city: r.city,
-    state: r.state,
-    zip: storedZip(r.zip),
+    address,
+    city,
+    state,
+    zip,
+    addresses: parseAddresses(r.addresses, { street: address, city, state, zip }),
     beds: r.beds ?? undefined,
     baths: r.baths != null ? Number(r.baths) : undefined,
     sqft: r.sqft ?? undefined,
@@ -175,6 +202,41 @@ export const postgresStore: HomeownerStore = {
       ? await sql()`SELECT * FROM homeowners ORDER BY updated_at DESC LIMIT ${limit}`
       : await sql()`SELECT * FROM homeowners ORDER BY updated_at DESC`;
     return rows.map(rowToHomeowner);
+  },
+
+  async listMatchRows() {
+    await ensureSchema();
+    const pageSize = 2000;
+    const out: HomeownerMatchRow[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const rows = await sql()`
+        SELECT token, first_name, last_name, email, phone, address, city, state, zip, fub_person_id, addresses
+        FROM homeowners
+        ORDER BY token
+        LIMIT ${pageSize} OFFSET ${offset}
+      `;
+      for (const r of rows) {
+        const address = String(r.address ?? "");
+        const city = String(r.city ?? "");
+        const state = String(r.state ?? "");
+        const zip = storedZip(r.zip as string);
+        out.push({
+          token: String(r.token ?? ""),
+          firstName: String(r.first_name ?? ""),
+          lastName: String(r.last_name ?? ""),
+          email: String(r.email ?? ""),
+          phone: r.phone ? String(r.phone) : undefined,
+          fubPersonId: r.fub_person_id ? String(r.fub_person_id) : undefined,
+          address,
+          city,
+          state,
+          zip,
+          addresses: parseAddresses(r.addresses, { street: address, city, state, zip }),
+        });
+      }
+      if (rows.length < pageSize) break;
+    }
+    return out;
   },
   async count() {
     await ensureSchema();
@@ -279,14 +341,14 @@ export const postgresStore: HomeownerStore = {
       INSERT INTO homeowners (
         id, token, first_name, last_name, email, phone, address, city, state, zip,
         beds, baths, sqft, subscribed, source, fub_person_id, created_at, updated_at,
-        last_emailed_at, email_consent, call_text_consent, dnc, estimates, views
+        last_emailed_at, email_consent, call_text_consent, dnc, addresses, estimates, views
       ) VALUES (
         ${h.id}, ${h.token}, ${h.firstName}, ${h.lastName}, ${h.email}, ${h.phone ?? null},
         ${h.address}, ${h.city}, ${h.state}, ${storedZip(h.zip)}, ${h.beds ?? null}, ${h.baths ?? null},
         ${h.sqft ?? null}, ${h.subscribed}, ${h.source}, ${h.fubPersonId ?? null},
         ${h.createdAt}, now(), ${h.lastEmailedAt ?? null},
         ${h.emailConsent ?? null}, ${h.callTextConsent ?? null}, ${h.dnc ?? null},
-        ${sql().json(h.estimates)}, ${sql().json(h.views)}
+        ${sql().json(h.addresses ?? [])}, ${sql().json(h.estimates)}, ${sql().json(h.views)}
       )
       ON CONFLICT (token) DO UPDATE SET
         first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
@@ -297,7 +359,11 @@ export const postgresStore: HomeownerStore = {
         -- never let a blank form submission erase a consent we already captured
         email_consent = COALESCE(EXCLUDED.email_consent, homeowners.email_consent),
         call_text_consent = COALESCE(EXCLUDED.call_text_consent, homeowners.call_text_consent),
-        dnc = COALESCE(EXCLUDED.dnc, homeowners.dnc)
+        dnc = COALESCE(EXCLUDED.dnc, homeowners.dnc),
+        addresses = CASE
+          WHEN jsonb_array_length(COALESCE(EXCLUDED.addresses, '[]'::jsonb)) > 0 THEN EXCLUDED.addresses
+          ELSE homeowners.addresses
+        END
     `;
     const saved = await this.getByToken(h.token);
     return saved ?? h;
@@ -318,19 +384,23 @@ export const postgresStore: HomeownerStore = {
         INSERT INTO homeowners (
           id, token, first_name, last_name, email, phone, address, city, state, zip,
           beds, baths, sqft, subscribed, source, fub_person_id, created_at, updated_at,
-          estimates, views
+          addresses, estimates, views
         ) VALUES (
           ${h.id}, ${h.token}, ${h.firstName}, ${h.lastName}, ${h.email}, ${h.phone ?? null},
           ${h.address}, ${h.city}, ${h.state}, ${storedZip(h.zip)}, ${h.beds ?? null}, ${h.baths ?? null},
           ${h.sqft ?? null}, true, ${h.source}, ${h.fubPersonId ?? null},
-          ${h.createdAt}, now(), '[]'::jsonb, '[]'::jsonb
+          ${h.createdAt}, now(), ${s.json(h.addresses ?? [])}, '[]'::jsonb, '[]'::jsonb
         )
         ON CONFLICT (token) DO UPDATE SET
           first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
           email = EXCLUDED.email, phone = EXCLUDED.phone, address = EXCLUDED.address,
           city = EXCLUDED.city, state = EXCLUDED.state, zip = EXCLUDED.zip,
           beds = EXCLUDED.beds, baths = EXCLUDED.baths, sqft = EXCLUDED.sqft,
-          source = EXCLUDED.source, fub_person_id = EXCLUDED.fub_person_id, updated_at = now()
+          source = EXCLUDED.source, fub_person_id = EXCLUDED.fub_person_id, updated_at = now(),
+          addresses = CASE
+            WHEN jsonb_array_length(COALESCE(EXCLUDED.addresses, '[]'::jsonb)) > 0 THEN EXCLUDED.addresses
+            ELSE homeowners.addresses
+          END
       `;
     }
   },

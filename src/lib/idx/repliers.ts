@@ -16,6 +16,7 @@
 import type { Listing, ListingFilters, ListingResult, PropertyType, ListingStatus } from "./types";
 import type { ListingProvider } from "./provider";
 import { matchCommunitySlug, getCommunity } from "@/content/communities";
+import { formatStreetLine } from "./addressMatch";
 
 const API_BASE = "https://api.repliers.io";
 const CDN_BASE = "https://cdn.repliers.io";
@@ -221,8 +222,7 @@ function mapRecord(r: any): Listing {
   const map = r.map ?? r.coordinates ?? {};
   const office = r.office ?? r.brokerage ?? {};
   const line1 =
-    [addr.streetNumber, addr.streetDirection, addr.streetName, addr.streetSuffix].filter(Boolean).join(" ").trim() ||
-    s(addr.unparsedAddress, addr.address, typeof r.address === "string" ? r.address : "");
+    formatStreetLine(addr) || s(addr.unparsedAddress, addr.address, typeof r.address === "string" ? r.address : "");
   const lat = n(map.latitude, map.lat);
   const lng = n(map.longitude, map.lng, map.long);
   return {

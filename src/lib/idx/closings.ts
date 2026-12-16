@@ -13,22 +13,13 @@
  * coverage, check on a short cadence (a daily sweep of the last few days never
  * misses one).
  */
-import { homeownerStore, type Homeowner } from "@/lib/homeowners/store";
-import { keyOf, splitAddr } from "./expired";
+import { formatStreetLine, lookupMatch, type MatchContact, type MatchIndex } from "./addressMatch";
+import { loadHomeownerMatchIndex } from "./homeownerMatch";
+import { fetchMlsPage, MLS_MAX_PAGES, MLS_PAGE_SIZE } from "./mlsHttp";
 
-const API_BASE = "https://api.repliers.io";
 const DEFAULT_BOARD_ID = "193";
-const WORKING_SET = 8000;
-const MAX_PAGES = 30; // 30 × 100 = up to 3,000 most-recent rows per run
 
-type Contact = {
-  token: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone?: string;
-  fubPersonId?: string;
-};
+type Contact = MatchContact;
 
 export type IntelListing = {
   mlsNumber: string;
@@ -57,7 +48,15 @@ export type Closing = IntelListing & { soldPrice: number; soldDate: string };
 export type ClosingMatch = Closing & { contact: Contact };
 
 export type IntelResult<T> =
-  | { ok: true; pulled: number; indexed: number; matched: T[]; sinceDays: number; moreToScan: boolean }
+  | {
+      ok: true;
+      pulled: number;
+      indexed: number;
+      matched: T[];
+      sinceDays: number;
+      moreToScan: boolean;
+      warnings: string[];
+    }
   | { ok: false; reason: "not_configured" | "upstream_error"; detail?: string };
 
 export type ClosingsResult = IntelResult<ClosingMatch>;
@@ -107,10 +106,7 @@ export function agentOf(r: any): string {
 
 function rowToListing(r: any, mode: "sold" | "active"): IntelListing {
   const addr = r?.address ?? {};
-  const streetNumber = String(addr.streetNumber ?? "").trim();
-  const streetName = String(addr.streetName ?? addr.street ?? "").trim();
-  const addressLine =
-    [streetNumber, streetName].filter(Boolean).join(" ").trim() || String(addr.address ?? "").trim();
+  const addressLine = formatStreetLine(addr);
   const date =
     mode === "sold"
       ? String(r.soldDate ?? r.timestamps?.closedDate ?? r.lastStatusUpdate ?? "").slice(0, 10)
@@ -136,17 +132,21 @@ async function fetchListings(
   key: string,
   mode: "sold" | "active",
   sinceTs: number,
-): Promise<{ list: IntelListing[]; more: boolean }> {
+): Promise<{ list: IntelListing[]; more: boolean; warnings: string[] }> {
   const boardId = (process.env.REPLIERS_BOARD_ID ?? DEFAULT_BOARD_ID).trim();
   const since = new Date(sinceTs).toISOString().slice(0, 10);
   const list: IntelListing[] = [];
+  const warnings: string[] = [];
   let more = false;
+  // listDateDesc is not an allowed Repliers sort. statusAscListDateDesc is the
+  // closest allowed value and, with status=A, orders active rows by list date.
+  const sortBy = mode === "sold" ? "soldDateDesc" : "statusAscListDateDesc";
 
-  for (let page = 1; page <= MAX_PAGES; page++) {
+  for (let page = 1; page <= MLS_MAX_PAGES; page++) {
     const p = new URLSearchParams();
     p.set("boardId", boardId);
     p.set("type", "sale");
-    p.set("resultsPerPage", "100");
+    p.set("resultsPerPage", String(MLS_PAGE_SIZE));
     p.set("pageNum", String(page));
     p.set(
       "fields",
@@ -156,85 +156,89 @@ async function fetchListings(
       p.set("status", "U");
       p.set("lastStatus", "Sld");
       p.set("minSoldDate", since);
-      p.set("sortBy", "soldDateDesc");
     } else {
       p.set("status", "A");
       p.set("minListDate", since);
-      p.set("sortBy", "listDateDesc");
     }
+    p.set("sortBy", sortBy);
 
-    const res = await fetch(`${API_BASE}/listings?${p.toString()}`, {
-      headers: { "REPLIERS-API-KEY": key, "Content-Type": "application/json" },
-      next: { revalidate: 1800 },
-    });
-    if (!res.ok) break;
-    const data: any = await res.json();
-    const rows: any[] = Array.isArray(data?.listings) ? data.listings : [];
-    if (rows.length === 0) break;
+    const label = `${mode} listings page ${page}`;
+    const res = await fetchMlsPage(key, p, label);
+    if (!res.ok) {
+      warnings.push(res.warning);
+      break;
+    }
+    if (res.rows.length === 0) break;
 
-    for (const r of rows) {
+    let newest = 0;
+    let sawDate = false;
+    for (const r of res.rows) {
       const item = rowToListing(r, mode);
-      // For active listings the feed may not honor minListDate; enforce in-app.
-      if (mode === "active" && item.date && Date.parse(item.date) < sinceTs) continue;
+      const parsed = item.date ? Date.parse(item.date) : NaN;
+      if (Number.isFinite(parsed)) {
+        sawDate = true;
+        if (parsed > newest) newest = parsed;
+      }
+      // The feed may not honor minListDate; drop dated rows outside the window.
+      if (item.date && Number.isFinite(parsed) && parsed < sinceTs) continue;
       list.push(item);
     }
 
-    if (rows.length < 100) break;
-    if (page === MAX_PAGES) more = true;
+    if (res.rows.length < MLS_PAGE_SIZE) break;
+    if (sawDate && newest < sinceTs) break;
+    if (page === MLS_MAX_PAGES) {
+      more = true;
+      warnings.push(`[mls] ${mode} listings hit the ${MLS_MAX_PAGES * MLS_PAGE_SIZE} row cap`);
+    }
   }
-  return { list, more };
+  return { list, more, warnings };
 }
 
-async function indexHomeowners(): Promise<Map<string, Homeowner>> {
-  const homeowners = await homeownerStore().list(WORKING_SET);
-  const index = new Map<string, Homeowner>();
-  for (const h of homeowners) {
-    const { num: n, street } = splitAddr(h.address);
-    const k = keyOf(n, street, h.zip);
-    if (k) index.set(k, h);
-  }
-  return index;
-}
-
-const contactOf = (h: Homeowner): Contact => ({
-  token: h.token,
-  firstName: h.firstName,
-  lastName: h.lastName,
-  email: h.email,
-  phone: h.phone,
-  fubPersonId: h.fubPersonId,
-});
-
-function matchByAddress(list: IntelListing[], index: Map<string, Homeowner>): IntelMatch[] {
+function matchByAddress(list: IntelListing[], index: MatchIndex): IntelMatch[] {
   const out: IntelMatch[] = [];
   for (const item of list) {
-    const { num: ln, street } = splitAddr(item.address);
-    const k = keyOf(ln, street, item.zip);
-    const h = k ? index.get(k) : undefined;
-    if (!h) continue;
-    out.push({ ...item, contact: contactOf(h) });
+    const contact = lookupMatch(index, item.address, item.zip, item.city);
+    if (!contact) continue;
+    out.push({ ...item, contact });
   }
   return out;
 }
 
-async function intel(mode: "sold" | "active", sinceDays: number): Promise<IntelResult<IntelMatch>> {
+async function intel(
+  mode: "sold" | "active",
+  sinceDays: number,
+  index?: MatchIndex,
+): Promise<IntelResult<IntelMatch>> {
   const key = process.env.REPLIERS_API_KEY;
   if (!key) return { ok: false, reason: "not_configured" };
   const sinceTs = Date.now() - Math.max(1, sinceDays) * 86_400_000;
-  const index = await indexHomeowners();
-  let pulled: { list: IntelListing[]; more: boolean };
+  let matchIndex: MatchIndex;
+  try {
+    matchIndex = index ?? (await loadHomeownerMatchIndex());
+  } catch (e) {
+    return { ok: false, reason: "upstream_error", detail: String(e).slice(0, 300) };
+  }
+  let pulled: { list: IntelListing[]; more: boolean; warnings: string[] };
   try {
     pulled = await fetchListings(key, mode, sinceTs);
   } catch (e) {
     return { ok: false, reason: "upstream_error", detail: String(e).slice(0, 300) };
   }
-  const matched = matchByAddress(pulled.list, index).sort((a, b) => (a.date < b.date ? 1 : -1));
-  return { ok: true, pulled: pulled.list.length, indexed: index.size, matched, sinceDays, moreToScan: pulled.more };
+  const matched = matchByAddress(pulled.list, matchIndex).sort((a, b) => (a.date < b.date ? 1 : -1));
+  return {
+    ok: true,
+    pulled: pulled.list.length,
+    indexed: matchIndex.indexed,
+    matched,
+    sinceDays,
+    moreToScan: pulled.more,
+    warnings: pulled.warnings,
+  };
 }
 
 /** Recently SOLD homes that match a contact in the homeowner store. */
-export async function databaseClosings(sinceDays = 30): Promise<ClosingsResult> {
-  const r = await intel("sold", sinceDays);
+export async function databaseClosings(sinceDays = 30, index?: MatchIndex): Promise<ClosingsResult> {
+  const r = await intel("sold", sinceDays, index);
   if (!r.ok) return r;
   // Add the back-compat soldPrice/soldDate aliases the page expects.
   const matched: ClosingMatch[] = r.matched.map((m) => ({ ...m, soldPrice: m.price, soldDate: m.date }));
@@ -242,7 +246,7 @@ export async function databaseClosings(sinceDays = 30): Promise<ClosingsResult> 
 }
 
 /** Recently LISTED homes that match a contact in the homeowner store. */
-export async function databaseNewListings(sinceDays = 7): Promise<NewListingsResult> {
-  return intel("active", sinceDays);
+export async function databaseNewListings(sinceDays = 7, index?: MatchIndex): Promise<NewListingsResult> {
+  return intel("active", sinceDays, index);
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

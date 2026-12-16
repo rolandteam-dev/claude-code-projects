@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { homeownerStore, type Homeowner } from "@/lib/homeowners/store";
-import { FUB_BASE, fubHeaders, personToHomeowner } from "@/lib/homeowners/fubMap";
+import { FUB_BASE, fubHeaders, personForStore } from "@/lib/homeowners/fubMap";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -8,8 +8,10 @@ export const maxDuration = 60;
 const FIRST_PAGE = `${FUB_BASE}/v1/people?limit=100&fields=allFields`;
 
 /**
- * Imports Follow Up Boss contacts that have a home address into the homeowner
- * store so they receive value dashboards + emails. Uses FUB's cursor pagination
+ * Imports Follow Up Boss contacts that have a street address into the homeowner
+ * store. Every street is kept, including out-of-state and blank-ZIP rows, so the
+ * daily reports can match them. Value emails still require a Nevada ZIP on the
+ * first address. Uses FUB's cursor pagination
  * (`_metadata.nextLink`) so it can walk a database of any size — offset paging
  * caps out around 2,000. Idempotent: each contact's dashboard token is a keyed
  * HMAC of its FUB id, so re-runs update rather than duplicate, preserving each
@@ -84,7 +86,7 @@ export async function GET(req: Request) {
 
       const batch: Homeowner[] = [];
       for (const person of people) {
-        const record = personToHomeowner(person);
+        const record = personForStore(person);
         if (!record) {
           skipped++;
           continue;

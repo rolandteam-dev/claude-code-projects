@@ -8,8 +8,8 @@
  * history) instead of duplicating it.
  */
 import { createHmac } from "crypto";
-import type { Homeowner } from "./store";
-import { isEligible } from "./eligibility";
+import type { Homeowner, HomeownerAddress } from "./store";
+import { eligibilityBucket, isEligible } from "./eligibility";
 import { storedZip } from "./zip";
 
 export const FUB_BASE = "https://api.followupboss.com";
@@ -42,45 +42,50 @@ export function tokenForFub(id: string): string {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export function pickAddress(person: any): { street: string; city: string; state: string; zip: string } | null {
-  const addrs: any[] = Array.isArray(person?.addresses) ? person.addresses : [];
-  const a = addrs.find((x) => x && (x.street || x.streetAddress));
-  if (!a) return null;
-  const street = (a.street || a.streetAddress || "").trim();
+function mapAddress(a: any): HomeownerAddress | null {
+  const street = String(a?.street || a?.streetAddress || "").trim();
   if (!street) return null;
   return {
     street,
-    city: (a.city || "").trim(),
+    city: String(a?.city || "").trim(),
     // Do NOT default a missing state to "NV" — that invented Nevada addresses
-    // for out-of-state contacts. Eligibility is judged on ZIP, not state.
-    state: (a.state || "").trim(),
-    zip: storedZip(a.code || a.zip || ""),
+    // for out-of-state contacts. Mailing eligibility is judged on ZIP, not state.
+    state: String(a?.state || "").trim(),
+    zip: storedZip(a?.code || a?.zip || ""),
   };
 }
 
-/**
- * Map a FUB person record to a Homeowner. Returns null when the contact has no
- * usable home address, or fails eligibility (invalid/unmailable email, or a
- * non-Nevada / unknown location) — so both the bulk importer and the real-time
- * webhook keep the store to real Nevada addresses.
- */
-export function personToHomeowner(person: any): Homeowner | null {
-  const addr = pickAddress(person);
-  if (!addr) return null;
-  const email = person?.emails?.[0]?.value ?? "";
-  if (!isEligible({ email, state: addr.state, zip: addr.zip })) return null;
+/** Every street on the contact, in Follow Up Boss order. Blank streets are dropped. */
+export function personAddresses(person: any): HomeownerAddress[] {
+  const addrs: any[] = Array.isArray(person?.addresses) ? person.addresses : [];
+  const out: HomeownerAddress[] = [];
+  for (const a of addrs) {
+    const mapped = mapAddress(a);
+    if (mapped) out.push(mapped);
+  }
+  return out;
+}
+
+/** First street. The dashboard and seller-report gate still use this one. */
+export function pickAddress(person: any): HomeownerAddress | null {
+  return personAddresses(person)[0] ?? null;
+}
+
+function homeownerFrom(person: any, addresses: HomeownerAddress[]): Homeowner {
+  const primary = addresses[0];
   const now = new Date().toISOString();
   return {
     id: `fub-${person.id}`,
     token: tokenForFub(String(person.id)),
     firstName: person.firstName ?? "",
     lastName: person.lastName ?? "",
-    email,
+    email: String(person?.emails?.[0]?.value ?? ""),
     phone: person.phones?.[0]?.value ?? undefined,
-    address: addr.street,
-    city: addr.city,
-    state: addr.state,
-    zip: addr.zip,
+    address: primary.street,
+    city: primary.city,
+    state: primary.state,
+    zip: primary.zip,
+    addresses,
     subscribed: true,
     source: "fub",
     fubPersonId: String(person.id),
@@ -89,5 +94,35 @@ export function personToHomeowner(person: any): Homeowner | null {
     estimates: [],
     views: [],
   };
+}
+
+/**
+ * Map a FUB person into a row the daily reports can match. Keeps every street,
+ * including out-of-state and blank-ZIP addresses. Returns null only when there
+ * is no street or the email is not a real address.
+ *
+ * Value emails and seller reports still require a Nevada ZIP on the primary
+ * (first) address via `personToHomeowner` / `isEligible`. A recovered ZIP is
+ * used at match time and is not written into `zip`, so a blank ZIP field does
+ * not start mail.
+ */
+export function personForStore(person: any): Homeowner | null {
+  const addresses = personAddresses(person);
+  if (!addresses.length) return null;
+  const email = String(person?.emails?.[0]?.value ?? "");
+  if (eligibilityBucket({ email, zip: "" }) === "invalid-email") return null;
+  return homeownerFrom(person, addresses);
+}
+
+/**
+ * Nevada-eligible homeowner. Seller reports and any caller that must not mail
+ * out of state use this. The returned record still carries every street so a
+ * seller upsert does not wipe the extra addresses.
+ */
+export function personToHomeowner(person: any): Homeowner | null {
+  const stored = personForStore(person);
+  if (!stored) return null;
+  if (!isEligible({ email: stored.email, state: stored.state, zip: stored.zip })) return null;
+  return stored;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

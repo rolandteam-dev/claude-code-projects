@@ -8,7 +8,7 @@
  * is off). Newly listed keeps the #231 link to /admin/listings.
  */
 import assert from "node:assert/strict";
-import { renderSegmentWatchEmail } from "../../src/lib/reports/daily.ts";
+import { renderSegmentWatchEmail, seedRosterForReport } from "../../src/lib/reports/daily.ts";
 import { buildReferralReport } from "../../src/lib/referralWatch/report.ts";
 
 function referralFor(d) {
@@ -27,7 +27,7 @@ const html = renderSegmentWatchEmail({
   lookbackDays: 45,
   newListings: [{ listAgent: "Pat Former", mlsNumber: "1", address: "1 Main", city: "", zip: "", price: 1, date: "", dom: null, buyerAgent: "", status: "Active", contact: { token: "t", firstName: "A", lastName: "B", email: "a@b.com" } }],
   newSolds: [{ listAgent: "Pat Former", buyerAgent: "Sam Buyer", mlsNumber: "2", address: "2 Main", city: "", zip: "", price: 1, date: "", dom: null, status: "Sold", contact: { token: "t2", firstName: "C", lastName: "D", email: "c@d.com" } }],
-  newExpired: [],
+  newExpired: [{ mlsNumber: "9", address: "4131 North Lamont Street", city: "Las Vegas", zip: "89130", listPrice: 1, expiredDate: "2026-12-01", dom: null, lastStatus: "Exp", contact: { token: "pam", firstName: "Pamela", lastName: "Persaud", email: "pam@example.com", fubPersonId: "555" } }],
   matchFormer: (name) => (name === "Pat Former" ? "Pat Former" : null),
   referral: referralFor({
     newListings: [{ listAgent: "Pat Former" }],
@@ -41,7 +41,7 @@ const html = renderSegmentWatchEmail({
 function hrefFor(label) {
   const at = html.indexOf(label);
   assert.ok(at > 0, label);
-  const matches = [...html.slice(0, at).matchAll(/href="([^"]+)"/g)];
+  const matches = [...html.slice(Math.max(0, at - 700), at).matchAll(/href="([^"]+)"/g)];
   assert.ok(matches.length > 0, label);
   return matches[matches.length - 1][1];
 }
@@ -51,6 +51,9 @@ assert.match(hrefFor("Newly listed"), /\/admin\/listings$/);
 assert.match(hrefFor("Closings (your database)"), /\/admin\/closings$/);
 assert.doesNotMatch(hrefFor("Closings (your database)"), /former=1/);
 assert.match(hrefFor("Expired sellers"), /\/admin\/expireds$/);
+assert.match(html, /Pamela Persaud/);
+assert.match(html, /https:\/\/therolandteam1\.followupboss\.com\/2\/people\/view\/555/);
+assert.match(html, /4131 North Lamont Street/);
 
 const buyerOnly = renderSegmentWatchEmail({
   lookbackDays: 45,
@@ -68,5 +71,17 @@ const buyerOnly = renderSegmentWatchEmail({
 });
 const referralAt = buyerOnly.indexOf("Referral watch");
 assert.match(buyerOnly.slice(referralAt, referralAt + 400), />0 new</);
+
+let seedCalls = 0;
+await seedRosterForReport(true, async () => {
+  seedCalls++;
+  return { upserted: 1 };
+});
+assert.equal(seedCalls, 0);
+await seedRosterForReport(false, async () => {
+  seedCalls++;
+  return { upserted: 1 };
+});
+assert.equal(seedCalls, 1);
 
 console.log("ok  segment watch links");
