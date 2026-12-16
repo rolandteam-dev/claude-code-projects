@@ -190,7 +190,9 @@ export default async function ExpiredsPage({
           <p className="mt-4 font-sans text-[0.66rem] text-[var(--color-muted)]">
             The list pulls from the MLS and reads your contacts. The only write is the &ldquo;Tag as Expired&rdquo;
             button, which adds the <code>Expired</code> tag in FUB (idempotent). Matching is by street number + street +
-            ZIP against the {result.indexed.toLocaleString()} most recent homeowner records.
+            ZIP against every stored address for {result.indexed.toLocaleString()} homeowners, including
+            out-of-state contacts. The Las Vegas MLS usually has no listing outside its coverage area, so an
+            out-of-state address matches only when this board actually has the property.
           </p>
         </>
       )}

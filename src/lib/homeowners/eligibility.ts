@@ -1,8 +1,10 @@
 /**
- * Homeowner eligibility — the standing rule for what belongs in the homeowner
- * store: a real, mailable email and a real NEVADA address. Applied at both
- * import paths (bulk cron + real-time webhook) and re-checked at email send
- * time, so out-of-state / junk contacts can neither enter nor be mailed.
+ * Homeowner eligibility — the standing rule for who we MAIL: a real, mailable
+ * email and a real NEVADA address. Re-checked at email send time, so an
+ * out-of-state row stored for the daily reports is not mailed.
+ *
+ * The FUB import (`personForStore`) keeps out-of-state and blank-ZIP contacts
+ * so Segment Watch can match them. This function does not.
  *
  * Location is judged on ZIP FIRST. A Nevada ZIP is 89xxx, using only the first
  * 5 digits (see normalizeZip) so ZIP+4 still counts. A present non-Nevada ZIP

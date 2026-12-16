@@ -16,6 +16,7 @@ import { Resend } from "resend";
 import { homeownerBrand, homeownerFrom } from "@/lib/homeowners/brand";
 import { databaseClosings, databaseNewListings, type IntelMatch } from "@/lib/idx/closings";
 import { expiredMatches, type ExpiredMatch } from "@/lib/idx/expired";
+import { loadHomeownerMatchIndex } from "@/lib/idx/homeownerMatch";
 import { loadFormerMatcher } from "@/lib/idx/referral";
 import { renderReferralWatchBlock } from "@/lib/referralWatch/email";
 import { buildReferralReport, autoReferralEnabled, type ReferralReport } from "@/lib/referralWatch/report";
@@ -57,22 +58,38 @@ export type DailyData = {
   /** diagnostics: how many each MLS query returned, and how many matched the DB */
   pulled: RawCounts;
   matched: RawCounts;
+  /** MLS query failures (status + body snippet). Empty when every page succeeded. */
+  warnings: string[];
 };
+
+/**
+ * The departure roster seed rewrites `updated_at` on every former teammate.
+ * A dry run must not do that. Live sends still seed, and a seed failure does
+ * not block the report.
+ */
+export async function seedRosterForReport(
+  dryRun: boolean,
+  seed: () => Promise<unknown> = ensureDepartureSeed,
+): Promise<void> {
+  if (dryRun) return;
+  try {
+    await seed();
+  } catch {
+    // The report still sends if the roster seed cannot reach Postgres.
+  }
+}
 
 /**
  * Pull a wide window, match to the database, then keep only items not reported
  * before (unless dryRun). Shared by both emails so an item is deduped once.
  */
 export async function gatherDailyData(lookbackDays: number, dryRun = false): Promise<DailyData> {
-  try {
-    await ensureDepartureSeed();
-  } catch {
-    // The report still sends if the roster seed cannot reach Postgres.
-  }
+  await seedRosterForReport(dryRun);
+  const index = await loadHomeownerMatchIndex();
   const [listings, solds, expired, matchFormer, alerts, propertyRefs, roster, highIntent] = await Promise.all([
-    databaseNewListings(lookbackDays),
-    databaseClosings(lookbackDays),
-    expiredMatches(lookbackDays),
+    databaseNewListings(lookbackDays, index),
+    databaseClosings(lookbackDays, index),
+    expiredMatches(lookbackDays, index),
     loadFormerMatcher(),
     listOpenAlerts().catch(() => []),
     listAlertPropertyRefs().catch(() => []),
@@ -123,6 +140,11 @@ export async function gatherDailyData(lookbackDays: number, dryRun = false): Pro
       solds: solds.ok ? solds.matched.length : 0,
       expired: expired.ok ? expired.matched.length : 0,
     },
+    warnings: [
+      ...(listings.ok ? listings.warnings : [`listings: ${listings.reason}${listings.detail ? ` ${listings.detail}` : ""}`]),
+      ...(solds.ok ? solds.warnings : [`solds: ${solds.reason}${solds.detail ? ` ${solds.detail}` : ""}`]),
+      ...(expired.ok ? expired.warnings : [`expired: ${expired.reason}${expired.detail ? ` ${expired.detail}` : ""}`]),
+    ],
   };
 }
 
@@ -167,6 +189,25 @@ export function renderPropertyIntelEmail(d: DailyData): string {
 
 // ---------------------------------------------------------------- Segment Watch
 
+type NamedRow = {
+  address: string;
+  city?: string;
+  zip?: string;
+  contact: { firstName: string; lastName: string; token: string; fubPersonId?: string };
+};
+
+function contactLines(rows: NamedRow[]): string {
+  if (!rows.length) return "";
+  return rows
+    .map((m) => {
+      const name = [m.contact.firstName, m.contact.lastName].filter(Boolean).join(" ") || "Unnamed contact";
+      const link = fubLink(m.contact.fubPersonId) || `${adminBase()}/dashboard/${encodeURIComponent(m.contact.token)}`;
+      const place = [m.address, [m.city, m.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+      return `<div style="font-size:13px;margin-top:6px;"><a href="${esc(link)}" style="color:#8a6d2b;font-weight:600;text-decoration:none;">${esc(name)}</a>${place ? `<span style="color:#6a6f76;"> · ${esc(place)}</span>` : ""}</div>`;
+    })
+    .join("");
+}
+
 export function renderSegmentWatchEmail(d: DailyData): string {
   const base = adminBase();
   const sub = (process.env.FUB_ACCOUNT_SUBDOMAIN || "therolandteam1").trim();
@@ -182,18 +223,21 @@ export function renderSegmentWatchEmail(d: DailyData): string {
     href: `${base}/admin/high-intent`,
     fubSubdomain: sub,
   });
-  const segments = [
-    { label: "Expired sellers (in your database)", count: d.newExpired.length, href: `${base}/admin/expireds` },
-    { label: "Closings (your database)", count: d.newSolds.length, href: `${base}/admin/closings` },
-    { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/listings` },
+  const segments: { label: string; count: number; href: string; rows: NamedRow[] }[] = [
+    { label: "Expired sellers (in your database)", count: d.newExpired.length, href: `${base}/admin/expireds`, rows: d.newExpired },
+    { label: "Closings (your database)", count: d.newSolds.length, href: `${base}/admin/closings`, rows: d.newSolds },
+    { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/listings`, rows: d.newListings },
   ];
   const rows = segments
     .map(
       (s) => `
-      <a href="${s.href}" style="display:block;text-decoration:none;background:#fafafb;border:1px solid #d5d8de;border-radius:8px;padding:16px;margin-top:12px;">
-        <div style="font-size:15px;font-weight:600;color:#3f3d56;">${esc(s.label)}</div>
-        <div style="font-size:28px;font-weight:600;color:${s.count > 0 ? "#8a6d2b" : "#9aa0a6"};margin-top:2px;">${s.count} new</div>
-      </a>`,
+      <div style="background:#fafafb;border:1px solid #d5d8de;border-radius:8px;padding:16px;margin-top:12px;">
+        <a href="${s.href}" style="display:block;text-decoration:none;">
+          <div style="font-size:15px;font-weight:600;color:#3f3d56;">${esc(s.label)}</div>
+          <div style="font-size:28px;font-weight:600;color:${s.count > 0 ? "#8a6d2b" : "#9aa0a6"};margin-top:2px;">${s.count} new</div>
+        </a>
+        ${contactLines(s.rows)}
+      </div>`,
     )
     .join("");
   return shell(
@@ -221,7 +265,16 @@ export function dailyCounts(d: DailyData) {
     // from "nothing in the DB overlapped" (pulled > 0, matched 0).
     pulled: d.pulled,
     matched: d.matched,
+    warnings: d.warnings ?? [],
   };
+}
+
+/** One log line per section for the scheduled (and manual) run. */
+export function logDailyReportCounts(mode: string, d: DailyData): void {
+  console.log(
+    `[daily-reports] ${mode} pulled listings=${d.pulled.listings} solds=${d.pulled.solds} expired=${d.pulled.expired} matched listings=${d.matched.listings} solds=${d.matched.solds} expired=${d.matched.expired} new listings=${d.newListings.length} solds=${d.newSolds.length} expired=${d.newExpired.length} highIntent=${d.highIntent?.length ?? 0} referral=${d.referral.cardCount}`,
+  );
+  for (const warning of d.warnings ?? []) console.error(`[daily-reports] ${warning}`);
 }
 
 // ---------------------------------------------------------------- shell + send

@@ -25,6 +25,29 @@ export type EstimatePoint = {
   high?: number;
 };
 
+/** One street from Follow Up Boss. Reports match every entry, not only the first. */
+export type HomeownerAddress = {
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+};
+
+/** Light row for daily-report address matching. No estimates or view history. */
+export type HomeownerMatchRow = {
+  token: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+  fubPersonId?: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+  addresses: HomeownerAddress[];
+};
+
 export type Homeowner = {
   id: string;
   /** opaque, unguessable token used in the dashboard URL */
@@ -37,6 +60,12 @@ export type Homeowner = {
   city: string;
   state: string;
   zip: string;
+  /**
+   * Every street on the Follow Up Boss contact. Empty on older rows and on
+   * web-form ingests — matching then uses `address`. The first entry is copied
+   * into address/city/state/zip and stays the dashboard home.
+   */
+  addresses?: HomeownerAddress[];
   beds?: number;
   baths?: number;
   sqft?: number;
@@ -104,6 +133,11 @@ export interface HomeownerStore {
   getByToken(token: string): Promise<Homeowner | null>;
   /** Most-recently-updated homeowners, optionally capped (for large databases). */
   list(limit?: number): Promise<Homeowner[]>;
+  /**
+   * Every homeowner, light columns only, for report matching. Includes
+   * out-of-state rows. Pages the whole table — no "most recent N" cap.
+   */
+  listMatchRows(): Promise<HomeownerMatchRow[]>;
   /** Total tracked homeowners. */
   count(): Promise<number>;
   /** Exact pipeline aggregates over every record (light columns only). */
@@ -344,6 +378,25 @@ const memoryStore: HomeownerStore = {
     const all = [...mem.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     return limit ? all.slice(0, limit) : all;
   },
+  async listMatchRows() {
+    return [...mem.values()].map((h) => ({
+      token: h.token,
+      firstName: h.firstName,
+      lastName: h.lastName,
+      email: h.email,
+      phone: h.phone,
+      fubPersonId: h.fubPersonId,
+      address: h.address,
+      city: h.city,
+      state: h.state,
+      zip: h.zip,
+      addresses: h.addresses?.length
+        ? h.addresses
+        : h.address
+          ? [{ street: h.address, city: h.city, state: h.state, zip: h.zip }]
+          : [],
+    }));
+  },
   async count() {
     return mem.size;
   },
@@ -383,7 +436,13 @@ const memoryStore: HomeownerStore = {
     return n;
   },
   async upsert(h) {
-    mem.set(h.token, { ...h, zip: storedZip(h.zip), updatedAt: now() });
+    const prev = mem.get(h.token);
+    mem.set(h.token, {
+      ...h,
+      zip: storedZip(h.zip),
+      addresses: h.addresses?.length ? h.addresses : prev?.addresses,
+      updatedAt: now(),
+    });
     return mem.get(h.token)!;
   },
   async upsertContacts(records) {
@@ -393,6 +452,7 @@ const memoryStore: HomeownerStore = {
       mem.set(h.token, {
         ...h,
         zip: storedZip(h.zip),
+        addresses: h.addresses?.length ? h.addresses : existing?.addresses,
         // Preserve engagement + subscription history across re-imports.
         estimates: existing?.estimates ?? h.estimates,
         views: existing?.views ?? h.views,

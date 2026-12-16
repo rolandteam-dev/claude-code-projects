@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { homeownerStore, type Homeowner } from "@/lib/homeowners/store";
-import { FUB_BASE, fubHeaders, personToHomeowner } from "@/lib/homeowners/fubMap";
+import { FUB_BASE, fubHeaders, personForStore } from "@/lib/homeowners/fubMap";
 import { isSellerCandidate, maxPerRun, maybeSendSellerReport } from "@/lib/homeowners/sellerAuto";
 
 export const runtime = "nodejs";
@@ -91,7 +91,7 @@ async function handle(req: Request) {
         continue;
       }
       const person = await res.json();
-      const record = personToHomeowner(person);
+      const record = personForStore(person);
       if (record) batch.push(record);
       else missing++;
       // Seller tag + address → send the home report (never fails the webhook).

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { homeownerStore, type Homeowner } from "@/lib/homeowners/store";
-import { FUB_BASE, fubHeaders, personToHomeowner } from "@/lib/homeowners/fubMap";
+import { FUB_BASE, fubHeaders, personForStore } from "@/lib/homeowners/fubMap";
 import { isSellerCandidate, maxPerRun, maybeSendSellerReport } from "@/lib/homeowners/sellerAuto";
 
 export const runtime = "nodejs";
@@ -8,9 +8,11 @@ export const maxDuration = 60;
 
 /**
  * Near-real-time FUB sync (no webhook, no system key needed). Pulls the most
- * recently updated Follow Up Boss contacts and upserts any with a home address
- * so brand-new leads land in the homeowner store within the poll interval. This
- * is the safety net for the instant webhook (which needs a FUB system key): it
+ * recently updated Follow Up Boss contacts and upserts any with a street
+ * address — every street, including out of state — so they land in the
+ * homeowner store within the poll interval. Value emails still require a
+ * Nevada ZIP on the first address. This is the safety net for the instant
+ * webhook (which needs a FUB system key): it
  * uses the same read access the weekly bulk import already uses.
  *
  * Only scans the top few pages sorted by most-recent update — cheap to run
@@ -81,7 +83,7 @@ export async function GET(req: Request) {
           if (!newestUpdated || upd > newestUpdated) newestUpdated = upd;
           if (!oldestUpdated || upd < oldestUpdated) oldestUpdated = upd;
         }
-        const record = personToHomeowner(person);
+        const record = personForStore(person);
         if (record) batch.push(record);
         else skipped++;
         // New seller leads (Seller tag + address) get the home report.

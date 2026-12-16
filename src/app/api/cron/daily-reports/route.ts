@@ -3,6 +3,7 @@ import { markAlertsEmailed } from "@/lib/referralWatch/store";
 import {
   gatherDailyData,
   dailyCounts,
+  logDailyReportCounts,
   renderPropertyIntelEmail,
   renderSegmentWatchEmail,
   sendReportEmail,
@@ -52,7 +53,9 @@ export async function GET(req: Request) {
 
   // Gather once (dedup shared across both emails). dryRun does not mark items seen.
   const data = await gatherDailyData(windowDays, dryRun);
-  const out: Record<string, unknown> = { ok: true, mode: dryRun ? "dry-run" : "send", ...dailyCounts(data) };
+  const mode = dryRun ? "dry-run" : "send";
+  logDailyReportCounts(mode, data);
+  const out: Record<string, unknown> = { ok: true, mode, ...dailyCounts(data) };
 
   if (!dryRun) {
     const stamp = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
