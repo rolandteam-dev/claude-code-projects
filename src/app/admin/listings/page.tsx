@@ -3,6 +3,7 @@ import { databaseNewListings } from "@/lib/idx/closings";
 import { loadFormerMatcher } from "@/lib/idx/referral";
 import { dashboardUrl } from "@/lib/homeowners/brand";
 import { AdminLogin } from "@/components/AdminLogin";
+import { adminNavQuery, checkAdminAccess } from "@/lib/reports/adminLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -22,9 +23,10 @@ function fubLink(fubPersonId?: string): string | null {
 export default async function NewListingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string; days?: string }>;
+  searchParams: Promise<{ key?: string; link?: string; days?: string }>;
 }) {
-  const { key, days } = await searchParams;
+  const { key, link, days } = await searchParams;
+  const access = checkAdminAccess("/admin/listings", { key, link });
   const expected = process.env.ADMIN_TOKEN;
 
   if (!expected) {
@@ -37,7 +39,7 @@ export default async function NewListingsPage({
       </div>
     );
   }
-  if (key !== expected) {
+  if (!access.ok) {
     return <AdminLogin title="New listings" submitLabel="Open new listings" />;
   }
 
@@ -59,7 +61,7 @@ export default async function NewListingsPage({
         {[7, 14, 30].map((d) => (
           <a
             key={d}
-            href={`?key=${encodeURIComponent(key)}&days=${d}`}
+            href={adminNavQuery(access, { days: String(d) })}
             className="ml-2 font-semibold text-[var(--color-gold)] underline-offset-2 hover:underline"
           >
             {d}d

@@ -3,6 +3,7 @@ import { databaseClosings } from "@/lib/idx/closings";
 import { loadFormerMatcher } from "@/lib/idx/referral";
 import { dashboardUrl } from "@/lib/homeowners/brand";
 import { AdminLogin } from "@/components/AdminLogin";
+import { adminNavQuery, checkAdminAccess } from "@/lib/reports/adminLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -22,9 +23,10 @@ function fubLink(fubPersonId?: string): string | null {
 export default async function ClosingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string; days?: string; former?: string }>;
+  searchParams: Promise<{ key?: string; link?: string; days?: string; former?: string }>;
 }) {
-  const { key, days, former } = await searchParams;
+  const { key, link, days, former } = await searchParams;
+  const access = checkAdminAccess("/admin/closings", { key, link });
   const formerOnly = former === "1";
   const expected = process.env.ADMIN_TOKEN;
 
@@ -38,7 +40,7 @@ export default async function ClosingsPage({
       </div>
     );
   }
-  if (key !== expected) {
+  if (!access.ok) {
     return <AdminLogin title="Closings" submitLabel="Open Closings" />;
   }
 
@@ -70,7 +72,7 @@ export default async function ClosingsPage({
         {[14, 30, 90].map((d) => (
           <a
             key={d}
-            href={`?key=${encodeURIComponent(key)}&days=${d}${formerOnly ? "&former=1" : ""}`}
+            href={adminNavQuery(access, formerOnly ? { days: String(d), former: "1" } : { days: String(d) })}
             className="ml-2 font-semibold text-[var(--color-gold)] underline-offset-2 hover:underline"
           >
             {d}d

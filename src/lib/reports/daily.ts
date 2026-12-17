@@ -24,6 +24,7 @@ import { listAlertPropertyRefs, listOpenAlerts } from "@/lib/referralWatch/store
 import { ensureDepartureSeed, formerRoster } from "@/lib/team/roster";
 import { loadHighIntent, renderHighIntentBlock, type HighIntentPerson } from "./highIntent";
 import { filterNew } from "./seen";
+import { adminEmailUrl } from "./adminLink";
 
 type Matcher = (name: string) => string | null;
 
@@ -212,7 +213,7 @@ export function renderSegmentWatchEmail(d: DailyData): string {
   const base = adminBase();
   const sub = (process.env.FUB_ACCOUNT_SUBDOMAIN || "therolandteam1").trim();
   const referral = renderReferralWatchBlock({
-    href: `${base}/admin/referral-watch`,
+    href: adminEmailUrl(base, "/admin/referral-watch"),
     cardCount: d.referral.cardCount,
     openCount: d.referral.openCount,
     ingested: d.referral.ingested,
@@ -220,13 +221,13 @@ export function renderSegmentWatchEmail(d: DailyData): string {
     fubSubdomain: sub,
   });
   const highIntent = renderHighIntentBlock(d.highIntent ?? [], {
-    href: `${base}/admin/high-intent`,
+    href: adminEmailUrl(base, "/admin/high-intent"),
     fubSubdomain: sub,
   });
   const segments: { label: string; count: number; href: string; rows: NamedRow[] }[] = [
-    { label: "Expired sellers (in your database)", count: d.newExpired.length, href: `${base}/admin/expireds`, rows: d.newExpired },
-    { label: "Closings (your database)", count: d.newSolds.length, href: `${base}/admin/closings`, rows: d.newSolds },
-    { label: "Newly listed (your database)", count: d.newListings.length, href: `${base}/admin/listings`, rows: d.newListings },
+    { label: "Expired sellers (in your database)", count: d.newExpired.length, href: adminEmailUrl(base, "/admin/expireds"), rows: d.newExpired },
+    { label: "Closings (your database)", count: d.newSolds.length, href: adminEmailUrl(base, "/admin/closings"), rows: d.newSolds },
+    { label: "Newly listed (your database)", count: d.newListings.length, href: adminEmailUrl(base, "/admin/listings"), rows: d.newListings },
   ];
   const rows = segments
     .map(
