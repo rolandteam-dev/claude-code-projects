@@ -30,9 +30,11 @@ it is in one of them, is not in a pond, and survives the exclusions in §3.
 *Confirmed* (names, ids and the six-list membership from the rule screens; the id-to-name pairing
 was never stated, which cannot change any classification). Every other stage — Appointment Set,
 Met with Customer, Showing Homes, Submitting Offers, Listing Agreement, Active Listing, Under
-Contract, Closed, Sphere, Trash, Bad Number, and so on — is **not audited**: Battr had a
+Contract, Closed, Sphere, Trash, Bad Number, and so on — is **not audited** by these six lists: Battr had a
 report-only list for the live stages ("Current & Upcoming Clients") that measured them and
-acted on nothing. Nurture with **no timeframe** is likewise report-only ("CLEAN UP", 15 / 30 days).
+acted on nothing. Nurture with **no timeframe** is likewise report-only ("CLEAN UP", 15 / 30 days)
+for Team Agents. Company-provided leads in those stages, or in Nurture / Spoke with Customer
+with no timeframe, **assigned to an SOI agent** are the exception in §8e.
 
 ## 2. At risk and neglected — days since the last agent touch
 
@@ -163,7 +165,9 @@ Defined in `scripts/battr/lists.mjs`, switched on only by `rules.profile = "exte
 Lead/Attempted over 10 days at **5 / 8**; Spoke with Customer without a timeframe **7 / 10**;
 Appointment Set **5 / 8** (4 / 7 and live since 10 Dec — see §8), Met with Customer **5 / 8**, Showing Homes **3 / 6**; Submitting Offers
 **2 / never** (Met with Customer onward are nudge-and-escalate since 10 Dec — see §8); Nurture without a timeframe **30 / 33**; NOCONTACT leads moved to Missed
-Opportunities. Nothing there is deleted; it waits for the parity check to pass.
+Opportunities. Nothing there is deleted; it waits for the parity check to pass. Switching the
+profile to `extended` is separate from §8e, which already sweeps SOI agents' company-provided
+no-timeframe and live-stage leads on the battr profile. Team Agents are not on that path.
 
 ## 7. A warning is only good for the stretch of silence it was issued in
 
@@ -207,6 +211,10 @@ escalation digest.
 
 ### 8c. Live-stage clients: nudge, then escalate — never swept (`escalationStages`)
 
+This is the rule for **Team Agents** and anyone who is not one of the ten SOI agents.
+Company-provided leads in these stages assigned to an SOI agent are nudged and swept
+instead (§8e). Closed stays report-only for both.
+
 | Stage | At risk (agent nudged) | Escalated (and already warned) |
 | --- | --- | --- |
 | Met with Customer | > 5 days | > 8 days |
@@ -233,4 +241,51 @@ the digest only after it has been warned, so the backlog reaches Robby gradually
 
 Nothing in 8b–8c acts before this Pacific audit day: until then the report shows a preview and no
 live-stage lead is nudged, swept or escalated. Change the date (or set `null`) to move it. The
-upcoming task / appointment hold (8a) applies from the first run.
+upcoming task / appointment hold (8a) applies from the first run. §8e is not gated on this date.
+
+### 8e. SOI agents only: no-timeframe and live stages are swept (`soiNoTimeframe`, `soiLiveStages`)
+
+Company-provided leads **assigned to an SOI agent** — Angel Angelov, Nicole Miller, Kate Frihse,
+Liza Rivera, Lynda Hwang, Susette Hein, Karen Lakes, Jamie Zahorobsky, Tamika Rutledge, Tamyra
+Roberts (`rules.soiAgents`). A relationship source (SOI, Sphere, Past Client, Referral, and the
+rest of the never-swept bucket) is still excluded. Team Agents are not on these clocks.
+
+| Population | At risk (agent nudged) | Neglected (sweepable, and already warned) |
+| --- | --- | --- |
+| Nurture or Spoke with Customer, timeframe blank or `No Plans` | > 30 days | > 33 days |
+| `B - Warm 3-6 Months`, `Renter - future buyer` — any timeframe | > 30 days | > 33 days |
+| Met with Customer, Showing Homes, Submitting Offers, Listing Agreement, Active Listing, Under Contract | > 7 days | > 10 days |
+
+`B - Warm 3-6 Months` and `Renter - future buyer` share the no-timeframe nudge batch
+(`maxSoiNoTimeframeNudgesPerNight`, 50). They are matched on the stage name alone, so a
+timeframe does not keep them off the clock.
+
+**Not on either clock, for SOI agents or anyone else:** `Sphere`, `Commercial`, `Referred Out`,
+`Bad Number`, `Recruiting`, and `Closed`. None of those stages is nudged or swept by this rule.
+`Sphere` stays on the report-only "💛 Sphere & Past Clients" list. `Commercial` and `Recruiting`
+also stay in the never-swept **source** bucket when that is how the lead is tagged.
+Appointment Set is unchanged (swept with the team lists at 4 / 7).
+A Nurture or Spoke lead that **has** a timeframe stays on that timeframe's list for every agent,
+SOI included. A Team Agent's lead in `B - Warm 3-6 Months` or `Renter - future buyer` is
+unchanged: these clocks do not apply to them.
+
+After the neglected line, the **normal sweep rules** apply: the warn-first stamp, the 3-day
+warning grace, an upcoming task or appointment holds the lead, Tuesday–Friday only, DNC-tagged
+leads go to **Missed Opportunities**, everyone else goes to Money Time or Shark Tank by lead
+age, and the caps still bind (30 per run, 10 per agent, 25 per pond, most overdue first).
+These leads are not escalated to Robby Mendoza.
+
+**Nudges are batched so this does not freeze or crowd the other warnings.** About 476 SOI
+no-timeframe leads and 27 SOI live-stage leads would sit over `maxNudgeBacklog` (400) if they
+joined the team-list queue, and that ceiling sends nothing. They do not join it.
+
+- SOI live-stage nudges: their own batch of **25** a night (`maxSoiLiveNudgesPerNight`), most overdue first. They do not take slots from the team live-stage batch of 25.
+- SOI no-timeframe nudges: their own batch of **50** a night (`maxSoiNoTimeframeNudgesPerNight`), most overdue first, planned after the live-stage SOI batch so the 7-day clock is not stuck behind the 30-day backlog.
+- The **10-per-agent** cap is shared with team-list nudges and team live-stage nudges, and those are reserved first. One agent still gets at most 10 new warnings a night, so the email does not grow an extra list on top of the team warnings. Leads still waiting for a warning are left out of that night's email.
+
+Sweeps are not a separate budget. Once a lead has been warned and the grace has passed, it
+joins the same 30-a-night sweep, most overdue measured against its own line (a 34-day nurture
+is only a few days past 30, so it does not jump a hot lead). Because nothing is sweepable
+until it has been nudged, the sweepable set grows with the nudge drip rather than all at once.
+A lead that already carries a current warning stamp can be sweepable on the first night and
+then waits its turn under the caps.

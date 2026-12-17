@@ -708,6 +708,55 @@ export const rules = {
     `This client is going quiet - reach out and keep them going! 🙌\n\n` +
     `${lead.daysSinceTouch ?? "Several"} days with no outreach. Stage: ${lead.stage || "unknown"}. Source: ${lead.source || "unknown"}.`,
 
+  // ------------------------------------------------ SOI agents only (company-provided leads)
+  /**
+   * SOI agents only. Team Agents and anyone not in `soiAgents` are unchanged:
+   * live stages stay on `escalationStages` (nudge, then escalate, never sweep)
+   * and no-timeframe Nurture / Spoke stays report-only or unaudited.
+   *
+   * Nurture or Spoke with Customer with no timeframe (blank or "No Plans"), and
+   * the stages in `alsoStages` (B - Warm 3-6 Months and Renter - future buyer,
+   * any timeframe): nudge after more than 30 quiet days, sweep after more than
+   * 33 and already warned. Sphere, Commercial, Referred Out, Bad Number,
+   * Recruiting and Closed are not in either set. Live stages below:
+   * nudge after more than 7, sweep after more than 10 and already warned.
+   * Then the normal sweep rules
+   * (task/appointment hold, warning grace, DNC → Missed Opportunities, age
+   * ponds, nightly caps). See scripts/battr/soi-rules.mjs.
+   *
+   * Nudges are separate batches so the ~476 no-timeframe leads cannot trip
+   * `maxNudgeBacklog` (400) and freeze every other nudge. The 10-per-agent cap
+   * is shared with team-list and team live-stage nudges, and team nudges are
+   * planned first, so these batches cannot crowd an agent's other warnings out
+   * or add an 11th line to the email. Live-stage SOI nudges have their own
+   * batch too, so the 27 of them are not stuck behind the no-timeframe backlog
+   * and do not take slots from the team live-stage batch of 25.
+   */
+  soiNoTimeframe: {
+    stages: ["Nurture", "Spoke with Customer"],
+    /**
+     * Same 30/33 clock, matched on stage alone (a timeframe does not keep them
+     * off it). Sphere, Commercial, Referred Out, Bad Number, Recruiting and
+     * Closed are deliberately absent.
+     */
+    alsoStages: ["B - Warm 3-6 Months", "Renter - future buyer"],
+    atRiskDays: 30,
+    neglectedDays: 33,
+  },
+  soiLiveStages: {
+    stages: ["Met with Customer", "Showing Homes", "Submitting Offers", "Listing Agreement", "Active Listing", "Under Contract"],
+    atRiskDays: 7,
+    neglectedDays: 10,
+  },
+  /** Own nightly batch for SOI live-stage nudges. Most overdue first. */
+  maxSoiLiveNudgesPerNight: 25,
+  /**
+   * Own nightly batch for SOI no-timeframe nudges. Most overdue first.
+   * 50 matches the team-list nightly batch. With the shared 10-per-agent cap,
+   * one agent still gets at most 10 new warnings a night across every batch.
+   */
+  maxSoiNoTimeframeNudgesPerNight: 50,
+
   // ------------------------------------------------------------------ behavior
   /**
    * Superseded by `inboundCountsAsTouch`. It used to run the at-risk clock at
