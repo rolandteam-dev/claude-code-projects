@@ -377,17 +377,54 @@ export function listingSideMlsMatches(
   return out;
 }
 
+export type LegacyNameMatch = {
+  agentName: string;
+  address: string;
+  city: string;
+  zip: string;
+  closeDate: string;
+  mlsId: string;
+};
+
+/**
+ * Ungated list-agent name hits, minus properties that already have a finding.
+ * These rows are what the Referral watch card counts when the auto flag is off,
+ * so the email can list the same deals the number includes.
+ */
+export function legacyListAgentMatches(
+  rows: Array<{
+    mlsNumber?: string;
+    address?: string;
+    city?: string;
+    zip?: string;
+    closeDate?: string;
+    listAgent?: string;
+  }>,
+  matchName: (agentName: string) => string | null,
+  suppressed: Set<string>,
+): LegacyNameMatch[] {
+  const out: LegacyNameMatch[] = [];
+  for (const row of rows) {
+    const agentName = matchName(row.listAgent || "");
+    if (!agentName) continue;
+    if (isSuppressed({ mlsId: row.mlsNumber, address: row.address }, suppressed)) continue;
+    out.push({
+      agentName,
+      address: row.address || "",
+      city: row.city || "",
+      zip: row.zip || "",
+      closeDate: row.closeDate || "",
+      mlsId: row.mlsNumber || "",
+    });
+  }
+  return out;
+}
+
 /** Ungated list-agent name hits, minus properties that already have a finding. */
 export function legacyListAgentCount(
   rows: Array<{ mlsNumber?: string; address?: string; listAgent?: string }>,
   matchName: (agentName: string) => string | null,
   suppressed: Set<string>,
 ): number {
-  let count = 0;
-  for (const row of rows) {
-    if (!matchName(row.listAgent || "")) continue;
-    if (isSuppressed({ mlsId: row.mlsNumber, address: row.address }, suppressed)) continue;
-    count += 1;
-  }
-  return count;
+  return legacyListAgentMatches(rows, matchName, suppressed).length;
 }

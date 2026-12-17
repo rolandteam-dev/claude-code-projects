@@ -22,6 +22,7 @@ import { renderReferralWatchBlock } from "@/lib/referralWatch/email";
 import { buildReferralReport, autoReferralEnabled, type ReferralReport } from "@/lib/referralWatch/report";
 import { listAlertPropertyRefs, listOpenAlerts } from "@/lib/referralWatch/store";
 import { ensureDepartureSeed, formerRoster } from "@/lib/team/roster";
+import { emptyFelloStats, type FelloPullStats } from "./felloIntent";
 import { loadHighIntent, renderHighIntentBlock, type HighIntentPerson } from "./highIntent";
 import { filterNew } from "./seen";
 import { adminEmailUrl } from "./adminLink";
@@ -54,6 +55,7 @@ export type DailyData = {
   newSolds: IntelMatch[];
   newExpired: ExpiredMatch[];
   highIntent: HighIntentPerson[];
+  fello: FelloPullStats;
   matchFormer: Matcher;
   referral: ReferralReport;
   /** diagnostics: how many each MLS query returned, and how many matched the DB */
@@ -87,6 +89,7 @@ export async function seedRosterForReport(
 export async function gatherDailyData(lookbackDays: number, dryRun = false): Promise<DailyData> {
   await seedRosterForReport(dryRun);
   const index = await loadHomeownerMatchIndex();
+  let fello = emptyFelloStats();
   const [listings, solds, expired, matchFormer, alerts, propertyRefs, roster, highIntent] = await Promise.all([
     databaseNewListings(lookbackDays, index),
     databaseClosings(lookbackDays, index),
@@ -95,7 +98,13 @@ export async function gatherDailyData(lookbackDays: number, dryRun = false): Pro
     listOpenAlerts().catch(() => []),
     listAlertPropertyRefs().catch(() => []),
     formerRoster().catch(() => []),
-    loadHighIntent({ lookbackDays, dryRun }).catch(() => [] as HighIntentPerson[]),
+    loadHighIntent({
+      lookbackDays,
+      dryRun,
+      onFello: (stats) => {
+        fello = stats;
+      },
+    }).catch(() => [] as HighIntentPerson[]),
   ]);
   const [newListings, newSolds, newExpired] = await Promise.all([
     filterNew("listed", listings.ok ? listings.matched : [], { dryRun }),
@@ -108,6 +117,7 @@ export async function gatherDailyData(lookbackDays: number, dryRun = false): Pro
     newSolds,
     newExpired,
     highIntent,
+    fello,
     matchFormer,
     referral: buildReferralReport({
       autoEnabled: autoReferralEnabled(),
@@ -218,6 +228,7 @@ export function renderSegmentWatchEmail(d: DailyData): string {
     openCount: d.referral.openCount,
     ingested: d.referral.ingested,
     mlsListing: d.referral.mlsListing,
+    legacyNameMatches: d.referral.legacyNameMatches,
     fubSubdomain: sub,
   });
   const highIntent = renderHighIntentBlock(d.highIntent ?? [], {
@@ -256,6 +267,9 @@ export function dailyCounts(d: DailyData) {
     newSolds: d.newSolds.length,
     newExpired: d.newExpired.length,
     highIntentSellers: d.highIntent?.length ?? 0,
+    felloPulled: d.fello?.pulled ?? 0,
+    felloMatched: d.fello?.matched ?? 0,
+    felloInserted: d.fello?.inserted ?? 0,
     referralWatch: d.referral.cardCount,
     referralIngestedNew: d.referral.ingested.length,
     referralOpen: d.referral.openCount,
@@ -273,7 +287,7 @@ export function dailyCounts(d: DailyData) {
 /** One log line per section for the scheduled (and manual) run. */
 export function logDailyReportCounts(mode: string, d: DailyData): void {
   console.log(
-    `[daily-reports] ${mode} pulled listings=${d.pulled.listings} solds=${d.pulled.solds} expired=${d.pulled.expired} matched listings=${d.matched.listings} solds=${d.matched.solds} expired=${d.matched.expired} new listings=${d.newListings.length} solds=${d.newSolds.length} expired=${d.newExpired.length} highIntent=${d.highIntent?.length ?? 0} referral=${d.referral.cardCount}`,
+    `[daily-reports] ${mode} pulled listings=${d.pulled.listings} solds=${d.pulled.solds} expired=${d.pulled.expired} matched listings=${d.matched.listings} solds=${d.matched.solds} expired=${d.matched.expired} new listings=${d.newListings.length} solds=${d.newSolds.length} expired=${d.newExpired.length} highIntent=${d.highIntent?.length ?? 0} fello pulled=${d.fello?.pulled ?? 0} matched=${d.fello?.matched ?? 0} inserted=${d.fello?.inserted ?? 0} referral=${d.referral.cardCount}`,
   );
   for (const warning of d.warnings ?? []) console.error(`[daily-reports] ${warning}`);
 }

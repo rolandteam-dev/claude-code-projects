@@ -32,6 +32,11 @@ export type IntentDraft = {
   state?: string;
   zip?: string;
   assignedAgent?: string;
+  /**
+   * Stable identity for this ask. Fello passes `fello:<Follow Up Boss event id>`
+   * so the same event is never a second row. Omit it and the Pacific-day key is used.
+   */
+  dedupeKey?: string;
 };
 
 export type StoredIntent = {
@@ -133,11 +138,11 @@ function blank(value: string | undefined): string {
   return (value ?? "").trim();
 }
 
-/** Remember one ask. Same person + action + channel + Pacific day updates the time in place. */
+/** Remember one ask. Same person + action + channel + Pacific day updates the time in place. Returns true when a new row was stored. */
 export async function recordHomeownerIntent(
   draft: IntentDraft,
   deps?: { lookupAgent?: LookupAgent },
-): Promise<void> {
+): Promise<boolean> {
   try {
     const occurredAt = draft.occurredAt?.trim() || new Date().toISOString();
     let matched: Awaited<ReturnType<ReturnType<typeof homeownerStore>["matchHomeowner"]>> = null;
@@ -155,8 +160,9 @@ export async function recordHomeownerIntent(
     const phone = blank(matched?.phone) || blank(draft.phone);
     const fubPersonId = blank(matched?.fubPersonId) || blank(draft.fubPersonId);
     const groupKey = intentGroupKey({ email, token, fubPersonId, phone });
-    if (!groupKey) return;
-    const dedupeKey = intentDedupeKey(draft.action, groupKey, draft.channel, occurredAt);
+    if (!groupKey) return false;
+    const explicitKey = draft.dedupeKey?.trim() || "";
+    const dedupeKey = explicitKey || intentDedupeKey(draft.action, groupKey, draft.channel, occurredAt);
     let assignedAgent = blank(draft.assignedAgent);
     if (!assignedAgent) {
       const lookup = deps?.lookupAgent ?? defaultLookup;
@@ -181,14 +187,33 @@ export async function recordHomeownerIntent(
     };
     if (!hasDb()) {
       const existing = mem.find((item) => item.dedupeKey === row.dedupeKey);
-      if (!existing) mem.push(row);
-      else if (Date.parse(row.occurredAt) >= Date.parse(existing.occurredAt)) {
+      if (!existing) {
+        mem.push(row);
+        return true;
+      }
+      if (explicitKey) return false;
+      if (Date.parse(row.occurredAt) >= Date.parse(existing.occurredAt)) {
         if (!row.assignedAgent) row.assignedAgent = existing.assignedAgent;
         Object.assign(existing, row);
       }
-      return;
+      return false;
     }
     await ensureSchema();
+    if (explicitKey) {
+      const inserted = await sql()`
+        INSERT INTO homeowner_intent_events (
+          dedupe_key, action, channel, occurred_at, token, email, phone, fub_person_id,
+          first_name, last_name, address, city, state, zip, assigned_agent
+        ) VALUES (
+          ${row.dedupeKey}, ${row.action}, ${row.channel}, ${row.occurredAt}, ${row.token},
+          ${row.email}, ${row.phone}, ${row.fubPersonId}, ${row.firstName}, ${row.lastName},
+          ${row.address}, ${row.city}, ${row.state}, ${row.zip}, ${row.assignedAgent}
+        )
+        ON CONFLICT (dedupe_key) DO NOTHING
+        RETURNING dedupe_key
+      `;
+      return inserted.length > 0;
+    }
     await sql()`
       INSERT INTO homeowner_intent_events (
         dedupe_key, action, channel, occurred_at, token, email, phone, fub_person_id,
@@ -210,8 +235,10 @@ export async function recordHomeownerIntent(
         state = COALESCE(NULLIF(EXCLUDED.state, ''), homeowner_intent_events.state),
         zip = COALESCE(NULLIF(EXCLUDED.zip, ''), homeowner_intent_events.zip)
     `;
+    return true;
   } catch {
     // The form already succeeded. Losing the log line is better than a 500.
+    return false;
   }
 }
 
