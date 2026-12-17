@@ -27,11 +27,20 @@ function errMsg(e: unknown): string {
   }
 }
 
+/**
+ * Hostname in "You asked for these guides at ...". The guide host is the
+ * default. The YouTube landing page passes its own host.
+ */
+function askedHost(askedAt?: string): string {
+  const raw = (askedAt ?? guideContact.origin).trim();
+  return raw.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-export function guideEmailHtml(firstName?: string): string {
+export function guideEmailHtml(firstName?: string, askedAt?: string): string {
   const name = firstName ? escapeHtml(firstName) : "";
   const cards = relocationGuides
     .map(
@@ -46,6 +55,9 @@ export function guideEmailHtml(firstName?: string): string {
     )
     .join("");
 
+  const host = escapeHtml(askedHost(askedAt));
+  // TODO(can-spam): A commercial message needs the sender's current physical
+  // postal address. None is printed here until a current address is supplied.
   return `
   <div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#14161b;">
     <div style="padding:22px 0 16px;text-align:center;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#7d6533;font-weight:700;">
@@ -68,13 +80,13 @@ export function guideEmailHtml(firstName?: string): string {
       <p style="margin:14px 0 0;font-size:15px;color:#3a3f47;">Mike Roland<br/><span style="color:#596170;font-size:13px;">The Roland Team with LPT Realty</span></p>
     </div>
     <div style="padding:16px 8px;text-align:center;font-size:11px;color:#8a8f99;line-height:1.6;">
-      ${guideContact.legalName} · ${guideContact.address}<br/>
-      You asked for these guides at ${guideContact.origin.replace(/^https?:\/\//, "")}. Equal Housing Opportunity.
+      ${guideContact.legalName}<br/>
+      You asked for these guides at ${host}. Equal Housing Opportunity.
     </div>
   </div>`;
 }
 
-export function guideEmailText(firstName?: string): string {
+export function guideEmailText(firstName?: string, askedAt?: string): string {
   const name = firstName ? ` ${firstName}` : "";
   const cards = relocationGuides
     .map((g) => `${g.part} — ${g.title}\n  ${g.blurb}\n  Read online: ${g.readUrl}\n  Download PDF: ${g.pdfUrl}`)
@@ -93,15 +105,17 @@ export function guideEmailText(firstName?: string): string {
     "Mike Roland",
     "The Roland Team with LPT Realty",
     "",
-    `${guideContact.legalName} · ${guideContact.address}`,
-    `You asked for these guides at ${guideContact.origin.replace(/^https?:\/\//, "")}. Equal Housing Opportunity.`,
+    guideContact.legalName,
+    `You asked for these guides at ${askedHost(askedAt)}. Equal Housing Opportunity.`,
   ].join("\n");
 }
 
 export async function sendGuideEmail(to: {
   email: string;
   firstName?: string;
-}): Promise<{ sent: boolean; reason?: string }> {
+  /** Host named in "You asked for these guides at ...". Defaults to the guide host. */
+  askedAt?: string;
+}): Promise<{ sent: boolean; reason?: string; id?: string }> {
   if (!enabled()) return { sent: false, reason: "disabled (GUIDE_EMAIL_ENABLED is \"false\")" };
   const key = process.env.RESEND_API_KEY;
   const from = homeownerFrom();
@@ -109,17 +123,17 @@ export async function sendGuideEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
-    const { error } = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from,
       to: to.email,
       subject: "Your Las Vegas guides",
-      html: guideEmailHtml(to.firstName),
-      text: guideEmailText(to.firstName),
+      html: guideEmailHtml(to.firstName, to.askedAt),
+      text: guideEmailText(to.firstName, to.askedAt),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
     });
     if (error) return { sent: false, reason: errMsg(error) };
-    return { sent: true };
+    return { sent: true, id: typeof data?.id === "string" ? data.id : undefined };
   } catch (e) {
     return { sent: false, reason: errMsg(e) };
   }

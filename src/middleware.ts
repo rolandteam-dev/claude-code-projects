@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { APP_PRODUCT_ROOT, appHostToolAllowed } from "@/lib/appHost";
 
 /**
  * Host-based product routing.
@@ -28,22 +29,8 @@ import { NextResponse, type NextRequest } from "next/server";
  * is reachable" rather than "the site 404s".
  */
 
-/** The client product itself. */
-const PRODUCT_ROOT = "/portal";
-
-/**
- * Marketing routes the client product genuinely needs: every outbound link the
- * hub and its journey steps still point at. Keep this in step with the hrefs in
- * src/content/portal.ts and src/components/portal/ — a link to a route missing
- * here 404s on the app host.
- */
-const PRODUCT_TOOLS = [
-  "/listings",
-  "/home-value",
-  "/mortgage-pre-approval",
-  "/down-payment-assistance",
-  "/contact",
-];
+/** The client product itself. Paths it may link to live in src/lib/appHost.ts. */
+const PRODUCT_ROOT = APP_PRODUCT_ROOT;
 
 /** Internal + per-recipient routes: reachable on every host, unchanged. */
 const ALWAYS_ALLOWED = ["/admin", "/dashboard"];
@@ -156,10 +143,7 @@ export function middleware(req: NextRequest) {
     if (pathname === "/") {
       return NextResponse.rewrite(new URL(PRODUCT_ROOT, req.url));
     }
-    const allowed =
-      startsWithPath(pathname, PRODUCT_ROOT) ||
-      PRODUCT_TOOLS.some((base) => startsWithPath(pathname, base));
-    return allowed ? NextResponse.next() : notFound(req);
+    return appHostToolAllowed(pathname) ? NextResponse.next() : notFound(req);
   }
 
   if (marketingHosts.includes(host)) {

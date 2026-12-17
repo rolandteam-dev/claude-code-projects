@@ -61,7 +61,6 @@ export const guideContact = {
   bookingUrl: "https://scheduler.zoom.us/mike-roland-l0cm4c/mike-roland-real-estate-consultation",
   privacyUrl: "https://therolandteam.com/privacy-policy",
   legalName: "The Roland Team | LPT Realty",
-  address: "5860 S Pecos Rd, Unit 300, Las Vegas, NV 89120",
   /** Where the guide page lives. Canonical URL and the origin used in the email. */
   origin: "https://guide.therolandteam.com",
 };
