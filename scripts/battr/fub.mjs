@@ -293,9 +293,11 @@ export class FubClient {
    * The email thread for ONE lead since `sinceIso`.
    *
    * FUB refuses `/v1/emails` in bulk, which is why the daily activity pull
-   * carries no email at all — but a single person's thread is served fine. The
-   * sweep loop uses this on the handful of leads that are about to move, to
-   * check whether the lead has written back.
+   * carries no email at all — but a single person's thread is served fine.
+   * Used to backfill the touch clock and the "waiting on a call back" check.
+   * The sweep does not read it: an email reply does not spare a lead (Mike, 17 Dec 2026).
+   * `createdAfter` is sent, but this endpoint has ignored that filter in practice,
+   * so callers must not treat every returned row as inside the window.
    */
   emailsForPerson(personId, sinceIso) {
     return this.paginate("/emails", { personId, createdAfter: sinceIso });

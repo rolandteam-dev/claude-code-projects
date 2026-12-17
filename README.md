@@ -203,17 +203,14 @@ reads as compliant — so the report carries an **Inbound, never answered**
 section listing exactly those leads by name, sorted by how long they have been
 waiting. They are never swept for it; that list is the one to work.
 
-**Email is not outreach, but a reply is.** Follow Up Boss batch-emails thirty
-leads in a single click, so counting a sent email as working a lead would let one
-blast mark the whole database as worked — outbound email is ignored entirely, and
-an agent who only ever emails will show as neglected. That is the intended
-answer. A *reply from the lead* is the opposite: it can't be sent in bulk, and it
-means a live conversation. `inboundEmailSparesSweep` checks the lead's email
-thread in the last moment before the sweep, and a reply inside
-`inboundEmailWindowDays` holds the lead in place. Spared leads are listed by name
-under "Neglected but not swept", so a conversation nobody is answering shows up in
-the report every day rather than hiding from it. If the lookup itself fails, the
-sweep is held and the report says so — nothing is ever swept unchecked.
+**Email does not spare a sweep.** Follow Up Boss batch-emails thirty leads in a
+single click, so a sent mass email is not "working a lead" — an agent who only
+ever sends those shows as neglected. A reply from the lead does not hold the
+sweep either (Mike, 17 Dec 2026: emails do not count). The old lookup spared
+leads for replies months old, because Follow Up Boss ignored the date filter,
+and those spares used up the nightly batch. Hand-written email and Follow Up
+Boss's last-email dates can still reset the at-risk clock. Calls and texts from
+the lead still do. See `docs/battr-rules.md`.
 
 **Day filters.** Notes go out every day; sweeps only run Tuesday–Friday
 (`sweepDayFilter: "Weekdays Excluding Monday"`), so the weekend's backlog gets one

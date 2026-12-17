@@ -92,6 +92,12 @@ a month, never swept" exemption. `rules.dncSweepsToPond` / `rules.dncSweepPond` 
   for the next sweep night; nothing is frozen. The other caps still apply: 10 per agent, 25 per
   pond, 30 per run — so until `maxSweepsPerRun` is raised, at most **30** move in one run. Before
   the sweep start date the report shows this as a *preview of the first sweep night*.
+- **A hold does not consume a batch slot (17 Dec 2026).** The 30, the 10 per agent, and the 25
+  per pond count leads that **actually move**. A lead held at sweep time — pond missing, pond
+  already full, a failed write, or a gate re-checked in the sweep loop (exempt agent, protected
+  source, never warned, warning grace, DNC exemption, report-only tag) — does not consume a batch slot.
+  The next eligible lead in the queue fills it. Upcoming tasks and appointments are held earlier,
+  before this queue is built, so they never enter the batch either. An email reply is not a hold.
 - **SOI agents go first, only on the opening nights (ours, Mike, 30 Nov 2026).** Through
   **4 Dec 2026** (`rules.prioritizeSoiSweepsUntil`, inclusive of that audit day), sweepable
   leads owned by the ten SOI agents — Angel Angelov, Nicole Miller, Kate Frihse, Liza Rivera,
@@ -118,12 +124,21 @@ This is the rule that decides at-risk, and it is the one the first live night go
 | A 0-second "inbound" call row from an AI calling system (Speculo/Remi failed live transfer) | **No** — not the lead calling | Ours, 28 Nov 2026 |
 | Email the agent wrote by hand | Yes | Confirmed (Battr's playbook) |
 | Automated / batch / action-plan email | **No** | Confirmed (Battr's playbook; Mike's decision, pinned) |
-| A reply email from the lead | Yes | Inferred |
+| A reply email from the lead | Yes, on the touch clock only | Inferred. It does not spare a sweep (Mike, 17 Dec 2026). |
 | FUB's own last-email date (`lastSentEmail`, `lastEmail`) | Yes | Inferred |
 | `Ylopo_Reactivated` lead with a recent Ylopo inbox message | Yes | Inferred (explained 6 of 9 unexplained leads) |
 | A text sent to a `Zillow Connected` lead (FUB relays it through Zillow: no text row exists, only `lastSentInboxAppMessage` on the person; ignored if sent within 2 hours of the lead arriving). Equivalent to a phone call: resets nudges and sweeps, and clears a waiting-on-a-call-back listing. | Yes | Ours, 28–29 Nov 2026 (lead #100081). FUB cannot say who sent it, so an automated Zillow message also counts (Mike, 29 Nov 2026) |
 | Automated text from the Grokbot texting mechanism (`externalLabel` `Twilio / Grok` or `systemName` `RolandTeamGrokTexting`) | **No** — the lead stays eligible for nudges and sweeps | Ours, 29 Nov 2026. The n8n/Twilio workflow is not live yet; the rule is ready for when it is. Inbound texts are never excluded. |
 | A stage or timeframe change | Yes (any direction) | **Unknown in part**: Battr appears not to count backward moves or moves into Nurture; we count them all. Open decision. |
+
+**An email reply does not spare a sweep (Mike, 17 Dec 2026).** "Emails do not count" means a received
+email is not a sweep hold and does not consume a batch slot. The old check looked up the lead's
+email thread at sweep time and spared them for "lead replied by email", including replies from
+months earlier, because Follow Up Boss ignored the date filter on `/emails`. That check is gone.
+A reply that falls **inside the list's touch window** can still reset the at-risk clock (the row
+above, and FUB's `lastEmail` / `lastSentEmail` dates). Once the lead is neglected, email does not
+hold the sweep. Calls and texts from the lead still reset the clock. "Waiting on a call back"
+still reads emails and stays report-only.
 
 Texts and emails cannot be read in bulk from Follow Up Boss, so the audit finds the at-risk
 **candidates** from the bulk data (calls, stage changes, FUB's email dates) and then reads each

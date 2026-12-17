@@ -124,17 +124,11 @@ export function isAnsweredInboundCall(row, aiCallSystems = DEFAULT_AI_CALL_SYSTE
 }
 
 /**
- * Did the lead write back?
+ * Newest inbound email row, if the row says it was received.
  *
- * Outbound email is never a touch — Follow Up Boss sends one batch email to
- * thirty leads in a single click, so counting it would let one blast mark the
- * whole database as worked. A REPLY is the opposite: it cannot be manufactured
- * in bulk, and it is direct evidence the lead is alive and in conversation.
- *
- * Direction is read the same way the touch index reads calls and texts. Rows
- * that carry no direction at all are counted separately rather than guessed —
- * treating an unreadable row as inbound would quietly reopen the batch-email
- * hole, and treating it as outbound would quietly sweep live conversations.
+ * This does not gate sweeps. An email reply does not spare a lead (Mike, 17 Dec 2026).
+ * Outbound and unreadable rows are not treated as replies: guessing inbound would
+ * mark a mass email as the lead writing back. The touch clock uses `foldEmailTouches`.
  *
  * @returns {{ latest: number, undirected: number }} latest inbound epoch ms (0 = none)
  */
