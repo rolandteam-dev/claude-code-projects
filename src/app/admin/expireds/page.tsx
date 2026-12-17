@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { expiredMatches } from "@/lib/idx/expired";
 import { dashboardUrl } from "@/lib/homeowners/brand";
 import { AdminLogin } from "@/components/AdminLogin";
+import { adminNavQuery, checkAdminAccess } from "@/lib/reports/adminLink";
 import { TagExpiredButton } from "@/components/TagExpiredButton";
 
 export const dynamic = "force-dynamic";
@@ -22,9 +23,10 @@ function fubLink(fubPersonId?: string): string | null {
 export default async function ExpiredsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string; days?: string }>;
+  searchParams: Promise<{ key?: string; link?: string; days?: string }>;
 }) {
-  const { key, days } = await searchParams;
+  const { key, link, days } = await searchParams;
+  const access = checkAdminAccess("/admin/expireds", { key, link });
   const expected = process.env.ADMIN_TOKEN;
 
   if (!expected) {
@@ -37,7 +39,7 @@ export default async function ExpiredsPage({
       </div>
     );
   }
-  if (key !== expected) {
+  if (!access.ok) {
     return <AdminLogin title="Expired Listings" submitLabel="Open Expired Listings" />;
   }
 
@@ -59,7 +61,7 @@ export default async function ExpiredsPage({
         {[30, 90, 180].map((d) => (
           <a
             key={d}
-            href={`?key=${encodeURIComponent(key)}&days=${d}`}
+            href={adminNavQuery(access, { days: String(d) })}
             className="ml-2 font-semibold text-[var(--color-gold)] underline-offset-2 hover:underline"
           >
             {d}d
@@ -122,7 +124,13 @@ export default async function ExpiredsPage({
           ) : (
             <>
             <div className="mt-6 mb-3">
-              <TagExpiredButton count={result.matched.length} adminKey={key} days={sinceDays} />
+              {access.via === "key" ? (
+                <TagExpiredButton count={result.matched.length} adminKey={access.key} days={sinceDays} />
+              ) : (
+                <p className="font-sans text-[0.8rem] text-[var(--color-muted)]">
+                  Opened from the daily email (view only). Tagging in Follow Up Boss needs the access key.
+                </p>
+              )}
             </div>
             <div className="overflow-x-auto rounded-[12px] border border-[var(--color-line)] bg-white">
               <table className="w-full border-collapse">

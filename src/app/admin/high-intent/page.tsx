@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AdminLogin } from "@/components/AdminLogin";
+import { adminNavQuery, checkAdminAccess } from "@/lib/reports/adminLink";
 import { REPEAT_VIEWER_SCORE_CAP, readIntentScoreHalfLifeDays } from "@/lib/homeowners/intentScore";
 import { loadHighIntent, fubPersonUrl } from "@/lib/reports/highIntent";
 
@@ -12,9 +13,10 @@ export const metadata: Metadata = {
 export default async function HighIntentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string; days?: string; token?: string }>;
+  searchParams: Promise<{ key?: string; link?: string; days?: string; token?: string }>;
 }) {
-  const { key, days, token } = await searchParams;
+  const { key, link, days, token } = await searchParams;
+  const access = checkAdminAccess("/admin/high-intent", { key, link });
   const expected = process.env.ADMIN_TOKEN;
 
   if (!expected) {
@@ -27,7 +29,7 @@ export default async function HighIntentPage({
       </div>
     );
   }
-  if (key !== expected) {
+  if (!access.ok) {
     return <AdminLogin title="High intent sellers" submitLabel="Open high intent sellers" />;
   }
 
@@ -59,7 +61,7 @@ export default async function HighIntentPage({
         {[1, 7, 14, 45].map((d) => (
           <a
             key={d}
-            href={`?key=${encodeURIComponent(key)}&days=${d}`}
+            href={adminNavQuery(access, { days: String(d) })}
             className="ml-2 font-semibold text-[var(--color-gold)] underline-offset-2 hover:underline"
           >
             {d}d

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AdminLogin } from "@/components/AdminLogin";
+import { checkAdminAccess } from "@/lib/reports/adminLink";
 import { listRecentAlerts, referralStoreConfigured } from "@/lib/referralWatch/store";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +18,10 @@ function fubLink(fubPersonId?: string): string | null {
 export default async function ReferralWatchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string }>;
+  searchParams: Promise<{ key?: string; link?: string }>;
 }) {
-  const { key } = await searchParams;
+  const { key, link } = await searchParams;
+  const access = checkAdminAccess("/admin/referral-watch", { key, link });
   const expected = process.env.ADMIN_TOKEN;
 
   if (!expected) {
@@ -32,7 +34,7 @@ export default async function ReferralWatchPage({
       </div>
     );
   }
-  if (key !== expected) {
+  if (!access.ok) {
     return <AdminLogin title="Referral watch" submitLabel="Open Referral watch" />;
   }
 
