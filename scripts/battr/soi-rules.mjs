@@ -21,7 +21,7 @@
  * Nothing here talks to Follow Up Boss. The audit nudges these on their own
  * batches so a few hundred no-timeframe leads cannot trip the team nudge ceiling.
  */
-import { classifyForList, passesCombinedExclusions, isExemptAgent, daysBetween } from "./classify.mjs";
+import { classifyForList, passesCombinedExclusions, isExemptAgent, daysBetween, ptDate } from "./classify.mjs";
 import { isSoiAgent } from "./caps.mjs";
 import { isSourceAudited } from "./sources.mjs";
 
@@ -37,6 +37,26 @@ const notInAPond = contact("crm_pond_id", "=", null, { value_data_type: "int" })
 /** Not a member of the combined list, on either profile. */
 export const SOI_NO_TIMEFRAME_LIST_ID = 1180;
 export const SOI_LIVE_LIST_ID = 1181;
+
+/**
+ * Last Pacific audit day the one-time SOI cleanup still acts (inclusive).
+ * An env override wins (previews and the self-test). "null" turns it off.
+ * A missing date is off: this cleanup is not a standing rule.
+ */
+export function soiCleanupUntil(rules, env = process.env) {
+  const o = env?.BATTR_SOI_CLEANUP_UNTIL;
+  if (o !== undefined && o !== "") return o === "null" ? null : String(o).slice(0, 10);
+  const configured = rules?.soiCleanupUntil;
+  return configured ? String(configured).slice(0, 10) : null;
+}
+
+/** True on audit days on or before `soiCleanupUntil`. */
+export function soiCleanupOn(rules, auditDayYmd, env = process.env) {
+  const until = soiCleanupUntil(rules, env);
+  if (!until) return false;
+  const day = String(auditDayYmd ?? "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= until;
+}
 
 const clockList = ({ id, name, who, atRiskDays, neglectedDays }) => ({
   id,
@@ -101,7 +121,9 @@ const daysQuiet = (contactRow, now) => {
  * Same exclusions as the team lists. Contacts already in the combined list
  * (skipIds) are skipped so a lead is never on two action paths.
  */
-export function classifySoiCompanyLeads(contacts, rules, now, { combined, skipIds = new Set() } = {}) {
+export function classifySoiCompanyLeads(contacts, rules, now, { combined, skipIds = new Set(), auditDay, env } = {}) {
+  const day = auditDay || ptDate(new Date(now));
+  if (!soiCleanupOn(rules, day, env)) return [];
   const built = [
     { list: soiNoTimeframeList(rules), kind: "no-timeframe", clock: rules?.soiNoTimeframe },
     { list: soiLiveList(rules), kind: "live", clock: rules?.soiLiveStages },
@@ -158,14 +180,15 @@ export function renderSoiSweepSection({
   lines.push(
     `30/33 clock — Nurture or Spoke with Customer with a blank or "No Plans" timeframe, plus ${(nt?.alsoStages ?? []).join(", ") || "no other stages"} (any timeframe): at risk after more than ${nt?.atRiskDays ?? "?"} quiet days, sweepable after more than ${nt?.neglectedDays ?? "?"} and already warned. Sphere, Commercial, Referred Out, Bad Number, Recruiting and Closed are not on this clock.`,
     `Live stages (${(live?.stages ?? []).join(", ") || "—"}): at risk after more than ${live?.atRiskDays ?? "?"} quiet days, sweepable after more than ${live?.neglectedDays ?? "?"} and already warned. Closed is not included.`,
-    "Sweeps use the normal rules: an upcoming task or appointment holds the lead, DNC goes to Missed Opportunities, other leads follow the age ponds, and the nightly / per-agent / per-pond caps apply.",
+    `One-time cleanup, active through ${rules?.soiCleanupUntil ?? "—"} (that Pacific audit day included). After it, these leads are not nudged or swept. Every eligible lead is warned in the same run, and every lead past the grace is swept on the next Tuesday–Friday inside the window. Team nightly caps do not apply and are not used up.`,
+    "Safety rules still apply: the warn-first stamp, 3 days after the warning, an upcoming task or appointment holds the lead, sweeps run Tuesday–Friday only, DNC goes to Missed Opportunities, and every other lead follows the age ponds.",
     ""
   );
   const kinds = [
-    ["no-timeframe", "No timeframe", noTimeframePlan, rules?.maxSoiNoTimeframeNudgesPerNight],
-    ["live", "Live stages", livePlan, rules?.maxSoiLiveNudgesPerNight],
+    ["no-timeframe", "30/33 clock", noTimeframePlan],
+    ["live", "Live stages", livePlan],
   ];
-  for (const [kind, label, plan, batch] of kinds) {
+  for (const [kind, label, plan] of kinds) {
     const rows = soiResults.filter((r) => r.soiKind === kind);
     const n = (status) => rows.filter((r) => r.status === status).length;
     lines.push(
@@ -173,7 +196,7 @@ export function renderSoiSweepSection({
     );
     if (plan) {
       lines.push(
-        `Nudges: ${nudged.filter((l) => l.soiKind === kind).length} sent tonight of ${plan.send.length} eligible this batch (${plan.total} at risk and not yet warned; ${plan.held.length} wait). Own batch of ${batch ?? plan.send.length} a night, most overdue first, sharing the ${rules?.maxNudgesPerAgentPerNight ?? 10}-per-agent cap with team-list and team live-stage nudges.`
+        `Nudges: ${nudged.filter((l) => l.soiKind === kind).length} sent tonight of ${plan.total} at risk and not yet warned${plan.held.length ? `; ${plan.held.length} held` : ""}. Every eligible lead is warned in this run.`
       );
     }
     lines.push("");

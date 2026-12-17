@@ -39,7 +39,7 @@ import { appendComparisons, readComparisons, drift } from "./compare.mjs";
 import { rules } from "./rules.mjs";
 import { indexCommitments, commitmentHold, taskDueDay, isTaskCompleted, appointmentHolds, appointmentPersonIds, loadCommitments } from "./commitments.mjs";
 import { classifyLiveStages, liveStageLists, liveStageActionsOn, extraMemberIds, planLiveNudges, escalates, buildEscalationDigest, renderEscalationText, renderEscalationHtml, escalationSubject } from "./live-stages.mjs";
-import { classifySoiCompanyLeads, soiNoTimeframeList, soiLiveList, renderSoiSweepSection, SOI_NO_TIMEFRAME_LIST_ID, SOI_LIVE_LIST_ID } from "./soi-rules.mjs";
+import { classifySoiCompanyLeads, soiNoTimeframeList, soiLiveList, renderSoiSweepSection, soiCleanupOn, SOI_NO_TIMEFRAME_LIST_ID, SOI_LIVE_LIST_ID } from "./soi-rules.mjs";
 import { combinedWithMembers } from "./lists.mjs";
 import { OURS_SEP_25, SEP_25, TIMELINE, SEP_8, SEP_10, SEP_11, SEP_12, SEP_13, SEP_15, SEP_16, SEP_17, SEP_18, SEP_20, SEP_22, SEP_24, FUB_FIELDS, SOURCE_COUNTS, observedLists } from "./observed.mjs";
 
@@ -2794,7 +2794,7 @@ check("hard caps: over the nightly total NOTHING is done; otherwise the per-agen
   assert.equal(rules.maxSweepsPerNight, 50);
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.match(src, /for \(const lead of nudgePlan\.send\)/, "nudges iterate the capped plan");
-  assert.match(src, /if \(sweepPlan\.tripped\) break;/, "sweeps stop when the total is exceeded");
+  assert.match(src, /if \(!uncapped && sweepPlan\.tripped\) break;/, "team sweeps stop when the total is exceeded; the SOI cleanup is not in that plan");
   assert.match(src, /sendMail\(\{ to: rules\.alertEmail, subject, text \}\)/, "over the total, Mike is emailed the list");
   assert.equal(rules.alertEmail, "mike@therolandteam.com");
 });
@@ -5010,9 +5010,29 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
       assert.ok(!PROFILE_MEMBER_IDS.battr.includes(id));
       assert.ok(!PROFILE_MEMBER_IDS.extended.includes(id));
     }
-    assert.equal(rules.maxSoiNoTimeframeNudgesPerNight, 50);
-    assert.equal(rules.maxSoiLiveNudgesPerNight, 25);
-    assert.ok(rules.maxNudgeBacklog < 476, "the team nudge ceiling is below the SOI no-timeframe backlog");
+    assert.equal(rules.soiCleanupUntil, "2026-12-26");
+    assert.equal(rules.maxNudgesPerAgentPerNight, 10, "team nudge cap stays");
+    assert.equal(rules.maxSweepsPerRun, 30, "team sweep cap stays");
+    assert.equal(rules.maxSweepsPerAgentPerNight, 10);
+    assert.equal(rules.maxSweepsPerPond, 25);
+    assert.equal(rules.maxLiveStageNudgesPerNight, 25, "team live-stage batch stays");
+    assert.ok(rules.maxNudgeBacklog < 476, "the team nudge ceiling is still below the SOI backlog");
+  });
+
+  check("the SOI cleanup is on through 2026-12-26 and off the next audit day", () => {
+    assert.equal(soiCleanupOn(rules, "2026-12-17"), true);
+    assert.equal(soiCleanupOn(rules, "2026-12-26"), true, "the end date is included");
+    assert.equal(soiCleanupOn(rules, "2026-12-27"), false);
+    assert.equal(soiCleanupOn(rules, "2026-12-26", { BATTR_SOI_CLEANUP_UNTIL: "2026-12-20" }), false, "an env override can end it early");
+    assert.equal(soiCleanupOn({ soiCleanupUntil: null }, "2026-12-17", {}), false);
+    const quiet = person(4, { quiet: 40, stampDaysAgo: 5 });
+    assert.equal(classified(quiet).length, 1, "Dec 15, inside the window, still classifies");
+    assert.equal(classifySoiCompanyLeads([quiet], rules, NOW2, { combined, auditDay: "2026-12-27" }).length, 0, "the day after the end date classifies nobody");
+    assert.equal(classifySoiCompanyLeads([quiet], rules, NOW2, { combined, auditDay: "2026-12-26" }).length, 1);
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /soiCleanupUntil/);
+    assert.match(doc, /active through 2026-12-26/);
+    assert.match(doc, /2026-12-27/);
   });
 
   check("SOI no-timeframe: blank or No Plans, Nurture or Spoke, nudge past 30 and sweep past 33 once warned", () => {
@@ -5110,8 +5130,8 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
     assert.match(warningGraceHold(ordinary, ago2(1).slice(0, 10), rules, new Date(NOW2)), /sweeps wait at least 3 days/);
   });
 
-  check("SOI nudge batches stay off the team ceiling and share the 10-per-agent cap", () => {
-    const flood = Array.from({ length: 476 }, (_, i) => ({ id: i + 1, owner: rules.soiAgents[i % 10], daysSinceTouch: 40, liveClock: { atRiskDays: 30 } }));
+  check("the SOI cleanup warns and sweeps the whole eligible set without using team caps", () => {
+    const flood = Array.from({ length: 476 }, (_, i) => ({ id: i + 1, owner: rules.soiAgents[i % 10], daysSinceTouch: 40, soiSweep: true }));
     const dumped = planCaps(flood, {
       perAgent: 10,
       total: rules.maxNudgesPerNight,
@@ -5120,21 +5140,54 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
       rank: (l) => l.daysSinceTouch,
     });
     assert.equal(dumped.tripped, true, "dropping the backlog into the team queue would freeze every nudge");
-    const spread = planLiveNudges(flood, { perAgent: rules.maxNudgesPerAgentPerNight, batch: rules.maxSoiNoTimeframeNudgesPerNight });
-    assert.equal(spread.send.length, 50, "the no-timeframe batch is 50, not 476");
-    const oneAgent = planLiveNudges(
-      Array.from({ length: 40 }, (_, i) => ({ id: i, owner: "Kate Frihse", daysSinceTouch: 50 - i, liveClock: { atRiskDays: 30 } })),
-      { mainSend: Array.from({ length: 8 }, (_, i) => ({ id: 1000 + i, owner: "Kate Frihse" })), perAgent: 10, batch: 50 }
+    const teamOnly = planCaps(
+      Array.from({ length: 40 }, (_, i) => ({ id: 1000 + i, owner: "Kenny Chung", daysSinceTouch: 20 })),
+      { perAgent: rules.maxSweepsPerAgentPerNight, total: rules.maxSweepsPerNight, batch: rules.maxSweepsPerRun, ceiling: Infinity, rank: (l) => l.daysSinceTouch ?? 0 }
     );
-    assert.equal(oneAgent.send.length, 2, "team warnings keep their slots; the agent still stops at 10");
+    assert.equal(teamOnly.send.length, 10, "a team agent is still capped at 10 sweeps");
     const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
     assert.match(src, /classifySoiCompanyLeads/);
+    assert.match(src, /soiCleanupOn/);
     assert.match(src, /results = results.filter\(\(r\) => !r\.soiSweep\)/);
-    assert.match(src, /const sweepPopulation = neglected\.concat\(soiResults\.filter\(\(r\) => r\.status === "neglected"\)\)/);
-    assert.match(src, /planLiveNudges\(soiEligible\("live"\)/);
-    assert.match(src, /planLiveNudges\(soiEligible\("no-timeframe"\)/);
+    assert.match(src, /const teamSweepPopulation = neglected/);
+    assert.match(src, /const sweepOnPaper = teamSweepPopulation\.filter\(sweepReady\)/);
+    assert.match(src, /const soiSweepReady = soiSweepPopulation\.filter\(sweepReady\)/);
+    assert.match(src, /const uncapped = lead\.soiSweep === true/);
+    assert.match(src, /!uncapped && teamSwept >= cap/);
+    assert.match(src, /unlimited: uncapped/);
+    assert.doesNotMatch(src, /planLiveNudges\(soiEligible/);
+    assert.doesNotMatch(src, /maxSoiNoTimeframeNudgesPerNight|maxSoiLiveNudgesPerNight/);
     assert.ok(src.indexOf('results = results.filter((r) => !r.liveStage)') < src.indexOf("const sweepOnPaper"), "team live stages still leave before the sweep");
     assert.ok(src.indexOf("!r.soiSweep") < src.indexOf("const atRisk = results.filter"), "SOI leads are out of the team nudge queue");
+    assert.match(src, /soiPlan\(soiEligible\("live"\)\)/);
+    assert.match(src, /soiPlan\(soiEligible\("no-timeframe"\)\)/);
+  });
+
+  check("an SOI agent email lists every warning, with no silent cutoff", () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      id: 5000 + i,
+      name: `Fake Quiet ${i + 1}`,
+      ownerId: 21,
+      owner: "Angel Angelov",
+      contact: { owner_group_ids: [] },
+      source: "Zillow Preferred",
+      status: i < 25 ? "at_risk" : "neglected",
+      soiSweep: true,
+      daysSinceTouch: 31 + i,
+      stage: "Nurture",
+    }));
+    const [d] = buildAgentDigests(rows, { rules, auditDay: "2026-12-17", sweepsStartOn: rules.sweepsStartOn });
+    assert.equal(d.atRisk.length, 25);
+    assert.equal(d.neglected.length, 15);
+    const text = renderDigestText(d);
+    assert.match(text, /AT RISK \(25\)/);
+    assert.match(text, /WAY OVERDUE \(15\)/);
+    for (const row of rows) assert.ok(text.includes(row.name), row.name);
+    const html = renderDigestHtml(d);
+    assert.equal((html.match(/<li>/g) ?? []).length, 40);
+    assert.equal((html.match(/<\/li>/g) ?? []).length, 40);
+    assert.doesNotMatch(text, /more not listed|and \d+ more/i);
+    assert.doesNotMatch(html, /more not listed|and \d+ more/i);
   });
 
   check("a sweepable SOI lead is way overdue in the agent email; a team live stage is still never threatened with a pond", () => {

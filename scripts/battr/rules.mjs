@@ -720,17 +720,18 @@ export const rules = {
    * 33 and already warned. Sphere, Commercial, Referred Out, Bad Number,
    * Recruiting and Closed are not in either set. Live stages below:
    * nudge after more than 7, sweep after more than 10 and already warned.
-   * Then the normal sweep rules
-   * (task/appointment hold, warning grace, DNC → Missed Opportunities, age
-   * ponds, nightly caps). See scripts/battr/soi-rules.mjs.
+   * Then the safety rules that are not caps: task/appointment hold, warning
+   * grace, Tuesday–Friday, DNC → Missed Opportunities, and the age ponds.
+   * See scripts/battr/soi-rules.mjs.
    *
-   * Nudges are separate batches so the ~476 no-timeframe leads cannot trip
-   * `maxNudgeBacklog` (400) and freeze every other nudge. The 10-per-agent cap
-   * is shared with team-list and team live-stage nudges, and team nudges are
-   * planned first, so these batches cannot crowd an agent's other warnings out
-   * or add an 11th line to the email. Live-stage SOI nudges have their own
-   * batch too, so the 27 of them are not stuck behind the no-timeframe backlog
-   * and do not take slots from the team live-stage batch of 25.
+   * ONE-TIME CLEANUP. Active through `soiCleanupUntil` (that Pacific audit day
+   * included), then it classifies nobody and stops. It is not a standing rule.
+   *
+   * While it is on, every eligible lead is warned in the same run and, once the
+   * warn-first stamp and the 3-day grace have passed, every eligible lead is
+   * swept on the next Tuesday–Friday. Those actions do not use, and do not
+   * consume, the team nudge ceiling, the 10-per-agent nudge cap, or the sweep
+   * caps (30 per run, 10 per agent, 25 per pond).
    */
   soiNoTimeframe: {
     stages: ["Nurture", "Spoke with Customer"],
@@ -748,14 +749,14 @@ export const rules = {
     atRiskDays: 7,
     neglectedDays: 10,
   },
-  /** Own nightly batch for SOI live-stage nudges. Most overdue first. */
-  maxSoiLiveNudgesPerNight: 25,
   /**
-   * Own nightly batch for SOI no-timeframe nudges. Most overdue first.
-   * 50 matches the team-list nightly batch. With the shared 10-per-agent cap,
-   * one agent still gets at most 10 new warnings a night across every batch.
+   * Last Pacific audit day (inclusive) of the one-time SOI cleanup.
+   * 2026-12-26 covers a warning on Dec 17 or 18, the 3-day grace, and the
+   * Tuesday–Friday sweep nights of Dec 22–25. The next audit day (Dec 27)
+   * classifies none of these leads. Set to null to turn the cleanup off now.
+   * BATTR_SOI_CLEANUP_UNTIL overrides it for one run.
    */
-  maxSoiNoTimeframeNudgesPerNight: 50,
+  soiCleanupUntil: "2026-12-26",
 
   // ------------------------------------------------------------------ behavior
   /**

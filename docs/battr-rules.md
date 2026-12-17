@@ -256,9 +256,9 @@ rest of the never-swept bucket) is still excluded. Team Agents are not on these 
 | `B - Warm 3-6 Months`, `Renter - future buyer` — any timeframe | > 30 days | > 33 days |
 | Met with Customer, Showing Homes, Submitting Offers, Listing Agreement, Active Listing, Under Contract | > 7 days | > 10 days |
 
-`B - Warm 3-6 Months` and `Renter - future buyer` share the no-timeframe nudge batch
-(`maxSoiNoTimeframeNudgesPerNight`, 50). They are matched on the stage name alone, so a
-timeframe does not keep them off the clock.
+`B - Warm 3-6 Months` and `Renter - future buyer` are on the same 30/33 clock as no-timeframe
+Nurture and Spoke. They are matched on the stage name alone, so a timeframe does not keep
+them off the clock.
 
 **Not on either clock, for SOI agents or anyone else:** `Sphere`, `Commercial`, `Referred Out`,
 `Bad Number`, `Recruiting`, and `Closed`. None of those stages is nudged or swept by this rule.
@@ -269,23 +269,32 @@ A Nurture or Spoke lead that **has** a timeframe stays on that timeframe's list 
 SOI included. A Team Agent's lead in `B - Warm 3-6 Months` or `Renter - future buyer` is
 unchanged: these clocks do not apply to them.
 
-After the neglected line, the **normal sweep rules** apply: the warn-first stamp, the 3-day
-warning grace, an upcoming task or appointment holds the lead, Tuesday–Friday only, DNC-tagged
-leads go to **Missed Opportunities**, everyone else goes to Money Time or Shark Tank by lead
-age, and the caps still bind (30 per run, 10 per agent, 25 per pond, most overdue first).
-These leads are not escalated to Robby Mendoza.
+After the neglected line, the safety rules that are not caps still apply: the warn-first stamp,
+the 3-day warning grace, an upcoming task or appointment holds the lead, Tuesday–Friday only,
+DNC-tagged leads go to **Missed Opportunities**, and everyone else goes to Money Time or Shark
+Tank by lead age. These leads are not escalated to Robby Mendoza.
 
-**Nudges are batched so this does not freeze or crowd the other warnings.** About 476 SOI
-no-timeframe leads and 27 SOI live-stage leads would sit over `maxNudgeBacklog` (400) if they
-joined the team-list queue, and that ceiling sends nothing. They do not join it.
+**One-time cleanup, active through 2026-12-26** (`rules.soiCleanupUntil`, that Pacific audit
+day included). This is a single pass to get the neglected SOI company leads back into a pond,
+not a standing rule. On **2026-12-27** the cleanup classifies nobody: no more SOI nudges and
+no more SOI sweeps from these clocks. `BATTR_SOI_CLEANUP_UNTIL` overrides the date for one
+run; set `soiCleanupUntil` to `null` to turn it off immediately.
 
-- SOI live-stage nudges: their own batch of **25** a night (`maxSoiLiveNudgesPerNight`), most overdue first. They do not take slots from the team live-stage batch of 25.
-- SOI no-timeframe nudges: their own batch of **50** a night (`maxSoiNoTimeframeNudgesPerNight`), most overdue first, planned after the live-stage SOI batch so the 7-day clock is not stuck behind the 30-day backlog.
-- The **10-per-agent** cap is shared with team-list nudges and team live-stage nudges, and those are reserved first. One agent still gets at most 10 new warnings a night, so the email does not grow an extra list on top of the team warnings. Leads still waiting for a warning are left out of that night's email.
+That window covers a warning on Dec 17 or 18, the 3-day grace, and the Tuesday–Friday sweep
+nights of Dec 22–25. A warning issued after Dec 22 cannot finish its grace on a sweep night
+before the cleanup turns off.
 
-Sweeps are not a separate budget. Once a lead has been warned and the grace has passed, it
-joins the same 30-a-night sweep, most overdue measured against its own line (a 34-day nurture
-is only a few days past 30, so it does not jump a hot lead). Because nothing is sweepable
-until it has been nudged, the sweepable set grows with the nudge drip rather than all at once.
-A lead that already carries a current warning stamp can be sweepable on the first night and
-then waits its turn under the caps.
+**While it is on, the whole eligible set moves in one run.** About 476 no-timeframe leads
+would sit over `maxNudgeBacklog` (400) and freeze every team nudge if they joined that queue.
+They do not join it, and they do not use the team caps:
+
+- Every SOI lead that is at risk and not yet warned is warned in the same run. There is no
+  25-a-night batch, no 50-a-night batch, and no 10-per-agent cap on this cleanup. Team-list
+  nudges and team live-stage nudges keep those caps, and this cleanup does not spend them.
+- Once the warning stamp is at least 3 days old, every SOI lead past its neglected line is
+  swept on that Tuesday–Friday. The 30-a-night, 10-per-agent, and 25-per-pond caps do not
+  apply, and these sweeps are not counted against the team sweep budget.
+- The agent email lists every one of those leads. It does not cut the list off.
+
+Team Agents keep the existing nudge batches, the 10-per-agent cap, the 30-a-night sweep cap,
+the 25-per-pond cap, and live-stage escalation to Robby Mendoza.
