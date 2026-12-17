@@ -21,8 +21,8 @@ export const INTENT_ACTIONS = [
 
 export type IntentAction = (typeof INTENT_ACTIONS)[number];
 
-/** Where the ask was submitted. Repeat viewer is always the dashboard. */
-export type IntentChannel = "dashboard" | "form" | "page" | "signup";
+/** Where the ask was submitted. Repeat viewer is always the dashboard. Fello is a Follow Up Boss seller inquiry. */
+export type IntentChannel = "dashboard" | "form" | "page" | "signup" | "fello";
 
 const RANK: Record<IntentAction, number> = {
   list_with_us: 0,

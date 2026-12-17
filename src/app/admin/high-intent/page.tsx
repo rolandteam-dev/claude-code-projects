@@ -38,6 +38,7 @@ export default async function HighIntentPage({
     lookbackDays: sinceDays,
     dedupe: false,
     dryRun: true,
+    felloBudgetMs: 8000,
     agentBudgetMs: 4000,
     agentMax: 20,
   });
@@ -54,7 +55,8 @@ export default async function HighIntentPage({
       <h1 className="mt-1 font-serif text-[2rem] text-[var(--color-ink)]">High intent sellers</h1>
       <p className="mt-2 font-sans text-[0.9rem] text-[var(--color-ink-soft)]">
         Homeowners who asked to list, requested a cash offer or CMA, used the equity calculator, requested a home
-        value, or checked their value on 3 days in a week. Someone is listed when that happened in the last{" "}
+        value, or checked their value on 3 days in a week, including Fello seller inquiries from Follow Up Boss.
+        Someone is listed when that happened in the last{" "}
         {sinceDays} {sinceDays === 1 ? "day" : "days"}. Rows are ordered by a score that halves every {halfLife}{" "}
         {halfLife === 1 ? "day" : "days"}, counting older asks too. The
         morning email lists only the people it has not already sent.{" "}

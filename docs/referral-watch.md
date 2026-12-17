@@ -106,7 +106,7 @@ Inside **(Segment Watch) Daily Summary**:
 2. **Referral findings** — a table of open ingested rows with `emailed_at` still empty: agent, property, close date, client on title, FUB contact, lead source, confidence. Paid and dismissed rows are absent.
 3. **Also seen in MLS (listing side)** — only when `REFERRAL_WATCH_AUTO_ENABLED="true"`. Each line is labeled **MLS name match**. Listing agent only. The close date or the contract-date proxy must be **after** the agent's departure date (same day does not count). A property that already has any ingested finding, including a paid one, is left out. Buyer-side MLS names are not listed.
 
-With the auto flag off (the default), the card still counts the previous ungated list-agent name matches on new closings and new listings, minus properties that already have an ingested finding. The secondary MLS list is not rendered.
+With the auto flag off (the default), the card counts the previous ungated list-agent name matches on new closings and new listings, minus properties that already have an ingested finding, and those matches are listed under the card as **List-agent name match**. The number in the header is the ingested rows plus that list (or plus the MLS list, when the auto flag is on). **No new referral findings** is printed only when that number is zero, so the header and the body stay the same count. The secondary MLS list is not rendered while the auto flag is off.
 
 Low-confidence ingested rows are shown as sent. This endpoint does not drop them and does not recompute confidence.
 

@@ -2,16 +2,28 @@
  * High intent sellers for the Segment Watch daily email.
  *
  * Asks are read from homeowner_intent_events. Repeat viewers are read from
- * dashboard view timestamps already on the homeowner row. Neither path calls
- * Follow Up Boss for the action itself. The assigned-agent name is not stored
+ * dashboard view timestamps already on the homeowner row. Fello seller
+ * inquiries are read from Follow Up Boss on each run (see felloIntent.ts) and
+ * stored with a `fello:<event id>` key. The assigned-agent name is not stored
  * on the homeowner, so a missing name gets one best-effort people lookup.
  *
  * A contact is listed only for a qualifying action inside the report window
- * that report_seen has not already sent. The score that orders them sums every
- * distinct event and repeat-viewer signal they have, decayed by age.
+ * that report_seen has not already sent. Fello events on the morning email
+ * qualify only from the start of the previous Pacific day; older Fello events
+ * still add to the score. The admin page (dedupe off) uses the selected window
+ * for Fello too. The score that orders them sums every distinct event and
+ * repeat-viewer signal they have, decayed by age.
  */
 import { findAlertPerson } from "@/lib/homeowners/agentAlert";
 import { homeownerBrand } from "@/lib/homeowners/brand";
+import {
+  emptyFelloPull,
+  felloNewSince,
+  isFelloIntentHit,
+  pullFelloSellerIntent,
+  type FelloPullResult,
+  type FelloPullStats,
+} from "@/lib/reports/felloIntent";
 import {
   formatIntentAddress,
   formatIntentWhen,
@@ -278,7 +290,35 @@ async function hitsFromStored(events: StoredIntent[]): Promise<Hit[]> {
       }
       if (cacheKey) cache.set(cacheKey, who);
     }
-    if (!who) continue;
+    if (!who) {
+      if (!isFelloIntentHit(event)) continue;
+      who = {
+        token: event.token,
+        firstName: event.firstName,
+        lastName: event.lastName,
+        email: event.email,
+        phone: event.phone,
+        address: event.address,
+        city: event.city,
+        state: event.state,
+        zip: event.zip,
+        fubPersonId: event.fubPersonId,
+        subscribed: true,
+        views: [],
+      };
+    } else if (isFelloIntentHit(event)) {
+      who = {
+        ...who,
+        firstName: who.firstName || event.firstName,
+        lastName: who.lastName || event.lastName,
+        phone: who.phone || event.phone,
+        address: who.address || event.address,
+        city: who.city || event.city,
+        state: who.state || event.state,
+        zip: who.zip || event.zip,
+        fubPersonId: who.fubPersonId || event.fubPersonId,
+      };
+    }
     hits.push({
       dedupeKey: event.dedupeKey,
       action: event.action,
@@ -344,21 +384,56 @@ export async function loadHighIntent(opts: {
   lookupAgent?: (who: { email?: string; phone?: string }) => Promise<string>;
   agentMax?: number;
   agentBudgetMs?: number;
+  felloBudgetMs?: number;
+  /** Tests pass a finished pull. Production reads Follow Up Boss. */
+  loadFello?: (opts: { dryRun: boolean; now: Date; lookbackDays: number }) => Promise<FelloPullResult>;
+  onFello?: (stats: FelloPullStats) => void;
 }): Promise<HighIntentPerson[]> {
   const now = opts.now ?? new Date();
   const sinceMs = now.getTime() - opts.lookbackDays * DAY_MS;
   // Repeat-viewer math needs the 7 days before a crossing that lands in the window.
   const viewSince = new Date(sinceMs - 7 * DAY_MS).toISOString();
+  let fello = emptyFelloPull();
+  try {
+    fello = opts.loadFello
+      ? await opts.loadFello({ dryRun: !!opts.dryRun, now, lookbackDays: opts.lookbackDays })
+      : await pullFelloSellerIntent({
+          dryRun: !!opts.dryRun,
+          now,
+          lookbackDays: opts.lookbackDays,
+          budgetMs: opts.felloBudgetMs,
+        });
+  } catch (error) {
+    console.error(`[daily-reports] fello pull failed ${error instanceof Error ? error.message : String(error)}`);
+    fello = emptyFelloPull();
+  }
+  opts.onFello?.(fello.stats);
+  const blockedIds = new Set(fello.suppressedPersonIds);
+  const blockedEmails = new Set(fello.suppressedEmails.map((email) => email.trim().toLowerCase()).filter(Boolean));
+  const blocked = (who: HomeownerIdentity) =>
+    (!!who.fubPersonId && blockedIds.has(who.fubPersonId)) ||
+    (!!who.email && blockedEmails.has(who.email.trim().toLowerCase()));
   const [stored, viewers] = await Promise.all([
     listIntentEventsSince(new Date(0)),
     homeownerStore().listSubscribedViewersSince(viewSince).catch(() => []),
   ]);
-  const storedHits = await hitsFromStored(stored);
-  const all = dedupeHits([...storedHits, ...repeatHitsFrom([...storedHits.map((hit) => hit.who), ...viewers])]).filter(
-    (hit) => hit.who.subscribed && hit.dedupeKey,
-  );
-  const inWindow = all.filter((hit) => withinWindow(hit.occurredAt, sinceMs));
-  const older = all.filter((hit) => !withinWindow(hit.occurredAt, sinceMs));
+  const storedHits = (await hitsFromStored(stored)).filter((hit) => !blocked(hit.who));
+  const felloHits = fello.hits.filter((hit) => hit.who.subscribed && !blocked(hit.who));
+  const all = dedupeHits([
+    ...storedHits,
+    ...felloHits,
+    ...repeatHitsFrom([...storedHits.map((hit) => hit.who), ...felloHits.map((hit) => hit.who), ...viewers]),
+  ]).filter((hit) => hit.who.subscribed && hit.dedupeKey);
+  const newSinceMs = felloNewSince(now).getTime();
+  const emailMode = opts.dedupe !== false;
+  const qualifies = (hit: Hit) => {
+    const at = Date.parse(hit.occurredAt);
+    if (!Number.isFinite(at)) return false;
+    if (emailMode && isFelloIntentHit(hit)) return at >= newSinceMs;
+    return withinWindow(hit.occurredAt, sinceMs);
+  };
+  const inWindow = all.filter(qualifies);
+  const older = all.filter((hit) => !qualifies(hit));
   let seenKeys: Set<string> | undefined;
   if (opts.dedupe !== false) {
     const keyed = inWindow.map((hit) => ({ ...hit, mlsNumber: hit.dedupeKey }));

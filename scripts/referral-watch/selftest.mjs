@@ -387,6 +387,110 @@ test("auto flag off keeps the ungated list-agent count and hides the MLS list", 
     1,
   );
   assert.equal(report.cardCount, 3);
+  assert.equal(report.legacyNameMatches.length, 2);
+  assert.deepEqual(
+    report.legacyNameMatches.map((row) => row.address).sort(),
+    ["6 Other St", "7 New St"],
+  );
+  const listed = renderReferralWatchBlock({
+    href: "https://home.therolandteam.com/admin/referral-watch",
+    cardCount: report.cardCount,
+    openCount: report.openCount,
+    ingested: report.ingested,
+    mlsListing: report.mlsListing,
+    legacyNameMatches: report.legacyNameMatches,
+  });
+  assert.match(listed, />3 new</);
+  assert.match(listed, /6 Other St/);
+  assert.match(listed, /7 New St/);
+  assert.match(listed, /List-agent name match/);
+  assert.equal(listed.includes("No new referral findings"), false);
+  assert.equal(listed.toLowerCase().includes("company lead not paid out"), false);
+});
+
+test("header count matches the body when the only new item is a list-agent name match", () => {
+  const report = buildReferralReport({
+    autoEnabled: false,
+    alerts: [],
+    propertyRefs: [],
+    solds: [
+      {
+        mlsNumber: "17",
+        address: "17 Quiet St",
+        city: "Henderson",
+        zip: "89012",
+        closeDate: "2026-12-16",
+        listAgent: "Amber Holliday",
+      },
+    ],
+    listings: [],
+    matchName: (name) => (name.includes("Amber") ? "Amber Holliday" : null),
+    roster: [],
+  });
+  assert.equal(report.ingested.length, 0);
+  assert.equal(report.cardCount, 1);
+  assert.equal(report.legacyNameMatches.length, 1);
+  const html = renderReferralWatchBlock({
+    href: "https://home.therolandteam.com/admin/referral-watch",
+    cardCount: report.cardCount,
+    openCount: report.openCount,
+    ingested: report.ingested,
+    mlsListing: report.mlsListing,
+    legacyNameMatches: report.legacyNameMatches,
+  });
+  assert.match(html, />1 new</);
+  assert.match(html, /17 Quiet St/);
+  assert.match(html, /Amber Holliday/);
+  assert.equal(html.includes("No new referral findings"), false);
+});
+
+test("no new referral findings only when the header is also zero", () => {
+  const html = renderReferralWatchBlock({
+    href: "https://home.therolandteam.com/admin/referral-watch",
+    cardCount: 0,
+    openCount: 4,
+    ingested: [],
+    mlsListing: [],
+    legacyNameMatches: [],
+  });
+  assert.match(html, />0 new</);
+  assert.match(html, /No new referral findings since the last email/);
+});
+
+test("MLS-only rows keep the header and do not say there are no findings", () => {
+  const report = buildReferralReport({
+    autoEnabled: true,
+    alerts: [],
+    propertyRefs: [],
+    solds: [
+      {
+        mlsNumber: "9",
+        address: "9 Listing St",
+        city: "Henderson",
+        zip: "89011",
+        closeDate: "2026-03-01",
+        listAgent: "Amber Holliday",
+      },
+    ],
+    listings: [],
+    matchName: () => null,
+    roster: [{ name: "Amber Holliday", departedAt: "2024-10-22" }],
+  });
+  assert.equal(report.ingested.length, 0);
+  assert.equal(report.mlsListing.length, 1);
+  assert.equal(report.cardCount, 1);
+  assert.equal(report.legacyNameMatches.length, 0);
+  const html = renderReferralWatchBlock({
+    href: "https://home.therolandteam.com/admin/referral-watch",
+    cardCount: report.cardCount,
+    openCount: 0,
+    ingested: report.ingested,
+    mlsListing: report.mlsListing,
+    legacyNameMatches: report.legacyNameMatches,
+  });
+  assert.match(html, />1 new</);
+  assert.match(html, /9 Listing St/);
+  assert.equal(html.includes("No new referral findings"), false);
 });
 
 test("segment email points Referral watch at its own admin page", () => {

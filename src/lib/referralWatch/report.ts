@@ -10,11 +10,12 @@ import {
   alertsForEmail,
   buildDatedMatcher,
   countOpen,
-  legacyListAgentCount,
+  legacyListAgentMatches,
   listingSideMlsMatches,
   suppressionSet,
   type ClosingSideInput,
   type DatedFormer,
+  type LegacyNameMatch,
   type MlsListingMatch,
   type StoredAlert,
 } from "./model";
@@ -29,6 +30,8 @@ export type ReferralReport = {
   openCount: number;
   ingested: IngestedEmailRow[];
   mlsListing: MlsListingMatch[];
+  /** List-agent name matches counted on the card when the auto flag is off. */
+  legacyNameMatches: LegacyNameMatch[];
   emailedKeys: string[];
 };
 
@@ -62,16 +65,19 @@ export function buildReferralReport(input: {
   const mlsListing = input.autoEnabled
     ? listingSideMlsMatches(input.solds, dated, suppressed)
     : [];
-  const legacy = input.autoEnabled
-    ? 0
-    : legacyListAgentCount(input.solds, input.matchName, suppressed) +
-      legacyListAgentCount(input.listings, input.matchName, suppressed);
+  const legacyNameMatches = input.autoEnabled
+    ? []
+    : [
+        ...legacyListAgentMatches(input.solds, input.matchName, suppressed),
+        ...legacyListAgentMatches(input.listings, input.matchName, suppressed),
+      ];
   return {
     autoEnabled: input.autoEnabled,
-    cardCount: ingested.length + (input.autoEnabled ? mlsListing.length : legacy),
+    cardCount: ingested.length + (input.autoEnabled ? mlsListing.length : legacyNameMatches.length),
     openCount: countOpen(input.alerts),
     ingested,
     mlsListing,
+    legacyNameMatches,
     emailedKeys: fresh.map((row) => row.dedupeKey),
   };
 }

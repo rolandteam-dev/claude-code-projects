@@ -25,6 +25,7 @@
     "segment-watch:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/segment-watch-links.selftest.mjs",
     "address-match:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/address-match.selftest.mjs",
     "high-intent:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/high-intent.selftest.mjs",
+    "fello-intent:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/fello-intent.selftest.mjs",
     "grokbot:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/grokbot.selftest.mjs",
     "zip:test": "node --experimental-strip-types --no-warnings --import ./scripts/distress/register.mjs scripts/homeowners/zip.selftest.mjs",
     "battr:dry": "node scripts/battr-audit.mjs --dry",
