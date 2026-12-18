@@ -614,34 +614,19 @@ export const rules = {
    */
   aiCallSystems: ["Remi", "Speculo"],
 
-  // ------------------------------------------------- the lead wrote back
+  // ------------------------------------------------- email does not spare a sweep
   /**
-   * A REPLY from the lead spares it from the sweep.
+   * An email reply does NOT spare a sweep (Mike, 17 Dec 2026: "emails do not count").
    *
-   * Outbound email is never counted as working a lead: FUB batch-emails thirty
-   * people in one click, so a single blast would mark the database worked. A
-   * reply is the opposite — it cannot be sent in bulk, and it means there is a
-   * live conversation that should not be yanked out from under the agent.
-   *
-   * Checked per-lead at sweep time only (FUB won't serve email in bulk), which
-   * is affordable because only a couple of dozen leads reach that point a day.
-   *
-   * NOTE: a reply nobody answered is arguably WORSE neglect than silence, and
-   * this rule protects it. That is deliberate but it is not free — spared leads
-   * are listed by name every day under "Neglected but not swept", so an ignored
-   * conversation shows up in the report instead of hiding in it.
+   * The old hold (`inboundEmailSparesSweep`) asked Follow Up Boss for emails after
+   * `inboundEmailWindowDays` and spared the lead on any inbound row that came back.
+   * FUB ignored that date filter, so replies from months or years ago filled the
+   * nightly batch and the leads behind them never moved. There is no sweep-time
+   * email check anymore. Hand-written email and FUB's last-email dates still count
+   * as a touch on the at-risk clock (see emailCountsAsTouch / fubEmailActivityCountsAsTouch).
+   * A call or text from the lead still resets that clock. "Waiting on a call back"
+   * still reads emails, and it is report-only.
    */
-  inboundEmailSparesSweep: true,
-
-  /** How recent the reply has to be to count. Older than this and the sweep proceeds. */
-  inboundEmailWindowDays: 14,
-
-  /**
-   * Ceiling on per-lead email lookups in one run. Sweeps are capped at 30, so
-   * this is generous; it exists so a strange run can't turn into thousands of
-   * API calls.
-   */
-  maxEmailChecksPerRun: 100,
 
   // ------------------------------------- upcoming task / appointment hold (Mike, 10 Dec 2026)
   /**

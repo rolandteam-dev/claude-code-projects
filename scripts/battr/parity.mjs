@@ -128,7 +128,7 @@ export function renderParitySections({
       `- Sweep preview for the first sweep night (${rules.sweepsStartOn}) — nothing is swept before then: ` +
         (sweepPlan.tripped
           ? `**OVER THE SANITY CEILING of ${rules.maxSweepBacklog}: nothing would move; ${sweepPlan.total} were eligible.**`
-          : `**up to ${sweepPlan.send.length}** of ${sweepPlan.total} sweepable leads would move (${sweepLimits}; the reply check and pond cap can hold a few more).${waiting}${soiNote}`)
+          : `**up to ${sweepPlan.send.length}** of ${sweepPlan.total} sweepable leads would move (${sweepLimits}). A hold found at sweep time does not leave a slot empty.${waiting}${soiNote}`)
     );
   } else {
     lines.push(

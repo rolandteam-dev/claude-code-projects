@@ -108,7 +108,7 @@ it.
 | Exclusions | counters are action-time | done in the list filters | confirmed |
 | Owner-group exclusion | "Battr Paused" FUB team | cannot fire — FUB returns no group ids | **gap** |
 | Pond routing | assignment rule set 41 | count-based overflow — **refuted** | **gap** |
-| Reply reprieve | not a Battr feature | built, inert — no row carries direction | **gap (ours)** |
+| Reply reprieve | not a Battr feature | removed 17 Dec 2026 — an email does not spare a sweep | removed |
 | 📊 Database Health Score | 13 sources, 20,099 records | not modelled | **gap** |
 | Undo | none | a workflow task; refuses a dry run's log | ours only |
 | Per-agent scoreboard | per-lead wall of text | worst-first, plus unanswered inbound | ours only |
@@ -119,7 +119,7 @@ it.
 | Gap | Costs | Closed by |
 |---|---|---|
 | Pond routing | One lead in the wrong pond on a small night; twenty on a heavy Tuesday. | **Mike** — the assignment rule set 41 screen. |
-| The reply reprieve is inert | A lead who wrote back by email can still be swept. Fails in the wrong direction. | **Mike** — one `inspect-fub-fields` run. |
+| Reply reprieve | Removed. An email from the lead does not spare a sweep, and a sweep-time hold does not consume a batch slot. | Done 17 Dec 2026 (Mike: emails do not count). |
 | Sending domain unverified | Thirty agents get "your leads are being taken" from `onboarding@resend.dev`. | **Mike** — verify therolandteam.com in Resend. |
 | Interlock unverified live | Fails safe, but if the stamp cannot be read no lead can ever be swept. | The nightly run now counts stamped contacts and calls zero a read failure. |
 | Owner-group exclusion | Group 52555 excludes nobody. Someone could rely on it. | Nothing — worked around by name; the report says so above the counts. |
@@ -155,7 +155,7 @@ All 180 checks run **before** every audit, in the same job.
 | Step | Task | Pass condition |
 |---|---|---|
 | 1 | Tonight's dry run | Neglected in single figures. The four corrected lists near 127 / 44 / 3,332 / 131. The stamp line non-zero. |
-| 2 | `inspect-fub-fields` | An email field separating inbound from outbound, or an accepted decision that the reprieve spares nobody. |
+| 2 | `inspect-fub-fields` | Historical. The email sweep hold was removed; direction on `/emails` is no longer a go-live gate. |
 | 3 | Rule set 41 | Pond routing matches Battr's, or is accepted as a known divergence. |
 | 4 | Resend domain | Agent digests can send from therolandteam.com. |
 | 5 | Two weeks shadowing | Drift under 5% on every list in `comparison.csv`, including one Tuesday. |

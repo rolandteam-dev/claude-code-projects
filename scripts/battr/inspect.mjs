@@ -191,11 +191,9 @@ async function main() {
   }
   console.log("\nA null above is a rule that is silently doing nothing. That is what to fix.\n");
 
-  // The reply reprieve depends on two things nobody has confirmed: that FUB
-  // serves /v1/emails filtered to one person, and that the rows say which way
-  // the email went. If either is wrong, no lead can ever be swept — loudly, by
-  // design, but better to find out here than on the first live run.
-  console.log("\nREPLY REPRIEVE — can we tell a reply from a blast?");
+  // Diagnostic only. The sweep does not read email to spare a lead (Mike, 17 Dec 2026).
+  // This still prints whether a row says which way the email went, for the touch clock.
+  console.log("\nEMAIL ROWS — direction fields (not a sweep hold)");
   console.log("-".repeat(70));
   try {
     const sample = await fub.emailsForPerson(people[0].id, new Date(Date.now() - 365 * 86400000).toISOString());
@@ -206,15 +204,16 @@ async function main() {
     const directional = sample.filter((r) => r.isIncoming !== undefined || r.direction !== undefined).length;
     console.log(
       directional === sample.length && sample.length
-        ? "direction: PRESENT on every row — the reprieve can tell a reply from a blast."
-        : `direction: present on ${directional}/${sample.length} rows *** the rest count as neither ***`
+        ? "direction: PRESENT on every row."
+        : `direction: present on ${directional}/${sample.length} rows. The sweep does not use this.`
     );
 
     // Confirmed 12 Sep 2026: neither `direction` nor `isIncoming` is returned on
-    // ANY row, so the reply reprieve currently spares nobody. It fails in the
-    // wrong direction — a lead who wrote back can still be swept.
+    // ANY row. Status ("Sent" / "Received") is what the touch clock reads.
+    // As of 17 Dec 2026 an email reply does not spare a sweep, so this probe
+    // cannot hold a lead back.
     //
-    // Something on the row must carry it. These are the candidates, and this
+    // These are the candidates, and this
     // prints enough to decide WITHOUT guessing: which are populated, and the
     // distinct values of the enum-shaped ones. No subject, body, address or
     // name is printed — those are the lead's own words and the lead's identity.

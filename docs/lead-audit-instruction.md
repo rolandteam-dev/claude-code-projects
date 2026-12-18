@@ -372,7 +372,7 @@ To run it by hand: repository → **Actions** → *Battr audit* → **Run workfl
 | `sweepDayFilter` | rules.mjs | Currently Tuesday–Friday. |
 | `exemptAgents` | rules.mjs | Currently **Mike Roland**. Matched on the FUB "Assigned to" name. |
 | `requireWarningBeforeSweep` | rules.mjs | The warn-first interlock. Leave on. |
-| `inboundEmailSparesSweep` | rules.mjs | A reply from the lead stops the sweep, within a 14-day window. |
+| Email sweep hold | removed 17 Dec 2026 | A reply email does not spare a sweep and does not take a batch slot. |
 | `inboundCountsAsTouch` | rules.mjs | A call or text from the lead resets the clock. On. |
 | `unansweredInboundDays` | rules.mjs | How long an unanswered inbound waits before the report names it. 2 days. |
 | Seven lists' thresholds | lists.mjs | The day counts in section 5, edited per list. |
