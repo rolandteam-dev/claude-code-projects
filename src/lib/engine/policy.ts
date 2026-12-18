@@ -1,7 +1,7 @@
 /**
  * Send policy shared by Ruuster: a default-off flag, a postal address, a
  * not-paused state, a 5-week warm-up, a weekly per-contact cap, and an
- * auto-pause when bounces reach 2% or complaints reach 0.1%.
+ * auto-pause when bounces reach 2% or complaints trip the volume rule.
  */
 import { pacificParts } from "@/lib/homeowners/sellerBacklog";
 import { readPostalAddress } from "./postal";
@@ -76,23 +76,60 @@ export function warmupDailyCap(now: Date, env: NodeJS.ProcessEnv = process.env):
   return { cap: caps[week], week, phase: "warmup" };
 }
 
+/** Early-volume complaint pauses apply through this many sends. Past it, the 7-day rate applies. */
+export const COMPLAINT_VOLUME = 1000;
+/** Pause before {@link COMPLAINT_VOLUME} sends once this many complaints have accumulated. */
+export const COMPLAINT_EARLY_TOTAL = 3;
+/** Pause before {@link COMPLAINT_VOLUME} sends once this many complaints land in one day. */
+export const COMPLAINT_EARLY_DAY = 2;
+
+export type DeliverabilityStats = {
+  sent: number;
+  bounces: number;
+  /** Complaints so far. The early-volume total uses this. */
+  complaints: number;
+  /** Complaints on the current day. Omitted means the daily trigger cannot fire. */
+  complaintsToday?: number;
+  /** Sends in the trailing 7 days. Omitted means the high-volume rate uses `sent`. */
+  trailingSends?: number;
+  /** Complaints in the trailing 7 days. Omitted means the high-volume rate uses `complaints`. */
+  trailingComplaints?: number;
+};
+
 /**
- * Auto-pause once the bounce rate reaches the threshold (default 2%) after a
- * minimum sample, or the complaint rate reaches its threshold (default 0.1%).
- * One complaint reaches 0.1% until volume is large, so complaints pause immediately.
+ * Auto-pause on bounces or complaints.
+ *
+ * Bounces pause at 2% after the minimum sample (default 50 sends).
+ *
+ * Complaints, through 1,000 sends: pause when the total reaches 3, or when 2
+ * land in a single day. Past 1,000 sends: pause when complaints in the trailing
+ * 7 days exceed 0.1% of sends in that same window. A rate that lands on 0.1%
+ * stays on.
  */
 export function deliverabilityPauseReason(
-  stats: { sent: number; bounces: number; complaints: number },
+  stats: DeliverabilityStats,
   cfg: { bouncePause: number; complaintPause: number; bounceMinSent: number } = readPauseConfig(),
 ): string | null {
   const sent = stats.sent;
   if (!Number.isFinite(sent) || sent <= 0) return null;
-  if (stats.complaints > 0) {
-    const complaintRate = stats.complaints / sent;
-    if (complaintRate >= cfg.complaintPause) {
-      return `complaint rate ${(complaintRate * 100).toFixed(2)}% reached ${(cfg.complaintPause * 100).toFixed(2)}%`;
+
+  if (sent > COMPLAINT_VOLUME) {
+    const windowSends = stats.trailingSends ?? sent;
+    const windowComplaints = stats.trailingComplaints ?? stats.complaints;
+    if (windowSends > 0 && windowComplaints / windowSends > cfg.complaintPause) {
+      const rate = windowComplaints / windowSends;
+      return `complaint rate ${(rate * 100).toFixed(2)}% exceeded ${(cfg.complaintPause * 100).toFixed(2)}% of trailing sends`;
+    }
+  } else {
+    if (stats.complaints >= COMPLAINT_EARLY_TOTAL) {
+      return `complaints reached ${stats.complaints} before ${COMPLAINT_VOLUME + 1} sends`;
+    }
+    const today = stats.complaintsToday ?? 0;
+    if (today >= COMPLAINT_EARLY_DAY) {
+      return `complaints reached ${today} in one day`;
     }
   }
+
   if (sent >= cfg.bounceMinSent) {
     const bounceRate = stats.bounces / sent;
     if (bounceRate >= cfg.bouncePause) {
@@ -132,7 +169,7 @@ export type GateDecision = { ok: true } | { ok: false; code: GateCode; reason: s
  */
 export function evaluateSendGate(args: {
   env?: NodeJS.ProcessEnv;
-  stats?: { sent: number; bounces: number; complaints: number };
+  stats?: DeliverabilityStats;
   exclusionsPopulated: boolean;
 }): GateDecision {
   const env = args.env ?? process.env;

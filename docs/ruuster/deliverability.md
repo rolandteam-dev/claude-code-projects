@@ -104,6 +104,6 @@ Daily caps, midnight to midnight Pacific, once `RUUSTER_WARMUP_START_DATE` is se
 
 With no start date the cap stays at 50. Each person gets at most one message per rolling 7 days (`RUUSTER_WEEKLY_CONTACT_CAP`, default 1).
 
-Sending pauses on its own when bounces reach 2% (after at least 50 sends) or complaints reach 0.1%. A single complaint is enough to pause until volume is high. `RUUSTER_SEND_PAUSED=true` pauses by hand.
+Sending pauses on its own when bounces reach 2% (after at least 50 sends). Complaints pause sooner while volume is low: 3 complaints in total, or 2 in a single day, through the first 1,000 sends. After that, complaints pause when they exceed 0.1% of sends over the trailing 7 days. A rate that lands on 0.1% does not pause. `RUUSTER_SEND_PAUSED=true` pauses by hand.
 
 During the warm-up, watch the Resend dashboard and the DMARC reports. Do not raise the caps by hand while a pause is on. The v1 email sequence is a later change; turning the flag on before that sequence exists does not send it.
