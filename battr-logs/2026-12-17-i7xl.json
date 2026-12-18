@@ -1,0 +1,277 @@
+{
+  "runId": "2026-12-17-i7xl",
+  "timestamp": "2026-12-18T03:06:26.955Z",
+  "dry": false,
+  "sweeps": [
+    {
+      "personId": 47637,
+      "name": "Tamira Crane",
+      "previousOwner": "Anthony Ma",
+      "fromUserId": 110,
+      "fromUserName": "Anthony Ma",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 38,
+      "source": "ISA Transfer",
+      "atRiskSince": "2026-12-12"
+    }
+  ],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 98223,
+      "name": "Rj Ryen",
+      "owner": "Patty Cierley",
+      "source": "Ylopo",
+      "noteId": 1511318,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 96084,
+      "name": "Yeimis Polanco",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511319,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101126,
+      "name": "Tadamichi Tayama",
+      "owner": "Patty Cierley",
+      "source": "zbuyer.com",
+      "noteId": 1511320,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101816,
+      "name": "Aaron Mendoza",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1511321,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101859,
+      "name": "Song",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1511322,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 63427,
+      "name": "Gerardo Lopez",
+      "owner": "Nik Sharapov",
+      "source": "ISA Transfer",
+      "noteId": 1511323,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 97307,
+      "name": "Deion Fairman",
+      "owner": "Nik Sharapov",
+      "source": "Zillow",
+      "noteId": 1511324,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 102091,
+      "name": "Marian Stoyanchev",
+      "owner": "Misty Sumner",
+      "source": "YouTube",
+      "noteId": 1511325,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 102115,
+      "name": "Michellee",
+      "owner": "Kenny Chung",
+      "source": "Ylopo LSA",
+      "noteId": 1511326,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 79937,
+      "name": "Dennis Rippy",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511327,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Under Contract"
+    },
+    {
+      "personId": 85071,
+      "name": "Patrick Cronin",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511328,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 101159,
+      "name": "Alyssa Romero A",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511329,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 89986,
+      "name": "Joseph Morris",
+      "owner": "Nik Sharapov",
+      "source": "Company",
+      "noteId": 1511330,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 70364,
+      "name": "Francisco Garcia",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511331,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 97720,
+      "name": "Michal Kacunel",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511332,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 100539,
+      "name": "Anthony Fuentes",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1511333,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 97265,
+      "name": "Getachew Woldekidan",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1511334,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 100784,
+      "name": "Joan L Fassett",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1511335,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 80657,
+      "name": "Farren Romero",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1511336,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 101497,
+      "name": "Sondrea Cousins",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1511337,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 101925,
+      "name": "Zack A. Dolz",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1511338,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 102063,
+      "name": "Antonio Glasper",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1511339,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    }
+  ]
+}
