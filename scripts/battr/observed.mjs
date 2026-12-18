@@ -335,16 +335,14 @@ export const FUB_FIELDS = {
   personCustomFields: "none in sample — interlock unverified against live data",
 
   /**
-   * THE REPLY REPRIEVE IS CURRENTLY SPARING NOBODY.
+   * EMAIL DIRECTION, as observed 12 Sep 2026. The sweep hold that used this was
+   * removed 17 Dec 2026: an email reply does not spare a sweep.
    *
-   * `/emails?personId=` works and returned 51 rows for one person. But neither
-   * `direction` nor `isIncoming` is on ANY of them — 0/51 — so every row counts
-   * as neither and the reprieve never fires.
-   *
-   * This one fails in the WRONG direction: a lead who wrote back can still be
-   * swept. Unlike the texts gap, it does not disable sweeping, because the
-   * reprieve is a bonus protection layered on top of the tiers rather than an
-   * input to them.
+   * `/emails?personId=` works and returned 51 rows for one person. Neither
+   * `direction` nor `isIncoming` was on any of them — 0/51. Later nights showed
+   * `status` ("Received") and that Follow Up Boss ignored `createdAfter`, so a
+   * sweep-time spare treated months-old replies as recent and filled the batch.
+   * That spare is gone. The touch clock still reads status.
    *
    * Row fields available: actionPlanId, addresses, archived, attachments,
    * bodyExcerpt, bodyHtmlHiddenClean, bodyHtmlVisibleClean, bounced,
@@ -358,7 +356,7 @@ export const FUB_FIELDS = {
    * populated and the distinct values of the enum-shaped ones, so one more run
    * settles it without anyone having to guess.
    */
-  emailDirection: { rows: 51, directional: 0, verdict: "reprieve inert until a direction field is identified" },
+  emailDirection: { rows: 51, directional: 0, verdict: "sweep hold removed 17 Dec 2026; status still feeds the touch clock" },
 
   /** Bulk /notes WORKS — 500 rows. Battr's sweep history is recoverable from FUB. */
   notesBulk: { works: true, rows: 500 },

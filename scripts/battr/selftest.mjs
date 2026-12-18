@@ -22,7 +22,7 @@ import { classify, buildTouchIndex, classifyForList, runCombinedList, isExemptAg
 import { evaluateCondition, evaluateSet } from "./filters.mjs";
 import { normalizeContact, warningIsCurrent } from "./contact.mjs";
 import { isDayAllowed } from "./schedule.mjs";
-import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./caps.mjs";
+import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn, fillSweepBatch, sweepSlotDecision } from "./caps.mjs";
 import { overdueDays, renderParitySections } from "./parity.mjs";
 import { isDncSweepExempt, hasDncTag, dncSweepPondName, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
 import { confirmUnansweredInbound } from "./unanswered.mjs";
@@ -201,8 +201,8 @@ check("an email-only lead reads as neglected — intended, not a bug", () => {
 });
 
 check("a lead calling or texting us counts as a touch", () => {
-  // Mike's rule. A live two-way conversation is not a neglected lead, whichever
-  // side started it — the same reasoning that spares a lead who replies by email.
+  // Mike's rule for calls and texts. A live two-way conversation is not a neglected
+  // lead, whichever side started it. An email reply does not get that spare at sweep time.
   const called = normalizeContact(
     { id: 90, stage: "Lead", created: daysAgo(60), assignedUserId: 5, assignedTo: "Some Agent", tags: [] },
     { lastOutbound: 0, lastInbound: new Date(daysAgo(1)).getTime() }
@@ -255,8 +255,7 @@ check("calls and texts fold into one touch index, in both directions", () => {
 });
 
 check("a reply from the lead is found, a blast to the lead is not", () => {
-  // The whole asymmetry in one test. An agent batch-emails thirty leads in a
-  // click; not one of them can batch-reply.
+  // Classifies a row. The sweep does not call this: an email reply does not spare a lead.
   const { latest, undirected } = readInboundEmails([
     { created: daysAgo(9), isIncoming: false }, // the blast — ignored
     { created: daysAgo(3), isIncoming: true }, // the reply — this is what counts
@@ -271,7 +270,7 @@ check("outbound-only email earns no reprieve", () => {
     { created: daysAgo(1), isIncoming: false },
     { created: daysAgo(2), direction: "outbound" },
   ]);
-  assert.equal(latest, 0, "a mass email must never spare a lead from the sweep");
+  assert.equal(latest, 0, "a mass email is not an inbound reply");
 });
 
 check("an email with no direction is counted, never guessed", () => {
@@ -291,10 +290,102 @@ check("undated and malformed email rows are skipped, not thrown on", () => {
   assert.equal(undirected, 0);
 });
 
-check("the reply window is what decides, and it is configurable", () => {
-  assert.equal(rules.inboundEmailSparesSweep, true, "Mike's rule: a reply stops the sweep");
-  assert.ok(rules.inboundEmailWindowDays > 0);
-  assert.ok(rules.maxEmailChecksPerRun >= rules.maxSweepsPerRun, "the budget must not be tighter than the sweep cap");
+check("an email reply does not spare a sweep, and a sweep-time hold does not consume a batch slot", () => {
+  assert.equal(rules.inboundEmailSparesSweep, undefined, "the sweep hold is removed, not left switched on");
+  assert.equal(rules.inboundEmailWindowDays, undefined);
+  assert.equal(rules.maxEmailChecksPerRun, undefined);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.doesNotMatch(src, /replyReprieve|inboundEmailSparesSweep|lead replied by email/);
+  assert.match(src, /sweepSlotDecision\(/, "the sweep loop asks per lead, after earlier holds, whether a slot is open");
+  assert.doesNotMatch(src, /sweepPlan\.heldIds\.has\(lead\.id\)/, "a lead planned behind a hold must still be able to fill the slot");
+  assert.match(
+    src,
+    /actions\.swept\.push\(record\);\s*sweepLog\.sweeps\.push\(record\);\s*counts\.sent \+= 1;/,
+    "a sweep counts against the batch only after it lands"
+  );
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /does not spare a sweep/);
+  assert.match(doc, /does not consume a batch slot/);
+
+  // The night of 16 Dec: 26 of 30 slots went to leads spared at sweep time, and the
+  // queue behind them was not pulled forward. Names here are fake.
+  const spared = Array.from({ length: 26 }, (_, i) => ({
+    id: i + 1,
+    owner: `Agent ${i % 5}`,
+    daysSinceTouch: 400 - i,
+    name: `Spared Lead ${i + 1}`,
+    pond: "Shark Tank",
+  }));
+  const ready = Array.from({ length: 30 }, (_, i) => ({
+    id: 100 + i,
+    owner: `Agent ${i % 5}`,
+    daysSinceTouch: 200 - i,
+    name: `Ready Lead ${i + 1}`,
+    pond: "Shark Tank",
+  }));
+  const filled = fillSweepBatch([...spared, ...ready], {
+    perAgent: 10,
+    batch: 30,
+    pondCap: 40,
+    pondOf: (lead) => ({ id: lead.pond, name: lead.pond }),
+    skip: (lead) => (lead.id < 100 ? "upcoming appointment" : null),
+    orderNote: "most overdue first",
+  });
+  assert.equal(filled.send.length, 30, "26 sweep-time holds are replaced from the queue");
+  assert.ok(filled.send.every((lead) => lead.id >= 100), "a held lead is not one of the 30");
+  assert.equal(filled.held.filter((lead) => /upcoming appointment/.test(lead.holdReason)).length, 26);
+
+  // A hold does not use the agent's 10 either: the same agent's later leads fill those slots.
+  const agentQueue = [1, 2, 3, 4, 5].map((id) => ({
+    id,
+    owner: "Agent A",
+    daysSinceTouch: 50 - id,
+    name: `Agent A Lead ${id}`,
+    pond: "Shark Tank",
+  }));
+  agentQueue.push({ id: 6, owner: "Agent B", daysSinceTouch: 10, name: "Agent B Lead", pond: "Shark Tank" });
+  const agentPlan = fillSweepBatch(agentQueue, {
+    perAgent: 2,
+    batch: 30,
+    pondCap: 25,
+    pondOf: (lead) => ({ id: lead.pond, name: lead.pond }),
+    skip: (lead) => (lead.id <= 2 ? "sweep pond \"Money Time\" not found in FUB" : null),
+  });
+  assert.deepEqual(agentPlan.send.map((lead) => lead.id), [3, 4, 6]);
+  assert.match(agentPlan.held.find((lead) => lead.id === 5).holdReason, /Agent A already has 2 tonight/);
+
+  // A full pond does not leave the nightly batch short when a later lead can go somewhere else.
+  // Pre-cutting the first 3 would hold the third Shark Tank lead and leave Money Time waiting.
+  const ponds = [
+    { id: 1, owner: "Agent A", daysSinceTouch: 40, name: "Pond Lead 1", pond: "Shark Tank" },
+    { id: 2, owner: "Agent B", daysSinceTouch: 39, name: "Pond Lead 2", pond: "Shark Tank" },
+    { id: 3, owner: "Agent C", daysSinceTouch: 38, name: "Pond Lead 3", pond: "Shark Tank" },
+    { id: 4, owner: "Agent D", daysSinceTouch: 37, name: "Pond Lead 4", pond: "Money Time" },
+  ];
+  const pondPlan = fillSweepBatch(ponds, {
+    perAgent: 10,
+    batch: 3,
+    pondCap: 2,
+    pondOf: (lead) => ({ id: lead.pond, name: lead.pond }),
+    skip: () => null,
+  });
+  assert.deepEqual(pondPlan.send.map((lead) => lead.id), [1, 2, 4]);
+  assert.match(pondPlan.held.find((lead) => lead.id === 3).holdReason, /per-pond cap reached \(2 to Shark Tank/);
+
+  // A failed sweep must not be counted, or the next lead cannot take the slot.
+  const counts = { sent: 0, agents: new Map(), ponds: new Map() };
+  const open = sweepSlotDecision(
+    { id: 9, owner: "Agent A" },
+    counts,
+    { perAgent: 10, batch: 1, pondCap: 25, pondOf: () => ({ id: "shark", name: "Shark Tank" }), skip: () => null }
+  );
+  assert.equal(open.action, "send");
+  const stillOpen = sweepSlotDecision(
+    { id: 10, owner: "Agent B" },
+    counts,
+    { perAgent: 10, batch: 1, pondCap: 25, pondOf: () => ({ id: "shark", name: "Shark Tank" }), skip: () => null }
+  );
+  assert.equal(stillOpen.action, "send", "until a sweep lands, the slot stays open");
 });
 
 // ------------------------------------------------------------ filter DSL
@@ -1096,14 +1187,10 @@ check("the fields FUB does not return are the ones we work around", () => {
     "with no group ids, exempting agents by name is the only thing standing in for group 52555"
   );
 
-  // The reply reprieve is inert, and must be recorded as inert rather than
-  // described as working anywhere.
+  // Email rows still have no direction field. The sweep does not read them to spare a lead.
   assert.equal(FUB_FIELDS.emailDirection.directional, 0);
   const parity = readFileSync(join(ROOT, "docs", "battr-parity.md"), "utf8");
-  assert.ok(
-    /reprieve|direction/i.test(parity),
-    "a protection that currently spares nobody has to appear in the parity document"
-  );
+  assert.match(parity, /reprieve/i, "the parity note has to record that the email sweep hold was removed");
 });
 
 check("every timeframe id FUB returns maps onto the band its list matches on", () => {
@@ -1653,9 +1740,10 @@ check("both inferred pond models are gone, not just annotated", () => {
   assert.match(engine, /pondForSweep\(/, "routing goes through the one tested function");
 
   // The cap survives as a brake, but it may only HOLD a sweep, never redirect
-  // it — redirecting was the overflow model.
+  // it — redirecting was the overflow model. It holds inside the slot decision,
+  // and that hold does not consume the nightly batch.
   assert.equal(rules.maxSweepsPerPond, 25, "unchanged — raising it widens what can be swept");
-  assert.match(engine, /per-pond cap reached/, "the cap holds the lead back");
+  assert.match(readFileSync(join(HERE, "caps.mjs"), "utf8"), /per-pond cap reached/, "the cap holds the lead back");
 
   // Every night on record still has to be explicable by the age rule, or the
   // screen has been misread.
@@ -2794,7 +2882,7 @@ check("hard caps: over the nightly total NOTHING is done; otherwise the per-agen
   assert.equal(rules.maxSweepsPerNight, 50);
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.match(src, /for \(const lead of nudgePlan\.send\)/, "nudges iterate the capped plan");
-  assert.match(src, /if \(!uncapped && sweepPlan\.tripped\) break;/, "team sweeps stop when the total is exceeded; the SOI cleanup is not in that plan");
+  assert.match(src, /if \(sweepPlan\.tripped\) break;/, "team sweeps stop when the total is exceeded");
   assert.match(src, /sendMail\(\{ to: rules\.alertEmail, subject, text \}\)/, "over the total, Mike is emailed the list");
   assert.equal(rules.alertEmail, "mike@therolandteam.com");
 });
@@ -5152,9 +5240,10 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
     assert.match(src, /const teamSweepPopulation = neglected/);
     assert.match(src, /const sweepOnPaper = teamSweepPopulation\.filter\(sweepReady\)/);
     assert.match(src, /const soiSweepReady = soiSweepPopulation\.filter\(sweepReady\)/);
-    assert.match(src, /const uncapped = lead\.soiSweep === true/);
-    assert.match(src, /!uncapped && teamSwept >= cap/);
-    assert.match(src, /unlimited: uncapped/);
+    assert.match(src, /orderForCaps\(teamSweepPopulation,/);
+    assert.match(src, /const soiOrdered = orderForCaps\(soiSweepPopulation,/);
+    assert.match(src, /SOI cleanup swept/);
+    assert.doesNotMatch(src, /counts\.sent \+= 1;[\s\S]{0,80}soiSwept/, "SOI sweeps are not added to the team batch counter");
     assert.doesNotMatch(src, /planLiveNudges\(soiEligible/);
     assert.doesNotMatch(src, /maxSoiNoTimeframeNudgesPerNight|maxSoiLiveNudgesPerNight/);
     assert.ok(src.indexOf('results = results.filter((r) => !r.liveStage)') < src.indexOf("const sweepOnPaper"), "team live stages still leave before the sweep");
@@ -5672,7 +5761,7 @@ check("email direction: FUB email rows carry status, not direction — a Receive
   const t = index.get(7);
   assert.equal(new Date(t.lastInbound).toISOString().slice(0, 10), "2026-11-20", "the reply is inbound");
   assert.equal(new Date(t.lastOutbound).toISOString().slice(0, 10), "2026-11-24", "the agent's hand-written email is outbound");
-  assert.ok(readInboundEmails([{ status: "Received", created: at(20) }]).latest > 0, "the reply reprieve sees a Received row");
+  assert.ok(readInboundEmails([{ status: "Received", created: at(20) }]).latest > 0, "a Received row is inbound on the touch clock");
   assert.equal(readInboundEmails([{ status: "Received", created: at(20) }]).undirected, 0);
 });
 
@@ -5756,7 +5845,7 @@ check("sweeps are a batch, not a breaker (Mike, 28 Nov 2026): over the nightly n
   assert.equal(rules.maxSweepBacklog, null, "no fault ceiling unless Mike sets one");
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.match(src, /batch: sweepBatch,/);
-  assert.match(src, /const sweepOrder = \[\.\.\.sweepPlan\.send,/, "the sweep loop walks the plan, most overdue first");
+  assert.match(src, /orderForCaps\(teamSweepPopulation,/, "the capped sweep loop walks the team queue most overdue first, not a pre-cut batch");
 });
 
 check("the sweep line is a preview — never 'tonight' — until sweeping starts", () => {

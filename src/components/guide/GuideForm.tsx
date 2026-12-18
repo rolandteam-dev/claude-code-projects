@@ -22,7 +22,16 @@ const field =
   "box-border h-14 w-full rounded-[14px] border border-[#d9d4ca] bg-white px-4 font-sans text-[17px] text-ink placeholder:text-[#9aa0aa] focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10";
 const label = "font-sans text-[13px] font-semibold tracking-[0.04em] text-muted-2";
 
-export function GuideForm() {
+export function GuideForm({
+  guide,
+  submitLabel = "Send me both guides",
+  openNote = "Both guides open on the next page. No waiting for an email.",
+}: {
+  /** Which offer this form is for. Omit for the relocation guides. */
+  guide?: "summerlin";
+  submitLabel?: string;
+  openNote?: string;
+} = {}) {
   const router = useRouter();
   const params = useSearchParams();
   const [name, setName] = useState("");
@@ -38,7 +47,8 @@ export function GuideForm() {
   // everywhere else.
   const atRoot = typeof window !== "undefined" && window.location.pathname === "/";
   const firstWord = name.trim().split(/\s+/)[0] ?? "";
-  const thankYouHref = `${atRoot ? "" : "/guide"}/thank-you${firstWord ? `?first=${encodeURIComponent(firstWord)}` : ""}`;
+  const thankYouBase = guide === "summerlin" ? "/summerlin" : atRoot ? "" : "/guide";
+  const thankYouHref = `${thankYouBase}/thank-you${firstWord ? `?first=${encodeURIComponent(firstWord)}` : ""}`;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -63,6 +73,7 @@ export function GuideForm() {
           channel: params.get("s") ?? "",
           video: params.get("v") ?? "",
           ref: params.get("ref") ?? "",
+          guide: guide ?? "",
           page: typeof window !== "undefined" ? window.location.href : "",
         }),
       });
@@ -154,7 +165,7 @@ export function GuideForm() {
           disabled={status === "sending"}
           className="h-14 shrink-0 rounded-full bg-ink px-7 font-sans text-[16px] font-semibold text-white transition hover:bg-graphite-2 disabled:opacity-60"
         >
-          {status === "sending" ? "Sending…" : "Send me both guides"}
+          {status === "sending" ? "Sending…" : submitLabel}
         </button>
       </div>
 
@@ -199,7 +210,7 @@ export function GuideForm() {
         >
           <path d="M20 6 9 17l-5-5" />
         </svg>
-        <span>Both guides open on the next page. No waiting for an email.</span>
+        <span>{openNote}</span>
       </div>
     </form>
   );

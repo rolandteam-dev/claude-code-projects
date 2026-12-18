@@ -26,7 +26,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FubClient } from "./battr/fub.mjs";
 import { rules } from "./battr/rules.mjs";
-import { DAY_MS, ptDate, buildTouchIndex, classifySimple, runCombinedList, isExemptAgent, lower, hasAny, daysBetween, readInboundEmails, runReportOnlyLists, foldTouches } from "./battr/classify.mjs";
+import { DAY_MS, ptDate, buildTouchIndex, classifySimple, runCombinedList, isExemptAgent, lower, hasAny, runReportOnlyLists, foldTouches } from "./battr/classify.mjs";
 import { normalizeContact } from "./battr/contact.mjs";
 import { resolvePausedOwners } from "./battr/paused.mjs";
 import { pondForSweep, matchPond } from "./battr/ponds.mjs";
@@ -64,7 +64,7 @@ import {
   renderLiveStageSection,
   renderCommitmentSection,
 } from "./battr/live-stages.mjs";
-import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn } from "./battr/caps.mjs";
+import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn, orderForCaps, sweepSlotDecision } from "./battr/caps.mjs";
 import { classifySoiCompanyLeads, renderSoiSweepSection, soiCleanupOn } from "./battr/soi-rules.mjs";
 import { isDncSweepExempt, hasDncTag, warningGraceHold } from "./battr/sweep-gates.mjs";
 import { renderParitySections, overdueDays } from "./battr/parity.mjs";
@@ -163,37 +163,9 @@ async function resolveCustomFields(fub, log) {
   return map;
 }
 
-// ------------------------------------------------------------ reply reprieve
-
-/**
- * Has this lead written back? If so it is spared the sweep.
- *
- * Failure is treated as "spared", not "sweep anyway". A lead left in place today
- * is swept tomorrow once the lookup works; a lead swept mid-conversation is a
- * client relationship handed to a stranger. The count of unchecked leads goes in
- * the report so a broken lookup is loud rather than invisible.
- */
-async function replyReprieve(fub, personId, sinceIso, diag, { unlimited = false } = {}) {
-  if (!unlimited && diag.checks >= rules.maxEmailChecksPerRun) {
-    diag.budgetSpent++;
-    return { spared: true, reason: `email check budget (${rules.maxEmailChecksPerRun}) spent` };
-  }
-
-  diag.checks++;
-  try {
-    const { latest, undirected } = readInboundEmails(await fub.emailsForPerson(personId, sinceIso));
-    diag.undirected += undirected;
-    if (!latest) return { spared: false };
-    return { spared: true, reason: `lead replied by email ${daysBetween(latest)}d ago` };
-  } catch (err) {
-    diag.failures.push(err.message);
-    return { spared: true, reason: `could not check for a reply (${err.message})` };
-  }
-}
-
 // ---------------------------------------------------------------------- report
 
-function buildReport({ runId, dry, population, results, actions, ponds, agentStats = [], alerts = { delivered: [], failed: [] }, replyDiag = null, unanswered = [], reportLists = [], touchIncomplete = [], unenforceable = [], comparisonDrift = [], gap = null, stageTracking = null, passedOver = { beforeList: 0, pausedAgents: 0, pausedLeads: 0 }, emailBackfill = null, forcedDry = false }) {
+function buildReport({ runId, dry, population, results, actions, ponds, agentStats = [], alerts = { delivered: [], failed: [] }, unanswered = [], reportLists = [], touchIncomplete = [], unenforceable = [], comparisonDrift = [], gap = null, stageTracking = null, passedOver = { beforeList: 0, pausedAgents: 0, pausedLeads: 0 }, emailBackfill = null, forcedDry = false }) {
   const byAgent = new Map();
   for (const r of results) {
     if (r.status === "excluded" || !r.owner) continue;
@@ -448,28 +420,6 @@ function buildReport({ runId, dry, population, results, actions, ponds, agentSta
     lines.push(`## Neglected but not swept (${actions.heldBack.length})`);
     lines.push("");
     for (const h of actions.heldBack) lines.push(`- ${h.name} (${h.owner}) — ${h.holdReason}`);
-    lines.push("");
-  }
-
-  // A reply lookup that quietly stops working would spare every lead forever and
-  // the run would still look healthy. Say so on the face of the report instead.
-  if (replyDiag?.failures?.length) {
-    lines.push(
-      `> **${replyDiag.failures.length} leads were not swept because the reply lookup failed** — ` +
-        `e.g. \`${replyDiag.failures[0]}\`. Nothing was swept blind, but fix this: ` +
-        `until it works, no lead can be swept.`
-    );
-    lines.push("");
-  }
-  if (replyDiag?.undirected) {
-    lines.push(
-      `> ${replyDiag.undirected} emails carried no direction field, so they counted as neither sent nor received. ` +
-        `Check what \`/v1/emails\` returns before trusting the reply reprieve.`
-    );
-    lines.push("");
-  }
-  if (replyDiag?.budgetSpent) {
-    lines.push(`> ${replyDiag.budgetSpent} leads were held back unchecked: the per-run reply-lookup budget was spent.`);
     lines.push("");
   }
 
@@ -1638,107 +1588,68 @@ async function main() {
       `  ${sweepsOnHold ? "PREVIEW for the first sweep night: " : ""}${sweepPlan.send.length} of ${sweepPlan.total} sweepable leads are eligible ${sweepWhen} (${sweepOrderNote}${soiLog})`
     );
   }
-  const replyDiag = { checks: 0, undirected: 0, budgetSpent: 0, spared: 0, failures: [] };
-  // The one-time cleanup checks replies too, but on its own counter, with no
-  // budget. Sharing replyDiag would let a few hundred SOI lookups spend the
-  // team budget (and the budget would then spare the rest of the cleanup).
-  const soiReplyDiag = { checks: 0, undirected: 0, budgetSpent: 0, spared: 0, failures: [] };
   if ((args.stage === "both" || args.stage === "neglected") && !sweepsOnHold && sweepsAllowedToday && only === null) {
-    const cap = args.maxSweeps ?? rules.maxSweepsPerRun;
-    const replyWindow = new Date(Date.now() - rules.inboundEmailWindowDays * DAY_MS).toISOString();
-    /** Team sweeps issued to each pond this run. The SOI cleanup does not count. */
-    const sweptPerPond = new Map();
-    let teamSwept = 0;
-
-    // Team batch first (capped), then every SOI cleanup lead (not capped), then the team leads the cap held.
-    const sweepOrder = [...sweepPlan.send, ...soiSweepPopulation, ...teamSweepPopulation.filter((l) => !sweepPlan.sendIds.has(l.id))];
-    for (const lead of sweepOrder) {
-      const uncapped = lead.soiSweep === true;
-      if (!uncapped && sweepPlan.tripped) break; // over the fault ceiling: nothing moves
-      if (!uncapped && sweepPlan.heldIds.has(lead.id)) {
-        actions.heldBack.push({ ...lead, holdReason: sweepPlan.held.find((h) => h.id === lead.id)?.holdReason ?? "per-agent sweep limit" });
-        continue;
-      }
-      if (!uncapped && teamSwept >= cap) {
-        actions.heldBack.push({ ...lead, holdReason: `per-run sweep cap (${cap}) reached` });
-        continue;
-      }
+    // Walk the whole team neglected queue, not the pre-cut batch. Caps count sweeps
+    // that land. A hold discovered here (exempt, unwarned, pond missing, pond full, a
+    // failed write) does not consume the nightly batch, the agent's 10, or the
+    // pond's 25, so the next eligible lead fills the slot. An email reply is not
+    // one of those holds (Mike, 17 Dec 2026: emails do not count).
+    // The one-time SOI cleanup is not in this queue, so it cannot spend those slots.
+    const counts = { sent: 0, agents: new Map(), ponds: new Map() };
+    const sweepHolds = [];
+    const sweepOrdered = orderForCaps(teamSweepPopulation, {
+      rank: overdueDays,
+      priority: soiFirst ? (l) => (isSoiAgent(l.owner, rules) ? 1 : 0) : () => 0,
+    });
+    const holdSweep = (lead, reason) => {
+      const held = { ...lead, holdReason: reason };
+      sweepHolds.push(held);
+      actions.heldBack.push(held);
+    };
+    // Same gates as sweepOnPaper, re-checked here so a later edit to classification
+    // cannot let a lead through, and so a lead that fails one is listed with that
+    // reason instead of occupying a slot.
+    const sweepSkipReason = (lead) => {
       if (lead.dncExempt) {
-        actions.heldBack.push({ ...lead, holdReason: `DNC-exempt: DNC tag and more than ${rules.dncSweepExemption.minDaysSinceTouch} days quiet — one call a month, never swept` });
-        continue;
+        return `DNC-exempt: DNC tag and more than ${rules.dncSweepExemption.minDaysSinceTouch} days quiet — one call a month, never swept`;
       }
-      if (hasAny(lead.tags, rules.reportOnlyTags)) {
-        actions.heldBack.push({ ...lead, holdReason: "report-only tag (unworkable contact info)" });
-        continue;
-      }
-
-      // Second, independent checks on the agent exemption and the source policy.
-      // Classification already removes these; this guarantees no future change
-      // to classification can let a sweep through.
-      if (isExemptAgent(lead.owner, rules)) {
-        actions.heldBack.push({ ...lead, holdReason: `exempt agent (${lead.owner})` });
-        continue;
-      }
-      if (!isSourceAudited(lead.source)) {
-        actions.heldBack.push({ ...lead, holdReason: `protected source (${lead.source || "none"})` });
-        continue;
-      }
-
+      if (hasAny(lead.tags, rules.reportOnlyTags)) return "report-only tag (unworkable contact info)";
+      if (isExemptAgent(lead.owner, rules)) return `exempt agent (${lead.owner})`;
+      if (!isSourceAudited(lead.source)) return `protected source (${lead.source || "none"})`;
       // The warn-first interlock: no sweep unless a previous run already warned
-      // the agent and stamped the lead. Without this, a lead that has simply
-      // been quiet a long time is taken away with no warning ever issued.
+      // the agent and stamped the lead.
       if (rules.requireWarningBeforeSweep) {
         const warned = fields.atRiskSince ? Boolean(lead.contact?.custom_fields?.fub?.customBattrAtRiskSince) : false;
-        if (!warned) {
-          actions.heldBack.push({ ...lead, holdReason: lead.contact?.staleWarning ? "warned before, then worked — needs a fresh warning" : "never warned — interlock held the sweep" });
-          continue;
-        }
+        if (!warned) return lead.contact?.staleWarning ? "warned before, then worked — needs a fresh warning" : "never warned — interlock held the sweep";
       }
-      // The grace between warning and sweep (rules.minDaysWarnedBeforeSweep).
       const graceHold = warningGraceHold(lead, stampOf(lead), rules, AUDIT_DAY);
-      if (graceHold) {
-        actions.heldBack.push({ ...lead, holdReason: graceHold });
-        continue;
-      }
-
-      // Last gate before the lead moves: did the lead write back? An agent can
-      // batch-email thirty people in one click, so outbound email never counts
-      // as working a lead — but a reply cannot be sent in bulk, and sweeping a
-      // live conversation away from the agent holding it is the one mistake
-      // this engine must not make.
-      if (rules.inboundEmailSparesSweep) {
-        const diag = uncapped ? soiReplyDiag : replyDiag;
-        const reprieve = await replyReprieve(fub, lead.id, replyWindow, diag, { unlimited: uncapped });
-        if (reprieve.spared) {
-          diag.spared++;
-          actions.heldBack.push({ ...lead, holdReason: reprieve.reason });
-          continue;
-        }
-      }
-
-      // Battr's "Pond Assignments" rule set, read off the screen on 23 Sep:
-      // 10 days old or newer to Money Time, older to Shark Tank. Lead age, and
-      // nothing else.
-      const routed = pondForSweep(lead, rules);
+      if (graceHold) return graceHold;
+      return null;
+    };
+    const pondOf = (candidate) => {
+      // Battr's "Pond Assignments" rule set: 10 days old or newer to Money Time,
+      // older to Shark Tank. Lead age, and nothing else (DNC routes apart).
+      const routed = pondForSweep(candidate, rules);
       const pond = pondByName(routed.pondName);
-      if (!pond) {
-        actions.heldBack.push({ ...lead, holdReason: `sweep pond "${routed.pondName}" not found in FUB` });
+      return pond ? { id: pond.id, name: pond.name } : { id: null, name: routed.pondName };
+    };
+
+    for (const lead of sweepOrdered) {
+      if (sweepPlan.tripped) break; // over the fault ceiling: nothing moves
+      const decision = sweepSlotDecision(lead, counts, {
+        perAgent: rules.maxSweepsPerAgentPerNight,
+        batch: sweepBatch,
+        pondCap: rules.maxSweepsPerPond,
+        orderNote: sweepOrderNote,
+        skip: sweepSkipReason,
+        pondOf,
+      });
+      if (decision.action === "hold") {
+        holdSweep(lead, decision.reason);
         continue;
       }
 
-      // The cap is ours, not Battr's, and it now HOLDS rather than redirects.
-      // Redirecting a lead to a different pond once a count was hit was the
-      // overflow model, and that model is dead — sending a stale lead into the
-      // pond reserved for fresh ones would be worse than not moving it tonight.
-      const alreadyToThisPond = sweptPerPond.get(pond.id) ?? 0;
-      if (!uncapped && alreadyToThisPond >= rules.maxSweepsPerPond) {
-        actions.heldBack.push({
-          ...lead,
-          holdReason: `per-pond cap reached (${rules.maxSweepsPerPond} to ${pond.name} this run)`,
-        });
-        continue;
-      }
-
+      const pond = decision.pond;
       const person = peopleById.get(lead.id);
       const record = {
         personId: lead.id,
@@ -1762,15 +1673,75 @@ async function main() {
         });
         actions.swept.push(record);
         sweepLog.sweeps.push(record);
-        if (!uncapped) {
-          teamSwept++;
-          sweptPerPond.set(pond.id, (sweptPerPond.get(pond.id) ?? 0) + 1);
-        }
+        counts.sent += 1;
+        const agent = lead.owner ?? "(unassigned)";
+        counts.agents.set(agent, (counts.agents.get(agent) ?? 0) + 1);
+        counts.ponds.set(pond.id, (counts.ponds.get(pond.id) ?? 0) + 1);
       } catch (err) {
+        // The slot stays open: counts are unchanged, so the next eligible lead can take it.
         log(`  sweep failed for ${lead.name} (#${lead.id}): ${err.message}`);
-        actions.heldBack.push({ ...lead, holdReason: `sweep failed: ${err.message}` });
+        holdSweep(lead, `sweep failed: ${err.message}`);
       }
     }
+    if (!sweepPlan.tripped) {
+      const capHold = (reason) => /per-agent limit|waiting its turn/.test(reason ?? "");
+      sweepPlan.held = sweepHolds.filter((h) => capHold(h.holdReason));
+      sweepPlan.heldIds = new Set(sweepPlan.held.map((h) => h.id));
+      const sweptIds = new Set(actions.swept.map((s) => s.personId));
+      // Keep the original lead records (stage, owner, source) so the report can
+      // still say which of tonight's batch were Appointment Set or SOI-owned.
+      sweepPlan.send = sweepOrdered.filter((lead) => sweptIds.has(lead.id));
+      sweepPlan.sendIds = sweptIds;
+      log(`  swept ${sweepPlan.send.length} (batch ${sweepBatch}; a hold at sweep time does not leave the slot empty)`);
+    }
+
+    // One-time SOI cleanup. Same safety gates, no nightly / per-agent / per-pond
+    // cap, and the team `counts` above are not touched.
+    const soiOrdered = orderForCaps(soiSweepPopulation, {
+      rank: (l) => (l.daysSinceTouch ?? 0) - (l.liveClock?.atRiskDays ?? 0),
+    });
+    let soiSwept = 0;
+    for (const lead of soiOrdered) {
+      const skip = sweepSkipReason(lead);
+      if (skip) {
+        holdSweep(lead, skip);
+        continue;
+      }
+      const pond = pondOf(lead);
+      if (!pond?.id) {
+        holdSweep(lead, `sweep pond "${pond?.name || "unknown"}" not found in FUB`);
+        continue;
+      }
+      const person = peopleById.get(lead.id);
+      const record = {
+        personId: lead.id,
+        name: lead.name,
+        previousOwner: lead.owner,
+        fromUserId: lead.ownerId,
+        fromUserName: lead.owner,
+        toPondId: pond.id,
+        pondName: pond.name,
+        daysSinceTouch: lead.daysSinceTouch,
+        source: lead.source,
+        atRiskSince: lead.contact?.custom_fields?.fub?.customBattrAtRiskSince ?? (fields.atRiskSince ? person?.[fields.atRiskSince] : null),
+        soiSweep: true,
+      };
+      try {
+        await fub.note(lead.id, lead.dncToPond && rules.dncSweepNote ? rules.dncSweepNote(record) : rules.sweepNote(record));
+        await fub.assign(lead.id, {
+          userId: null,
+          pondId: pond.id,
+          fields: fields.lastSwept ? { [fields.lastSwept]: today } : {},
+        });
+        actions.swept.push(record);
+        sweepLog.sweeps.push(record);
+        soiSwept++;
+      } catch (err) {
+        log(`  SOI sweep failed for ${lead.name} (#${lead.id}): ${err.message}`);
+        holdSweep(lead, `sweep failed: ${err.message}`);
+      }
+    }
+    if (soiOrdered.length) log(`  SOI cleanup swept ${soiSwept} of ${soiSweepReady.length} ready (${soiOrdered.length} neglected; not counted against the team batch of ${sweepBatch})`);
   }
 
   // 5c. Do-not-contact leads → Missed Opportunities. Same gates as a sweep.
@@ -2098,7 +2069,7 @@ async function main() {
   const apptByPond = [...apptSwept.reduce((m, s) => m.set(s.pondName, (m.get(s.pondName) ?? 0) + 1), new Map())].map(([p, n]) => `${p}: ${n}`).join(", ");
   const markdown =
     testBanner +
-    buildReport({ runId, dry, population: people.length, results, actions, ponds, agentStats, alerts, replyDiag, unanswered, reportLists, touchIncomplete, unenforceable, comparisonDrift, gap, stageTracking, passedOver, emailBackfill, forcedDry }) +
+    buildReport({ runId, dry, population: people.length, results, actions, ponds, agentStats, alerts, unanswered, reportLists, touchIncomplete, unenforceable, comparisonDrift, gap, stageTracking, passedOver, emailBackfill, forcedDry }) +
     "\n\n" +
     renderCommitmentSection({ index: commitments, held: commitmentHeld, enabled: Boolean(rules.holdOnUpcomingCommitment) }) +
     "\n" +
