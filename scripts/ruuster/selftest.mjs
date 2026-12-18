@@ -175,6 +175,12 @@ test("the send gate stays shut unless the flag, address, list, and pause all all
     exclusionsPopulated: true,
   });
   assert.equal(paused.code, "deliverability-pause");
+  const dailyComplaints = evaluateSendGate({
+    env: ready,
+    stats: { sent: 20, bounces: 0, complaints: 2, complaintsToday: 2 },
+    exclusionsPopulated: true,
+  });
+  assert.equal(dailyComplaints.code, "deliverability-pause");
 });
 
 test("warm-up is five weeks, parked until a start date, then steady", () => {
@@ -204,13 +210,45 @@ test("warm-up is five weeks, parked until a start date, then steady", () => {
   assert.equal(junk.cap, 50);
 });
 
-test("pause at 2% bounces or 0.1% complaints, and the weekly contact cap is one", () => {
+test("pause at 2% bounces, early complaint counts, or a trailing 7-day complaint rate", () => {
   assert.equal(deliverabilityPauseReason({ sent: 49, bounces: 49, complaints: 0 }), null);
   assert.match(deliverabilityPauseReason({ sent: 50, bounces: 1, complaints: 0 }), /bounce/);
   assert.equal(deliverabilityPauseReason({ sent: 51, bounces: 1, complaints: 0 }), null);
-  assert.match(deliverabilityPauseReason({ sent: 1, bounces: 0, complaints: 1 }), /complaint/);
-  assert.match(deliverabilityPauseReason({ sent: 1000, bounces: 0, complaints: 1 }), /complaint/);
-  assert.equal(deliverabilityPauseReason({ sent: 1001, bounces: 0, complaints: 1 }), null);
+
+  assert.equal(deliverabilityPauseReason({ sent: 100, bounces: 0, complaints: 2, complaintsToday: 1 }), null);
+  assert.match(deliverabilityPauseReason({ sent: 100, bounces: 0, complaints: 3, complaintsToday: 1 }), /complaints reached 3/);
+  assert.match(deliverabilityPauseReason({ sent: 40, bounces: 0, complaints: 2, complaintsToday: 2 }), /one day/);
+  assert.equal(deliverabilityPauseReason({ sent: 1000, bounces: 0, complaints: 2, complaintsToday: 1 }), null);
+
+  const onTheLine = deliverabilityPauseReason({
+    sent: 5000,
+    bounces: 0,
+    complaints: 10,
+    complaintsToday: 2,
+    trailingSends: 10000,
+    trailingComplaints: 10,
+  });
+  assert.equal(onTheLine, null);
+  assert.match(
+    deliverabilityPauseReason({
+      sent: 5000,
+      bounces: 0,
+      complaints: 11,
+      trailingSends: 10000,
+      trailingComplaints: 11,
+    }),
+    /exceeded/,
+  );
+  assert.equal(
+    deliverabilityPauseReason({
+      sent: 1001,
+      bounces: 0,
+      complaints: 1,
+      trailingSends: 1001,
+      trailingComplaints: 1,
+    }),
+    null,
+  );
   assert.equal(weeklyContactCap({}), 1);
   const now = new Date("2026-07-15T00:00:00Z");
   assert.equal(withinWeeklyContactCap([], now, 1), true);

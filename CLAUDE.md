@@ -100,7 +100,7 @@ Wake-up email layer for cold buyer contacts (`src/lib/engine/`). It sends no lis
 - `RUUSTER_WARMUP_CAPS` — five daily caps. Default `50,100,250,500,1000`.
 - `RUUSTER_STEADY_DAILY_CAP` — cap after week 5. Default is the last warm-up cap.
 - `RUUSTER_WEEKLY_CONTACT_CAP` — emails per contact per rolling 7 days. Default **1**.
-- `RUUSTER_BOUNCE_PAUSE` / `RUUSTER_COMPLAINT_PAUSE` / `RUUSTER_PAUSE_MIN_SENT` — auto-pause at **2%** bounces (after 50 sends) or **0.1%** complaints.
+- `RUUSTER_BOUNCE_PAUSE` / `RUUSTER_COMPLAINT_PAUSE` / `RUUSTER_PAUSE_MIN_SENT` — auto-pause at **2%** bounces (after 50 sends). Complaints: through 1,000 sends, pause at **3** total or **2** in one day; past 1,000 sends, pause when trailing-7-day complaints **exceed 0.1%** of trailing-7-day sends.
 - `RUUSTER_BUYER_TAGS` — default `Buyer,Buyer Lead`. `*` counts every contact who is not tagged Seller.
 - `npm run ruuster:test` — no network.
 - `npm run ruuster:count` — read-only buyer census (`docs/ruuster/buyer-count.md`). Prints counts only. A live read also needs `RUUSTER_COUNT_ALLOW_LIVE` exactly `"true"` and `--live`. It cannot write to Follow Up Boss.
