@@ -77,7 +77,7 @@ function homeownerOrigin(homeownerHost: string): string | null {
 const GUIDE_ROOT = "/guide";
 
 /** Per-video topic guides, served as-is on the guide host (path = the page). */
-const GUIDE_TOPIC_ROOTS = ["/summerlin"];
+const GUIDE_TOPIC_ROOTS = ["/summerlin", "/gated-communities"];
 
 /**
  * The new-construction rebate landing page (linked from the new-construction
@@ -127,7 +127,7 @@ export function middleware(req: NextRequest) {
       url.pathname = `${GUIDE_ROOT}${pathname === "/" ? "" : pathname}`;
       return NextResponse.rewrite(url);
     }
-    // Topic guides live at their own path on this host (guide.therolandteam.com/summerlin).
+    // Topic guides live at their own path on this host (guide.therolandteam.com/summerlin, /gated-communities).
     if (GUIDE_TOPIC_ROOTS.some((r) => startsWithPath(pathname, r))) return NextResponse.next();
     return startsWithPath(pathname, GUIDE_ROOT) ? NextResponse.next() : notFound(req);
   }

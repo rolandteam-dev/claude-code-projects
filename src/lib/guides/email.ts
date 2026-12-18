@@ -9,6 +9,7 @@
  */
 import { Resend } from "resend";
 import { combinedGuidePdfUrl, guideContact, relocationGuides } from "@/content/relocationGuides";
+import { gatedGuide } from "@/content/gatedGuide";
 import { summerlinGuide } from "@/content/summerlinGuide";
 import { homeownerFrom, listUnsubscribeMailtoHeaders } from "@/lib/homeowners/brand";
 
@@ -197,6 +198,87 @@ export async function sendSummerlinEmail(to: {
       subject: "Your Summerlin guide",
       html: summerlinEmailHtml(to.firstName),
       text: summerlinEmailText(to.firstName),
+      replyTo: guideContact.email,
+      headers: listUnsubscribeMailtoHeaders(),
+    });
+    if (error) return { sent: false, reason: errMsg(error) };
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: errMsg(e) };
+  }
+}
+
+/** The gated communities guide email: same shell and sender as the relocation email, one guide. */
+export function gatedEmailHtml(firstName?: string): string {
+  const name = firstName ? escapeHtml(firstName) : "";
+  return `
+  <div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#14161b;">
+    <div style="padding:22px 0 16px;text-align:center;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#7d6533;font-weight:700;">
+      The Roland Team
+    </div>
+    <div style="background:#ffffff;border:1px solid #e6e2da;border-radius:16px;padding:28px;">
+      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your gated communities guide${name ? `, ${name}` : ""}</p>
+      <p style="margin:0 0 20px;font-size:15px;color:#3a3f47;line-height:1.55;">
+        Here it is. It covers what each gate really is, the three layers of costs, and the questions to ask before you tour. Keep it on your phone and take the questions on every tour.
+      </p>
+      <div style="border:1px solid #e6e2da;border-radius:14px;padding:20px 22px;margin:0 0 14px;">
+        <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#7d6533;font-weight:700;">${gatedGuide.part}</div>
+        <div style="font-size:20px;font-weight:600;margin:6px 0 4px;color:#14161b;">${escapeHtml(gatedGuide.title)}</div>
+        <div style="font-size:14px;color:#596170;line-height:1.5;margin:0 0 14px;">${escapeHtml(gatedGuide.blurb)}</div>
+        <a href="${gatedGuide.pdfUrl}" style="display:inline-block;background:#14161b;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:999px;font-weight:600;font-size:14px;">Download the PDF</a>
+      </div>
+      <p style="margin:22px 0 0;font-size:15px;color:#3a3f47;line-height:1.55;">
+        Want a second opinion on a community or a specific home? Call or text
+        <a href="${guideContact.phoneHref}" style="color:#7d6533;">${guideContact.phoneDisplay}</a>.
+        We answer.
+      </p>
+      <p style="margin:14px 0 0;font-size:15px;color:#3a3f47;">Mike Roland<br/><span style="color:#596170;font-size:13px;">The Roland Team with LPT Realty</span></p>
+    </div>
+    <div style="padding:16px 8px;text-align:center;font-size:11px;color:#8a8f99;line-height:1.6;">
+      ${guideContact.legalName} · ${guideContact.address}<br/>
+      You asked for this guide at ${guideContact.origin.replace(/^https?:\/\//, "")}/gated-communities. Equal Housing Opportunity.
+    </div>
+  </div>`;
+}
+
+export function gatedEmailText(firstName?: string): string {
+  const name = firstName ? ` ${firstName}` : "";
+  return [
+    `Your gated communities guide${name}`,
+    "",
+    "Here it is. It covers what each gate really is, the three layers of costs, and the questions to ask before you tour. Keep it on your phone and take the questions on every tour.",
+    "",
+    `${gatedGuide.title} (${gatedGuide.part})`,
+    gatedGuide.blurb,
+    `Download the PDF: ${gatedGuide.pdfUrl}`,
+    "",
+    `Want a second opinion on a community or a specific home? Call or text ${guideContact.phoneDisplay}. We answer.`,
+    "",
+    "Mike Roland",
+    "The Roland Team with LPT Realty",
+    "",
+    `${guideContact.legalName} · ${guideContact.address}`,
+    `You asked for this guide at ${guideContact.origin.replace(/^https?:\/\//, "")}/gated-communities. Equal Housing Opportunity.`,
+  ].join("\n");
+}
+
+export async function sendGatedEmail(to: {
+  email: string;
+  firstName?: string;
+}): Promise<{ sent: boolean; reason?: string }> {
+  if (!enabled()) return { sent: false, reason: "disabled (GUIDE_EMAIL_ENABLED is \"false\")" };
+  const key = process.env.RESEND_API_KEY;
+  const from = homeownerFrom();
+  if (!key) return { sent: false, reason: "email not configured" };
+  if (!to.email) return { sent: false, reason: "missing email" };
+  try {
+    const resend = new Resend(key);
+    const { error } = await resend.emails.send({
+      from,
+      to: to.email,
+      subject: "Your gated communities guide",
+      html: gatedEmailHtml(to.firstName),
+      text: gatedEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
     });
