@@ -13,7 +13,7 @@ export function GuideCover({
   className = "",
   showTagline = true,
 }: {
-  guide: Pick<RelocationGuide, "title" | "tagline" | "part" | "cover">;
+  guide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & { part: string };
   /** Omit to inherit the parent's font-size (lets Tailwind breakpoints scale the cover). */
   fontSize?: string;
   className?: string;

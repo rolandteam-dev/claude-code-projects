@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { sendFubLead } from "@/lib/fub";
-import { sendGuideEmail } from "@/lib/guides/email";
+import { sendGuideEmail, sendSummerlinEmail } from "@/lib/guides/email";
 import { sourceForChannel } from "@/content/relocationGuides";
+import { SUMMERLIN_TAG } from "@/content/summerlinGuide";
 
 export const runtime = "nodejs";
 
@@ -29,6 +30,7 @@ type Input = {
   video?: string; // ?v=  YouTube video id
   ref?: string; // ?ref=
   page?: string; // full URL the form was on
+  guide?: string; // which offer: "summerlin"; anything else is the relocation guides
 };
 
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -70,8 +72,12 @@ export async function POST(req: Request) {
   const ref = clean(d.ref, 120);
   const page = clean(d.page, 300);
 
+  const summerlin = clean(d.guide, 30).toLowerCase() === "summerlin";
+
   const note = [
-    "Requested the free relocation guides (Las Vegas Relocation Starter Kit + The Locals' Las Vegas).",
+    summerlin
+      ? "Requested the free Summerlin buyer field guide (Summerlin, honestly)."
+      : "Requested the free relocation guides (Las Vegas Relocation Starter Kit + The Locals' Las Vegas).",
     `Channel: ${source}`,
     video && VIDEO_ID.test(video) ? `From video: https://youtu.be/${video}` : "",
     ref ? `Ref: ${ref}` : "",
@@ -88,11 +94,13 @@ export async function POST(req: Request) {
     phone: phone || undefined,
     type: "Registration",
     source,
-    tags: ["Relocation Guide", source],
+    tags: [summerlin ? SUMMERLIN_TAG : "Relocation Guide", source],
     message: note,
   });
 
-  const mail = await sendGuideEmail({ email, firstName });
+  const mail = summerlin
+    ? await sendSummerlinEmail({ email, firstName })
+    : await sendGuideEmail({ email, firstName });
 
   return NextResponse.json({
     ok: true,
