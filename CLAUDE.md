@@ -86,6 +86,23 @@ organically for community/neighborhood and buyer/seller search terms.
 - `FUB_DASHBOARD_FIELD` — FUB custom-field API key that receives each homeowner's private dashboard link. When set, every homeowner activity event (`src/lib/homeowners/fubActivity.ts`) writes `home.therolandteam.com/dashboard/<token>` into that field, so agents can click straight to the lead's dashboard from the FUB contact. Create the field in FUB → Admin → Custom Fields, find its exact API key via the read-only `/api/admin/fub-custom-fields?key=ADMIN_TOKEN` endpoint, and set it here. Unset = link not written.
 - `DISTRESS_PUSH_ENABLED` / `DISTRESS_AGENT_IDS` / `DISTRESS_PER_AGENT_DAILY` / `DISTRESS_DAILY_CAP` / `DISTRESS_MIN_SCORE` / `DISTRESS_ALLOW_UNSCRUBBED` / `DISTRESS_ENGINE_ENABLED` / `DISTRESS_CODE_MAX_AGE_DAYS` — the **Seller Engine** (`src/lib/distress/`, `docs/seller-engine.md`): distress-list CSV uploads (`/api/admin/distress/import`), scoring, and a daily push of DNC-clear cold owners into FUB (`/api/cron/distress-push`). **OFF by default**: nothing is pushed unless `DISTRESS_PUSH_ENABLED="true"`; admin `?key=` runs are dry-run previews unless `&send=1`. Owner lists live only in Postgres/FUB — **this repo is public, never commit an export or a sample with real owners.**
 
+## Ruuster
+
+Wake-up email layer for cold buyer contacts (`src/lib/engine/`). It sends no listing alerts, home values, or cash offers. **Off** until `RUUSTER_SEND_ENABLED` is exactly `"true"`. The v1 sequence is not built yet. DNS for `mail.therolandteam.com` is `docs/ruuster/deliverability.md`.
+
+- `RUUSTER_SEND_ENABLED` — exactly `"true"` or the send gate stays shut.
+- `RUUSTER_SEND_PAUSED` — exactly `"true"` pauses sends even when the flag is on.
+- `POSTAL_ADDRESS` or `HOMEOWNER_POSTAL_ADDRESS` — required on the gate. No street-address fallback.
+- `ENGINE_FUB_WRITES_ENABLED` — the shared Follow Up Boss client refuses POST/PUT/PATCH/DELETE unless this is exactly `"true"`. Existing homeowner writes do not use this client.
+- `RUUSTER_EXCLUSION_EMAILS` or `RUUSTER_EXCLUSION_FILE` — people already on AgentLoft alerts or Ylopo, one address per line or comma. The file stays out of git (`/data/ruuster-exclusions*`). A missing file fails closed. The gate also stays shut until the list has at least one address. A Follow Up Boss tag `AgentLoft Alerts` is always excluded.
+- `RUUSTER_WARMUP_START_DATE` — Pacific `YYYY-MM-DD`. Unset keeps the daily cap at the week-1 number.
+- `RUUSTER_WARMUP_CAPS` — five daily caps. Default `50,100,250,500,1000`.
+- `RUUSTER_STEADY_DAILY_CAP` — cap after week 5. Default is the last warm-up cap.
+- `RUUSTER_WEEKLY_CONTACT_CAP` — emails per contact per rolling 7 days. Default **1**.
+- `RUUSTER_BOUNCE_PAUSE` / `RUUSTER_COMPLAINT_PAUSE` / `RUUSTER_PAUSE_MIN_SENT` — auto-pause at **2%** bounces (after 50 sends) or **0.1%** complaints.
+- `RUUSTER_BUYER_TAGS` — default `Buyer,Buyer Lead`. `*` counts every contact who is not tagged Seller.
+- `npm run ruuster:test` — no network.
+
 ## Gotchas (Repliers / estimator)
 - **`class` is NOT detached-vs-attached on GLVAR.** Detached homes in an HOA/PUD are filed under `CondoProperty`, so filtering the comp query by `class=ResidentialProperty` (for "Single Family") returned an empty bucket across ~half the valley (Summerlin, Anthem, Green Valley, Southern Highlands, Mountain's Edge). `src/lib/idx/estimate.ts` no longer sends `class`; it pulls all comps and classifies each in-app (`styleWantFor` / `styleTextOf` / `matchesStyle`), **failing open** — a comp is dropped only when its own style text positively reads as attached. The style field names vary by MLS; `/api/admin/estimate-test?...&comps=1` dumps the `byStyle` map + sample `details` to find the real ones.
 - **Repliers `status` takes a single value.** `status=A,U` 400s — use one (`U` for sold comps).

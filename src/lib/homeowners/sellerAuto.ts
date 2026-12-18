@@ -27,6 +27,7 @@ import { FUB_BASE, fubHeaders, personToHomeowner } from "./fubMap";
 import { valueHome } from "./nvValue";
 import { sendWelcomeEmail } from "./email";
 import { dashboardUrl } from "./brand";
+import { fubSuppressTags } from "@/lib/engine/suppression";
 import {
   backlogDailyBudget,
   backlogEmailBlockReason,
@@ -49,11 +50,7 @@ export function sellerTag(): string {
  * when our own store hasn't caught up. Override the set with FUB_SUPPRESS_TAGS.
  */
 export function suppressTags(): string[] {
-  const raw = (process.env.FUB_SUPPRESS_TAGS || "Bounced, Unsubscribed, Complained, Do Not Email").trim();
-  return raw
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
+  return fubSuppressTags();
 }
 
 export function newLeadWindowDays(): number {
