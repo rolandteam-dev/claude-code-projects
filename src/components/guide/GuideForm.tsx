@@ -28,7 +28,7 @@ export function GuideForm({
   openNote = "Both guides open on the next page. No waiting for an email.",
 }: {
   /** Which offer this form is for. Omit for the relocation guides. */
-  guide?: "summerlin";
+  guide?: "summerlin" | "gated";
   submitLabel?: string;
   openNote?: string;
 } = {}) {
@@ -47,7 +47,8 @@ export function GuideForm({
   // everywhere else.
   const atRoot = typeof window !== "undefined" && window.location.pathname === "/";
   const firstWord = name.trim().split(/\s+/)[0] ?? "";
-  const thankYouBase = guide === "summerlin" ? "/summerlin" : atRoot ? "" : "/guide";
+  const thankYouBase =
+    guide === "summerlin" ? "/summerlin" : guide === "gated" ? "/gated-communities" : atRoot ? "" : "/guide";
   const thankYouHref = `${thankYouBase}/thank-you${firstWord ? `?first=${encodeURIComponent(firstWord)}` : ""}`;
 
   async function submit(e: React.FormEvent) {
