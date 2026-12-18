@@ -19,7 +19,7 @@ export const summerlinGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"
   blurb: "The villages, the three layers of costs, new build vs resale, and a checklist to take on every tour.",
   part: "Buyer field guide",
   cover: "dark",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=1byGBRYwgIODJVDlbFQST8hrlvM2Gigtm",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=1sE64GIh0AL0Kmq6Nm2enp5azxGC2Pf7v",
 };
 
 /** The FUB tag every Summerlin guide lead gets (plus the channel Source). */
