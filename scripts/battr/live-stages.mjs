@@ -6,8 +6,10 @@
  *    following up with them."
  *
  * The stages in rules.escalationStages (Met with Customer, Showing Homes, Submitting
- * Offers, Listing Agreement, Active Listing, Under Contract) are NEVER swept. Each
- * runs on its own clock:
+ * Offers, Listing Agreement, Active Listing, Under Contract) are NEVER swept for
+ * Team Agents and anyone who is not an SOI agent. Each of those runs on its own
+ * clock. Company-provided leads in the same stages owned by an SOI agent are not
+ * classified here — soi-rules.mjs nudges them at 7 days and sweeps them at 10.
  *
  *   at risk   → the assigned agent gets the usual note and digest line (nudge);
  *   neglected → (past the second number AND already warned) the lead goes on one
@@ -22,6 +24,7 @@
 import { classifyForList, passesCombinedExclusions, isExemptAgent, daysBetween, ptDate } from "./classify.mjs";
 import { livePipelineList, APPOINTMENT_SET_LIST_ID, listById } from "./lists.mjs";
 import { isSourceAudited } from "./sources.mjs";
+import { isSoiAgent } from "./caps.mjs";
 import { escapeHtml, fubPersonUrl } from "./battr-emails.mjs";
 
 const lower = (s) => String(s ?? "").trim().toLowerCase();
@@ -71,9 +74,13 @@ const daysQuiet = (contact, now) => {
 export function classifyLiveStages(contacts, rules, now, { combined, skipIds = new Set() } = {}) {
   const out = [];
   const listsHere = liveStageLists(rules);
+  const soiSweptStages = new Set((rules?.soiLiveStages?.stages ?? []).map(lower));
   for (const contact of contacts) {
     if (skipIds.has(contact.id)) continue;
     for (const list of listsHere) {
+      // SOI company leads in these stages are swept on the 7/10 clock (soi-rules.mjs).
+      // Appointment Set is not in that set, so it stays on whatever path the switch selects.
+      if (soiSweptStages.has(lower(list.live?.stage)) && isSoiAgent(contact.owner_name, rules)) continue;
       const status = classifyForList(contact, list, now);
       if (status === null) continue;
       const record = {

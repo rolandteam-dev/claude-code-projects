@@ -39,6 +39,7 @@ import { appendComparisons, readComparisons, drift } from "./compare.mjs";
 import { rules } from "./rules.mjs";
 import { indexCommitments, commitmentHold, taskDueDay, isTaskCompleted, appointmentHolds, appointmentPersonIds, loadCommitments } from "./commitments.mjs";
 import { classifyLiveStages, liveStageLists, liveStageActionsOn, extraMemberIds, planLiveNudges, escalates, buildEscalationDigest, renderEscalationText, renderEscalationHtml, escalationSubject } from "./live-stages.mjs";
+import { classifySoiCompanyLeads, soiNoTimeframeList, soiLiveList, renderSoiSweepSection, soiCleanupOn, SOI_NO_TIMEFRAME_LIST_ID, SOI_LIVE_LIST_ID } from "./soi-rules.mjs";
 import { combinedWithMembers } from "./lists.mjs";
 import { OURS_SEP_25, SEP_25, TIMELINE, SEP_8, SEP_10, SEP_11, SEP_12, SEP_13, SEP_15, SEP_16, SEP_17, SEP_18, SEP_20, SEP_22, SEP_24, FUB_FIELDS, SOURCE_COUNTS, observedLists } from "./observed.mjs";
 
@@ -2548,7 +2549,7 @@ function fixtureServer({ failTextsFor = [], now = Date.now(), extra = {}, failPa
 
   const routes = {
     "/users": { users: [{ id: 11, name: "Nicole Miller" }, { id: 12, name: "Brett Smith" }] },
-    "/ponds": { ponds: [{ id: 900, name: "Shark Tank" }, { id: 901, name: "Money Time" }] },
+    "/ponds": { ponds: [{ id: 900, name: "Shark Tank" }, { id: 901, name: "Money Time" }, { id: 11, name: "Missed Opportunities" }] },
     "/people": { people: [...people, ...(extra.people ?? [])] },
     "/calls": { calls: [...calls, ...(extra.calls ?? [])] },
     // Upcoming task / appointment hold (10 Dec 2026). Served whole; the engine judges the dates.
@@ -2881,7 +2882,7 @@ check("hard caps: over the nightly total NOTHING is done; otherwise the per-agen
   assert.equal(rules.maxSweepsPerNight, 50);
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.match(src, /for \(const lead of nudgePlan\.send\)/, "nudges iterate the capped plan");
-  assert.match(src, /if \(sweepPlan\.tripped\) break;/, "sweeps stop when the total is exceeded");
+  assert.match(src, /if \(sweepPlan\.tripped\) break;/, "team sweeps stop when the total is exceeded");
   assert.match(src, /sendMail\(\{ to: rules\.alertEmail, subject, text \}\)/, "over the total, Mike is emailed the list");
   assert.equal(rules.alertEmail, "mike@therolandteam.com");
 });
@@ -4915,7 +4916,7 @@ console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10
   const combined = lists.find((l) => l.audit_type === "combined_contact_lists");
   const person = (id, stage, quietDays, stampDaysAgo = null) =>
     normalizeContact(
-      { id, name: `Test ${id}`, created: ago2(90), assignedUserId: 11, assignedTo: "Nicole Miller", stage, source: "Zillow Preferred", tags: [], ...(stampDaysAgo !== null ? { customBattrAtRiskSince: ago2(stampDaysAgo).slice(0, 10) } : {}) },
+      { id, name: `Test ${id}`, created: ago2(90), assignedUserId: 13, assignedTo: "Kenny Chung", stage, source: "Zillow Preferred", tags: [], ...(stampDaysAgo !== null ? { customBattrAtRiskSince: ago2(stampDaysAgo).slice(0, 10) } : {}) },
       buildTouchIndex({ calls: [{ personId: id, created: ago2(quietDays), isIncoming: false }], texts: [], emails: [] }).get(id),
       { atRiskSince: "customBattrAtRiskSince" }
     );
@@ -5033,6 +5034,280 @@ console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10
     assert.match(doc, /holdOnUpcomingCommitment/);
     assert.match(doc, /liveStageActionsStartOn/);
     assert.match(doc, /escalationStages/);
+    assert.match(doc, /soiNoTimeframe/);
+    assert.match(doc, /SOI agents only/);
+  });
+}
+
+console.log("\nSOI agents only — company-provided leads are nudged, then swept");
+
+{
+  const NOW2 = Date.parse("2026-12-15T18:00:00Z");
+  const ago2 = (n) => new Date(NOW2 - n * DAY_MS).toISOString();
+  const combined = lists.find((l) => l.audit_type === "combined_contact_lists");
+  const person = (id, { stage = "Nurture", owner = "Angel Angelov", userId = 21, quiet = 40, stampDaysAgo = null, source = "Zillow Preferred", timeframeId, timeframe, tags = [], pondId = null } = {}) =>
+    normalizeContact(
+      {
+        id,
+        name: `Fake Lead ${id}`,
+        created: ago2(120),
+        assignedUserId: userId,
+        assignedTo: owner,
+        stage,
+        source,
+        tags,
+        ...(timeframeId !== undefined ? { timeframeId } : {}),
+        ...(timeframe !== undefined ? { timeframe } : {}),
+        ...(pondId ? { assignedPondId: pondId } : {}),
+        ...(stampDaysAgo !== null ? { customBattrAtRiskSince: ago2(stampDaysAgo).slice(0, 10) } : {}),
+      },
+      buildTouchIndex({ calls: [{ personId: id, created: ago2(quiet), isIncoming: false }], texts: [], emails: [] }).get(id),
+      { atRiskSince: "customBattrAtRiskSince" }
+    );
+  const classified = (c) => classifySoiCompanyLeads([c], rules, NOW2, { combined });
+  const statusOf = (c) => classified(c)[0]?.status ?? null;
+
+  check("SOI clocks: no-timeframe is 30/33, live stages are 7/10, and the team clocks are untouched", () => {
+    assert.deepEqual(rules.soiNoTimeframe, {
+      stages: ["Nurture", "Spoke with Customer"],
+      alsoStages: ["B - Warm 3-6 Months", "Renter - future buyer"],
+      atRiskDays: 30,
+      neglectedDays: 33,
+    });
+    for (const kept of ["Sphere", "Commercial", "Referred Out", "Bad Number", "Recruiting", "Closed"]) {
+      assert.ok(!rules.soiNoTimeframe.stages.includes(kept) && !rules.soiNoTimeframe.alsoStages.includes(kept), `${kept} is not on the 30/33 clock`);
+      assert.ok(!rules.soiLiveStages.stages.includes(kept), `${kept} is not on the 7/10 clock`);
+    }
+    assert.deepEqual([rules.soiLiveStages.atRiskDays, rules.soiLiveStages.neglectedDays], [7, 10]);
+    assert.deepEqual(rules.soiLiveStages.stages, ["Met with Customer", "Showing Homes", "Submitting Offers", "Listing Agreement", "Active Listing", "Under Contract"]);
+    assert.ok(!rules.soiLiveStages.stages.includes("Closed"));
+    assert.deepEqual(
+      rules.escalationStages.map((s) => [s.stage, s.atRiskDays, s.neglectedDays]),
+      [
+        ["Met with Customer", 5, 8],
+        ["Showing Homes", 3, 6],
+        ["Submitting Offers", 2, 5],
+        ["Listing Agreement", 10, 13],
+        ["Active Listing", 10, 13],
+        ["Under Contract", 10, 13],
+      ]
+    );
+    assert.equal(soiNoTimeframeList(rules).id, SOI_NO_TIMEFRAME_LIST_ID);
+    assert.equal(soiLiveList(rules).id, SOI_LIVE_LIST_ID);
+    for (const id of [SOI_NO_TIMEFRAME_LIST_ID, SOI_LIVE_LIST_ID]) {
+      assert.ok(!PROFILE_MEMBER_IDS.battr.includes(id));
+      assert.ok(!PROFILE_MEMBER_IDS.extended.includes(id));
+    }
+    assert.equal(rules.soiCleanupUntil, "2026-12-26");
+    assert.equal(rules.maxNudgesPerAgentPerNight, 10, "team nudge cap stays");
+    assert.equal(rules.maxSweepsPerRun, 30, "team sweep cap stays");
+    assert.equal(rules.maxSweepsPerAgentPerNight, 10);
+    assert.equal(rules.maxSweepsPerPond, 25);
+    assert.equal(rules.maxLiveStageNudgesPerNight, 25, "team live-stage batch stays");
+    assert.ok(rules.maxNudgeBacklog < 476, "the team nudge ceiling is still below the SOI backlog");
+  });
+
+  check("the SOI cleanup is on through 2026-12-26 and off the next audit day", () => {
+    assert.equal(soiCleanupOn(rules, "2026-12-17"), true);
+    assert.equal(soiCleanupOn(rules, "2026-12-26"), true, "the end date is included");
+    assert.equal(soiCleanupOn(rules, "2026-12-27"), false);
+    assert.equal(soiCleanupOn(rules, "2026-12-26", { BATTR_SOI_CLEANUP_UNTIL: "2026-12-20" }), false, "an env override can end it early");
+    assert.equal(soiCleanupOn({ soiCleanupUntil: null }, "2026-12-17", {}), false);
+    const quiet = person(4, { quiet: 40, stampDaysAgo: 5 });
+    assert.equal(classified(quiet).length, 1, "Dec 15, inside the window, still classifies");
+    assert.equal(classifySoiCompanyLeads([quiet], rules, NOW2, { combined, auditDay: "2026-12-27" }).length, 0, "the day after the end date classifies nobody");
+    assert.equal(classifySoiCompanyLeads([quiet], rules, NOW2, { combined, auditDay: "2026-12-26" }).length, 1);
+    const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+    assert.match(doc, /soiCleanupUntil/);
+    assert.match(doc, /active through 2026-12-26/);
+    assert.match(doc, /2026-12-27/);
+  });
+
+  check("SOI no-timeframe: blank or No Plans, Nurture or Spoke, nudge past 30 and sweep past 33 once warned", () => {
+    assert.equal(statusOf(person(1, { quiet: 29 })), "compliant");
+    assert.equal(statusOf(person(2, { quiet: 31 })), "at_risk");
+    assert.equal(statusOf(person(3, { quiet: 40 })), "at_risk", "unwarned is not sweepable");
+    assert.equal(statusOf(person(4, { quiet: 34, stampDaysAgo: 5 })), "neglected");
+    assert.equal(statusOf(person(5, { quiet: 33, stampDaysAgo: 5 })), "at_risk", "the line is more than 33 days");
+    assert.equal(statusOf(person(6, { stage: "Spoke with Customer", quiet: 31 })), "at_risk");
+    assert.equal(statusOf(person(7, { timeframeId: 5, quiet: 40, stampDaysAgo: 5 })), "neglected", "No Plans counts as no timeframe");
+    assert.equal(classified(person(8, { timeframeId: 1, quiet: 40, stampDaysAgo: 5 })).length, 0, "a real timeframe stays on the timeframe lists");
+    assert.equal(classified(person(9, { stage: "Spoke with Customer", timeframe: "0-3 Months", quiet: 40, stampDaysAgo: 5 })).length, 0);
+    const swept = classified(person(4, { quiet: 34, stampDaysAgo: 5 }))[0];
+    assert.equal(swept.soiSweep, true);
+    assert.equal(swept.soiKind, "no-timeframe");
+    assert.notEqual(swept.liveStage, true);
+    assert.equal(escalates(swept, rules), false);
+  });
+
+  check("SOI 30/33 also covers B - Warm 3-6 Months and Renter - future buyer; Sphere, Commercial, Referred Out, Bad Number, Recruiting and Closed are never touched", () => {
+    for (const stage of ["B - Warm 3-6 Months", "Renter - future buyer"]) {
+      assert.equal(statusOf(person(30, { stage, quiet: 31, timeframeId: 1 })), "at_risk", `${stage} is on the clock even with a timeframe`);
+      assert.equal(statusOf(person(31, { stage, quiet: 29 })), "compliant", stage);
+      const swept = classified(person(32, { stage, quiet: 40, stampDaysAgo: 5 }))[0];
+      assert.equal(swept?.status, "neglected", stage);
+      assert.equal(swept?.soiKind, "no-timeframe");
+      assert.equal(escalates(swept, rules), false);
+      assert.equal(classified(person(33, { stage, owner: "Kenny Chung", userId: 13, quiet: 40, stampDaysAgo: 5 })).length, 0, `a team agent's ${stage} lead is not on this clock`);
+    }
+    const sphereList = listById(1146);
+    assert.equal(sphereList.report_only, true, "Sphere & Past Clients still only reports");
+    assert.ok(!memberListsOf(combined).ids.includes(1146));
+    for (const stage of ["Sphere", "Commercial", "Referred Out", "Bad Number", "Recruiting", "Closed"]) {
+      const recs = classified(person(40, { stage, quiet: 200, stampDaysAgo: 10, source: "Zillow Preferred" }));
+      assert.equal(recs.length, 0, `${stage} is never classified for an SOI nudge or sweep`);
+      const live = classifyLiveStages([person(41, { stage, quiet: 200, stampDaysAgo: 10, owner: "Angel Angelov" })], rules, NOW2, { combined });
+      assert.equal(live.length, 0, `${stage} is not a live-stage escalation either`);
+      assert.equal(runCombinedList([person(42, { stage, quiet: 200, stampDaysAgo: 10 })], combined, NOW2).records.length, 0, `${stage} is not on the team sweep lists`);
+    }
+    const commercialSource = classified(person(43, { stage: "Nurture", source: "Commercial", quiet: 40, stampDaysAgo: 5 }));
+    assert.equal(commercialSource[0]?.status, "excluded", "the Commercial lead source stays in the never-swept bucket");
+  });
+
+  check("SOI live stages sweep at 7/10; a team agent on the same stage still escalates and is never swept", () => {
+    const soiEarly = person(10, { stage: "Showing Homes", quiet: 4, owner: "Liza Rivera" });
+    assert.equal(statusOf(soiEarly), "compliant", "4 quiet days is inside the 7-day SOI clock");
+    assert.equal(classifyLiveStages([soiEarly], rules, NOW2, { combined }).length, 0, "an SOI live stage is not on the escalate path");
+    assert.equal(statusOf(person(11, { stage: "Showing Homes", quiet: 8, owner: "Liza Rivera" })), "at_risk");
+    assert.equal(statusOf(person(12, { stage: "Showing Homes", quiet: 12, stampDaysAgo: 4, owner: "Liza Rivera" })), "neglected");
+    assert.equal(statusOf(person(13, { stage: "Showing Homes", quiet: 12, owner: "Liza Rivera" })), "at_risk", "unwarned");
+    for (const stage of rules.soiLiveStages.stages) {
+      const rec = classified(person(20, { stage, quiet: 12, stampDaysAgo: 4, owner: "Tamika Rutledge" }))[0];
+      assert.equal(rec?.status, "neglected", stage);
+      assert.equal(rec.soiKind, "live");
+      assert.equal(escalates(rec, rules), false);
+    }
+    assert.equal(classified(person(14, { stage: "Closed", quiet: 200, stampDaysAgo: 10 })).length, 0, "Closed stays report-only");
+    assert.equal(classifyLiveStages([person(14, { stage: "Closed", quiet: 200, stampDaysAgo: 10 })], rules, NOW2, { combined }).length, 0);
+
+    const teamEarly = person(15, { stage: "Showing Homes", owner: "Kenny Chung", userId: 13, quiet: 4 });
+    assert.equal(classified(teamEarly).length, 0);
+    const teamRecs = classifyLiveStages([teamEarly], rules, NOW2, { combined });
+    assert.equal(teamRecs[0].status, "at_risk", "team Showing Homes is still at risk after more than 3 days");
+    assert.equal(teamRecs[0].liveStage, true);
+    const teamLate = classifyLiveStages([person(16, { stage: "Met with Customer", owner: "Patty Cierley", quiet: 20, stampDaysAgo: 5 })], rules, NOW2, { combined });
+    assert.equal(teamLate[0].status, "neglected");
+    assert.equal(escalates(teamLate[0], rules), true);
+    assert.equal(classified(person(16, { stage: "Met with Customer", owner: "Patty Cierley", quiet: 20, stampDaysAgo: 5 })).length, 0);
+
+    const teamBlank = person(17, { owner: "Kenny Chung", quiet: 40, stampDaysAgo: 5 });
+    assert.equal(classified(teamBlank).length, 0);
+    assert.equal(runCombinedList([teamBlank], combined, NOW2).records.length, 0, "blank nurture is still not a team-list member");
+    assert.equal(classifyForList(teamBlank, listById(1145), NOW2), "neglected");
+    assert.equal(listById(1145).report_only, true);
+    const teamPlans = person(23, { owner: "Jason Shawver", timeframeId: 5, quiet: 40, stampDaysAgo: 5 });
+    assert.equal(classified(teamPlans).length, 0, "No Plans on a team agent is still not audited");
+    assert.equal(classifyForList(teamPlans, listById(1145), NOW2), null);
+
+    const appt = person(24, { stage: "Appointment Set", owner: "Susette Hein", quiet: 9, stampDaysAgo: 4 });
+    assert.equal(classified(appt).length, 0, "Appointment Set is not on the SOI live-stage clock");
+    const apptRun = runCombinedList([appt], combinedWithMembers(combined, extraMemberIds(rules, true)), NOW2);
+    assert.equal(apptRun.records[0]?.status, "neglected", "an SOI agent's Appointment Set still sweeps with the team lists");
+  });
+
+  check("SOI rules skip a relationship source and a pond, and a DNC lead still goes to Missed Opportunities", () => {
+    const relationship = classified(person(18, { source: "SOI", quiet: 40, stampDaysAgo: 5 }));
+    assert.equal(relationship[0].status, "excluded", "a relationship source is never nudged or swept");
+    assert.match(relationship[0].reason, /excluded by bucket\/group|protected source/);
+    assert.equal(classified(person(19, { pondId: 11, quiet: 40, stampDaysAgo: 5 })).length, 0, "already in a pond");
+    const dnc = classified(person(21, { quiet: 40, stampDaysAgo: 5, tags: ["DNC"] }))[0];
+    assert.equal(dnc.status, "neglected");
+    assert.equal(pondForSweep(dnc, rules, NOW2).pondName, "Missed Opportunities");
+    const ordinary = classified(person(22, { quiet: 40, stampDaysAgo: 5 }))[0];
+    assert.equal(pondForSweep(ordinary, rules, NOW2).pondName, "Shark Tank");
+    assert.match(warningGraceHold(ordinary, ago2(1).slice(0, 10), rules, new Date(NOW2)), /sweeps wait at least 3 days/);
+  });
+
+  check("the SOI cleanup warns and sweeps the whole eligible set without using team caps", () => {
+    const flood = Array.from({ length: 476 }, (_, i) => ({ id: i + 1, owner: rules.soiAgents[i % 10], daysSinceTouch: 40, soiSweep: true }));
+    const dumped = planCaps(flood, {
+      perAgent: 10,
+      total: rules.maxNudgesPerNight,
+      batch: rules.maxNudgesPerNight,
+      ceiling: rules.maxNudgeBacklog,
+      rank: (l) => l.daysSinceTouch,
+    });
+    assert.equal(dumped.tripped, true, "dropping the backlog into the team queue would freeze every nudge");
+    const teamOnly = planCaps(
+      Array.from({ length: 40 }, (_, i) => ({ id: 1000 + i, owner: "Kenny Chung", daysSinceTouch: 20 })),
+      { perAgent: rules.maxSweepsPerAgentPerNight, total: rules.maxSweepsPerNight, batch: rules.maxSweepsPerRun, ceiling: Infinity, rank: (l) => l.daysSinceTouch ?? 0 }
+    );
+    assert.equal(teamOnly.send.length, 10, "a team agent is still capped at 10 sweeps");
+    const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+    assert.match(src, /classifySoiCompanyLeads/);
+    assert.match(src, /soiCleanupOn/);
+    assert.match(src, /results = results.filter\(\(r\) => !r\.soiSweep\)/);
+    assert.match(src, /const teamSweepPopulation = neglected/);
+    assert.match(src, /const sweepOnPaper = teamSweepPopulation\.filter\(sweepReady\)/);
+    assert.match(src, /const soiSweepReady = soiSweepPopulation\.filter\(sweepReady\)/);
+    assert.match(src, /orderForCaps\(teamSweepPopulation,/);
+    assert.match(src, /const soiOrdered = orderForCaps\(soiSweepPopulation,/);
+    assert.match(src, /SOI cleanup swept/);
+    assert.doesNotMatch(src, /counts\.sent \+= 1;[\s\S]{0,80}soiSwept/, "SOI sweeps are not added to the team batch counter");
+    assert.doesNotMatch(src, /planLiveNudges\(soiEligible/);
+    assert.doesNotMatch(src, /maxSoiNoTimeframeNudgesPerNight|maxSoiLiveNudgesPerNight/);
+    assert.ok(src.indexOf('results = results.filter((r) => !r.liveStage)') < src.indexOf("const sweepOnPaper"), "team live stages still leave before the sweep");
+    assert.ok(src.indexOf("!r.soiSweep") < src.indexOf("const atRisk = results.filter"), "SOI leads are out of the team nudge queue");
+    assert.match(src, /soiPlan\(soiEligible\("live"\)\)/);
+    assert.match(src, /soiPlan\(soiEligible\("no-timeframe"\)\)/);
+  });
+
+  check("an SOI agent email lists every warning, with no silent cutoff", () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      id: 5000 + i,
+      name: `Fake Quiet ${i + 1}`,
+      ownerId: 21,
+      owner: "Angel Angelov",
+      contact: { owner_group_ids: [] },
+      source: "Zillow Preferred",
+      status: i < 25 ? "at_risk" : "neglected",
+      soiSweep: true,
+      daysSinceTouch: 31 + i,
+      stage: "Nurture",
+    }));
+    const [d] = buildAgentDigests(rows, { rules, auditDay: "2026-12-17", sweepsStartOn: rules.sweepsStartOn });
+    assert.equal(d.atRisk.length, 25);
+    assert.equal(d.neglected.length, 15);
+    const text = renderDigestText(d);
+    assert.match(text, /AT RISK \(25\)/);
+    assert.match(text, /WAY OVERDUE \(15\)/);
+    for (const row of rows) assert.ok(text.includes(row.name), row.name);
+    const html = renderDigestHtml(d);
+    assert.equal((html.match(/<li>/g) ?? []).length, 40);
+    assert.equal((html.match(/<\/li>/g) ?? []).length, 40);
+    assert.doesNotMatch(text, /more not listed|and \d+ more/i);
+    assert.doesNotMatch(html, /more not listed|and \d+ more/i);
+  });
+
+  check("a sweepable SOI lead is way overdue in the agent email; a team live stage is still never threatened with a pond", () => {
+    const base = {
+      ownerId: 21,
+      owner: "Angel Angelov",
+      contact: { owner_group_ids: [], custom_fields: { fub: { customBattrAtRiskSince: "2026-12-10" } } },
+      source: "Zillow Preferred",
+    };
+    const [soi] = buildAgentDigests(
+      [{ ...base, id: 1, name: "Fake Quiet Nurture", status: "neglected", soiSweep: true, soiKind: "no-timeframe", daysSinceTouch: 40, stage: "Nurture", source_list_ids: [SOI_NO_TIMEFRAME_LIST_ID] }],
+      { rules, auditDay: "2026-12-15", sweepsStartOn: rules.sweepsStartOn }
+    );
+    assert.equal(soi.neglected.length, 1);
+    assert.equal(soi.escalated.length, 0);
+    assert.match(renderDigestText(soi), /WAY OVERDUE/);
+    assert.doesNotMatch(renderDigestText(soi), /never moved to a pond/);
+    const team = { ownerId: 13, owner: "Kenny Chung", contact: { owner_group_ids: [] }, source: "Zillow Preferred" };
+    const [esc] = buildAgentDigests(
+      [{ ...team, id: 2, name: "Fake Team Met", status: "neglected", liveStage: true, daysSinceTouch: 20, stage: "Met with Customer" }],
+      { rules, auditDay: "2026-12-15", sweepsStartOn: rules.sweepsStartOn }
+    );
+    assert.equal(esc.escalated.length, 1);
+    assert.equal(esc.neglected.length, 0);
+    assert.match(renderDigestText(esc), /never moved to a pond/);
+    const section = renderSoiSweepSection({
+      soiResults: [{ id: 1, soiKind: "no-timeframe", status: "neglected", stage: "Nurture", owner: "Angel Angelov", daysSinceTouch: 40 }],
+      rules,
+    });
+    assert.match(section, /SOI agents — company leads/);
+    assert.match(section, /\| 1 \| no-timeframe \| Nurture \| Angel Angelov \| 40 \| neglected \|/);
   });
 }
 
@@ -5043,7 +5318,7 @@ console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10
   const agoE = (n) => new Date(origin - n * DAY_MS).toISOString();
   const stamp = (n) => agoE(n).slice(0, 10);
   const P = (id, stage, quiet, stampAgo = null) => ({
-    person: lead({ id, name: `Fixture ${id}`, stage, created: agoE(60), assignedTo: "Nicole Miller", assignedUserId: 11, ...(stampAgo !== null ? { customBattrAtRiskSince: stamp(stampAgo) } : {}) }),
+    person: lead({ id, name: `Fixture ${id}`, stage, created: agoE(60), assignedTo: "Kenny Chung", assignedUserId: 13, ...(stampAgo !== null ? { customBattrAtRiskSince: stamp(stampAgo) } : {}) }),
     call: { personId: id, created: agoE(quiet), isIncoming: false },
   });
   const fx = [
@@ -5092,7 +5367,7 @@ console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10
     });
     await check("e2e: Appointment Set is swept like the team lists; Met with Customer and the other live stages never are", () => {
       assert.ok(ids.has(201), "201 (Appointment Set, warned, neglected) is swept");
-      assert.match(stdout, /\| Fixture 201 \| Nicole Miller \| Shark Tank \|/);
+      assert.match(stdout, /\| Fixture 201 \| Kenny Chung \| Shark Tank \|/);
       assert.ok(!ids.has(203) && !ids.has(205) && !ids.has(210), "neglected live-stage clients are not touched");
       assert.ok(ids.has(204), "204 (Met with Customer, at risk) gets the agent nudge");
       assert.ok(!ids.has(209), "Closed is report-only");
@@ -5103,7 +5378,7 @@ console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10
       assert.match(stdout, /\| Met with Customer \| 1 \|/);
       assert.match(stdout, /\| Showing Homes \| 1 \|/);
       assert.match(stdout, /\| Under Contract \| 1 \|/);
-      assert.match(stdout, /\| 203 \| Met with Customer \| Nicole Miller \| 20 \|/);
+      assert.match(stdout, /\| 203 \| Met with Customer \| Kenny Chung \| 20 \|/);
       assert.doesNotMatch(stdout, /\| 201 \| Appointment Set \|/, "Appointment Set escalation is off by default");
     });
   } finally {
@@ -5121,6 +5396,86 @@ console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10
     });
   } finally {
     fxf.server.close();
+  }
+}
+
+// End-to-end: SOI company leads sweep; the same shapes on a team agent do not.
+{
+  const NOW_S = "2026-12-15T18:00:00.000Z";
+  const originS = Date.parse(NOW_S);
+  const agoS = (n) => new Date(originS - n * DAY_MS).toISOString();
+  const stampS = (n) => agoS(n).slice(0, 10);
+  const row = (id, over, quiet, stampAgo = null) => ({
+    person: lead({
+      id,
+      name: over.name,
+      stage: over.stage ?? "Nurture",
+      created: agoS(90),
+      assignedTo: over.owner,
+      assignedUserId: over.userId,
+      source: over.source ?? "Zillow Preferred",
+      tags: over.tags ?? [],
+      ...(over.timeframeId !== undefined ? { timeframeId: over.timeframeId } : {}),
+      ...(stampAgo !== null ? { customBattrAtRiskSince: stampS(stampAgo) } : {}),
+    }),
+    call: { personId: id, created: agoS(quiet), isIncoming: false },
+  });
+  const soiFx = [
+    row(301, { name: "Fake Quiet Nurture", owner: "Angel Angelov", userId: 21 }, 40, 5),
+    row(302, { name: "Fake Fresh Nurture", owner: "Angel Angelov", userId: 21, timeframeId: 5 }, 32),
+    row(303, { name: "Fake Quiet Showing", owner: "Liza Rivera", userId: 22, stage: "Showing Homes" }, 14, 5),
+    row(304, { name: "Fake Recent Showing", owner: "Liza Rivera", userId: 22, stage: "Showing Homes" }, 8),
+    row(305, { name: "Fake Team Nurture", owner: "Kenny Chung", userId: 13 }, 40, 5),
+    row(306, { name: "Fake Team Met", owner: "Kenny Chung", userId: 13, stage: "Met with Customer" }, 20, 5),
+    row(307, { name: "Fake Closed Client", owner: "Angel Angelov", userId: 21, stage: "Closed" }, 80, 10),
+    row(308, { name: "Fake Dnc Nurture", owner: "Nicole Miller", userId: 11, tags: ["DNC"] }, 40, 5),
+    row(309, { name: "Fake Held Nurture", owner: "Nicole Miller", userId: 11 }, 40, 5),
+    row(310, { name: "Fake Relationship", owner: "Angel Angelov", userId: 21, source: "SOI" }, 40, 5),
+  ];
+  const soiExtra = {
+    people: soiFx.map((f) => f.person),
+    calls: soiFx.map((f) => f.call),
+    tasks: [{ id: 90, personId: 309, dueDate: "2026-12-15", isCompleted: 0 }],
+    appointments: [],
+  };
+  const soiSrv = fixtureServer({ now: NOW_S, extra: soiExtra });
+  await new Promise((r) => soiSrv.server.listen(0, "127.0.0.1", r));
+  try {
+    const { stdout } = await runNightly({
+      FUB_API_KEY: "test-key",
+      FUB_API_BASE: `http://127.0.0.1:${soiSrv.server.address().port}`,
+      BATTR_LIVE: "true",
+      BATTR_NOW: NOW_S,
+      BATTR_LIVE_STAGE_ACTIONS_START_ON: "2026-12-12",
+      RESEND_API_KEY: "",
+    });
+    const ids = new Set(soiSrv.writes.filter((w) => /^PUT \/people\/\d+/.test(w)).map((w) => Number(/people\/(\d+)/.exec(w)[1])));
+    await check("e2e SOI: no-timeframe and live stages are nudged or swept; team agents and Closed are not", () => {
+      assert.ok(ids.has(301), "warned no-timeframe nurture is swept");
+      assert.match(stdout, /\| Fake Quiet Nurture \| Angel Angelov \| Shark Tank \|/);
+      assert.ok(ids.has(302), "No Plans nurture past 30 days is nudged");
+      assert.doesNotMatch(stdout, /\| Fake Fresh Nurture \|/);
+      assert.ok(ids.has(303), "warned live stage past 10 days is swept");
+      assert.match(stdout, /\| Fake Quiet Showing \| Liza Rivera \| Shark Tank \|/);
+      assert.ok(ids.has(304), "live stage past 7 days is nudged");
+      assert.doesNotMatch(stdout, /\| Fake Recent Showing \|/);
+      assert.ok(!ids.has(305), "a team agent's blank nurture is not actioned");
+      assert.doesNotMatch(stdout, /Fake Team Nurture/);
+      assert.ok(!ids.has(306), "a team agent's live stage is not swept");
+      assert.match(stdout, /\| 306 \| Met with Customer \| Kenny Chung \| 20 \|/);
+      assert.match(stdout, /\| Met with Customer \| >5d \/ >8d/);
+      assert.ok(!ids.has(307), "Closed is report-only");
+      assert.match(stdout, /\| Fake Dnc Nurture \| Nicole Miller \| Missed Opportunities \|/);
+      assert.ok(!ids.has(309), "an upcoming task holds the lead");
+      assert.match(stdout, /\| 309 \|/);
+      assert.ok(!ids.has(310), "a relationship source is not swept");
+      assert.match(stdout, /## SOI agents — company leads/);
+      assert.match(stdout, /\| 301 \| no-timeframe \| Nurture \| Angel Angelov \|/);
+      assert.doesNotMatch(stdout, /\| 305 \|/);
+      assert.doesNotMatch(stdout, /\| 306 \| no-timeframe \|/);
+    });
+  } finally {
+    soiSrv.server.close();
   }
 }
 
@@ -5490,7 +5845,7 @@ check("sweeps are a batch, not a breaker (Mike, 28 Nov 2026): over the nightly n
   assert.equal(rules.maxSweepBacklog, null, "no fault ceiling unless Mike sets one");
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
   assert.match(src, /batch: sweepBatch,/);
-  assert.match(src, /orderForCaps\(neglected,/, "the sweep loop walks the queue most overdue first, not a pre-cut batch");
+  assert.match(src, /orderForCaps\(teamSweepPopulation,/, "the capped sweep loop walks the team queue most overdue first, not a pre-cut batch");
 });
 
 check("the sweep line is a preview — never 'tonight' — until sweeping starts", () => {

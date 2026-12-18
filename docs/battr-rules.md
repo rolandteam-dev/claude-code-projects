@@ -30,9 +30,11 @@ it is in one of them, is not in a pond, and survives the exclusions in §3.
 *Confirmed* (names, ids and the six-list membership from the rule screens; the id-to-name pairing
 was never stated, which cannot change any classification). Every other stage — Appointment Set,
 Met with Customer, Showing Homes, Submitting Offers, Listing Agreement, Active Listing, Under
-Contract, Closed, Sphere, Trash, Bad Number, and so on — is **not audited**: Battr had a
+Contract, Closed, Sphere, Trash, Bad Number, and so on — is **not audited** by these six lists: Battr had a
 report-only list for the live stages ("Current & Upcoming Clients") that measured them and
-acted on nothing. Nurture with **no timeframe** is likewise report-only ("CLEAN UP", 15 / 30 days).
+acted on nothing. Nurture with **no timeframe** is likewise report-only ("CLEAN UP", 15 / 30 days)
+for Team Agents. Company-provided leads in those stages, or in Nurture / Spoke with Customer
+with no timeframe, **assigned to an SOI agent** are the exception in §8e.
 
 ## 2. At risk and neglected — days since the last agent touch
 
@@ -178,7 +180,9 @@ Defined in `scripts/battr/lists.mjs`, switched on only by `rules.profile = "exte
 Lead/Attempted over 10 days at **5 / 8**; Spoke with Customer without a timeframe **7 / 10**;
 Appointment Set **5 / 8** (4 / 7 and live since 10 Dec — see §8), Met with Customer **5 / 8**, Showing Homes **3 / 6**; Submitting Offers
 **2 / never** (Met with Customer onward are nudge-and-escalate since 10 Dec — see §8); Nurture without a timeframe **30 / 33**; NOCONTACT leads moved to Missed
-Opportunities. Nothing there is deleted; it waits for the parity check to pass.
+Opportunities. Nothing there is deleted; it waits for the parity check to pass. Switching the
+profile to `extended` is separate from §8e, which already sweeps SOI agents' company-provided
+no-timeframe and live-stage leads on the battr profile. Team Agents are not on that path.
 
 ## 7. A warning is only good for the stretch of silence it was issued in
 
@@ -222,6 +226,10 @@ escalation digest.
 
 ### 8c. Live-stage clients: nudge, then escalate — never swept (`escalationStages`)
 
+This is the rule for **Team Agents** and anyone who is not one of the ten SOI agents.
+Company-provided leads in these stages assigned to an SOI agent are nudged and swept
+instead (§8e). Closed stays report-only for both.
+
 | Stage | At risk (agent nudged) | Escalated (and already warned) |
 | --- | --- | --- |
 | Met with Customer | > 5 days | > 8 days |
@@ -248,4 +256,60 @@ the digest only after it has been warned, so the backlog reaches Robby gradually
 
 Nothing in 8b–8c acts before this Pacific audit day: until then the report shows a preview and no
 live-stage lead is nudged, swept or escalated. Change the date (or set `null`) to move it. The
-upcoming task / appointment hold (8a) applies from the first run.
+upcoming task / appointment hold (8a) applies from the first run. §8e is not gated on this date.
+
+### 8e. SOI agents only: no-timeframe and live stages are swept (`soiNoTimeframe`, `soiLiveStages`)
+
+Company-provided leads **assigned to an SOI agent** — Angel Angelov, Nicole Miller, Kate Frihse,
+Liza Rivera, Lynda Hwang, Susette Hein, Karen Lakes, Jamie Zahorobsky, Tamika Rutledge, Tamyra
+Roberts (`rules.soiAgents`). A relationship source (SOI, Sphere, Past Client, Referral, and the
+rest of the never-swept bucket) is still excluded. Team Agents are not on these clocks.
+
+| Population | At risk (agent nudged) | Neglected (sweepable, and already warned) |
+| --- | --- | --- |
+| Nurture or Spoke with Customer, timeframe blank or `No Plans` | > 30 days | > 33 days |
+| `B - Warm 3-6 Months`, `Renter - future buyer` — any timeframe | > 30 days | > 33 days |
+| Met with Customer, Showing Homes, Submitting Offers, Listing Agreement, Active Listing, Under Contract | > 7 days | > 10 days |
+
+`B - Warm 3-6 Months` and `Renter - future buyer` are on the same 30/33 clock as no-timeframe
+Nurture and Spoke. They are matched on the stage name alone, so a timeframe does not keep
+them off the clock.
+
+**Not on either clock, for SOI agents or anyone else:** `Sphere`, `Commercial`, `Referred Out`,
+`Bad Number`, `Recruiting`, and `Closed`. None of those stages is nudged or swept by this rule.
+`Sphere` stays on the report-only "💛 Sphere & Past Clients" list. `Commercial` and `Recruiting`
+also stay in the never-swept **source** bucket when that is how the lead is tagged.
+Appointment Set is unchanged (swept with the team lists at 4 / 7).
+A Nurture or Spoke lead that **has** a timeframe stays on that timeframe's list for every agent,
+SOI included. A Team Agent's lead in `B - Warm 3-6 Months` or `Renter - future buyer` is
+unchanged: these clocks do not apply to them.
+
+After the neglected line, the safety rules that are not caps still apply: the warn-first stamp,
+the 3-day warning grace, an upcoming task or appointment holds the lead, Tuesday–Friday only,
+DNC-tagged leads go to **Missed Opportunities**, and everyone else goes to Money Time or Shark
+Tank by lead age. These leads are not escalated to Robby Mendoza.
+
+**One-time cleanup, active through 2026-12-26** (`rules.soiCleanupUntil`, that Pacific audit
+day included). This is a single pass to get the neglected SOI company leads back into a pond,
+not a standing rule. On **2026-12-27** the cleanup classifies nobody: no more SOI nudges and
+no more SOI sweeps from these clocks. `BATTR_SOI_CLEANUP_UNTIL` overrides the date for one
+run; set `soiCleanupUntil` to `null` to turn it off immediately.
+
+That window covers a warning on Dec 17 or 18, the 3-day grace, and the Tuesday–Friday sweep
+nights of Dec 22–25. A warning issued after Dec 22 cannot finish its grace on a sweep night
+before the cleanup turns off.
+
+**While it is on, the whole eligible set moves in one run.** About 476 no-timeframe leads
+would sit over `maxNudgeBacklog` (400) and freeze every team nudge if they joined that queue.
+They do not join it, and they do not use the team caps:
+
+- Every SOI lead that is at risk and not yet warned is warned in the same run. There is no
+  25-a-night batch, no 50-a-night batch, and no 10-per-agent cap on this cleanup. Team-list
+  nudges and team live-stage nudges keep those caps, and this cleanup does not spend them.
+- Once the warning stamp is at least 3 days old, every SOI lead past its neglected line is
+  swept on that Tuesday–Friday. The 30-a-night, 10-per-agent, and 25-per-pond caps do not
+  apply, and these sweeps are not counted against the team sweep budget.
+- The agent email lists every one of those leads. It does not cut the list off.
+
+Team Agents keep the existing nudge batches, the 10-per-agent cap, the 30-a-night sweep cap,
+the 25-per-pond cap, and live-stage escalation to Robby Mendoza.

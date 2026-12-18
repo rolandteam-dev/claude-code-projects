@@ -320,6 +320,11 @@ export const lists = [
   // no communication and we nudge/sweep these also". Same warn-first stamp and +3 day
   // spread as the rest; capped per night by rules.maxNoTimeframeNudgesPerRun so
   // thousands of notes do not land on the same night.
+  //
+  // This list is a member only in the "extended" profile, which is off. It is not
+  // the SOI-agent rule: company-provided blank / "No Plans" Nurture and Spoke leads
+  // owned by an SOI agent are classified in soi-rules.mjs on the battr profile.
+  // Team Agents are not. "No Plans" is not a blank timeframe, so it is not on this list.
   {
     id: NO_TIMEFRAME_LIST_ID,
     name: "🕳️ Nurture — no timeframe",

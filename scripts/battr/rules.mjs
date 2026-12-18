@@ -693,6 +693,56 @@ export const rules = {
     `This client is going quiet - reach out and keep them going! 🙌\n\n` +
     `${lead.daysSinceTouch ?? "Several"} days with no outreach. Stage: ${lead.stage || "unknown"}. Source: ${lead.source || "unknown"}.`,
 
+  // ------------------------------------------------ SOI agents only (company-provided leads)
+  /**
+   * SOI agents only. Team Agents and anyone not in `soiAgents` are unchanged:
+   * live stages stay on `escalationStages` (nudge, then escalate, never sweep)
+   * and no-timeframe Nurture / Spoke stays report-only or unaudited.
+   *
+   * Nurture or Spoke with Customer with no timeframe (blank or "No Plans"), and
+   * the stages in `alsoStages` (B - Warm 3-6 Months and Renter - future buyer,
+   * any timeframe): nudge after more than 30 quiet days, sweep after more than
+   * 33 and already warned. Sphere, Commercial, Referred Out, Bad Number,
+   * Recruiting and Closed are not in either set. Live stages below:
+   * nudge after more than 7, sweep after more than 10 and already warned.
+   * Then the safety rules that are not caps: task/appointment hold, warning
+   * grace, Tuesday–Friday, DNC → Missed Opportunities, and the age ponds.
+   * See scripts/battr/soi-rules.mjs.
+   *
+   * ONE-TIME CLEANUP. Active through `soiCleanupUntil` (that Pacific audit day
+   * included), then it classifies nobody and stops. It is not a standing rule.
+   *
+   * While it is on, every eligible lead is warned in the same run and, once the
+   * warn-first stamp and the 3-day grace have passed, every eligible lead is
+   * swept on the next Tuesday–Friday. Those actions do not use, and do not
+   * consume, the team nudge ceiling, the 10-per-agent nudge cap, or the sweep
+   * caps (30 per run, 10 per agent, 25 per pond).
+   */
+  soiNoTimeframe: {
+    stages: ["Nurture", "Spoke with Customer"],
+    /**
+     * Same 30/33 clock, matched on stage alone (a timeframe does not keep them
+     * off it). Sphere, Commercial, Referred Out, Bad Number, Recruiting and
+     * Closed are deliberately absent.
+     */
+    alsoStages: ["B - Warm 3-6 Months", "Renter - future buyer"],
+    atRiskDays: 30,
+    neglectedDays: 33,
+  },
+  soiLiveStages: {
+    stages: ["Met with Customer", "Showing Homes", "Submitting Offers", "Listing Agreement", "Active Listing", "Under Contract"],
+    atRiskDays: 7,
+    neglectedDays: 10,
+  },
+  /**
+   * Last Pacific audit day (inclusive) of the one-time SOI cleanup.
+   * 2026-12-26 covers a warning on Dec 17 or 18, the 3-day grace, and the
+   * Tuesday–Friday sweep nights of Dec 22–25. The next audit day (Dec 27)
+   * classifies none of these leads. Set to null to turn the cleanup off now.
+   * BATTR_SOI_CLEANUP_UNTIL overrides it for one run.
+   */
+  soiCleanupUntil: "2026-12-26",
+
   // ------------------------------------------------------------------ behavior
   /**
    * Superseded by `inboundCountsAsTouch`. It used to run the at-risk clock at

@@ -65,6 +65,7 @@ import {
   renderCommitmentSection,
 } from "./battr/live-stages.mjs";
 import { planCaps, renderCapList, isSoiAgent, prioritizeSoiSweepsOn, orderForCaps, sweepSlotDecision } from "./battr/caps.mjs";
+import { classifySoiCompanyLeads, renderSoiSweepSection, soiCleanupOn } from "./battr/soi-rules.mjs";
 import { isDncSweepExempt, hasDncTag, warningGraceHold } from "./battr/sweep-gates.mjs";
 import { renderParitySections, overdueDays } from "./battr/parity.mjs";
 import { bucketName, isSourceAudited } from "./battr/sources.mjs";
@@ -1024,6 +1025,11 @@ async function main() {
       // any candidate, then split out of `results` after the holds (see liveResults below).
       const inCombined = new Set([...run.records, ...run.excluded].map((r) => r.id));
       results = results.concat(classifyLiveStages(contacts, rules, AUDIT_NOW, { combined, skipIds: inCombined }));
+      // One-time SOI cleanup. After soiCleanupUntil this adds nobody, so the clocks
+      // cannot stay on. Skip anyone already on a team list so a lead is never nudged twice.
+      results = results.concat(
+        classifySoiCompanyLeads(contacts, rules, AUDIT_NOW, { combined, skipIds: inCombined, auditDay: ptDate(AUDIT_DAY) })
+      );
     } else {
       results = contacts.map((c) => classifySimple(c, touchIndex, rules, AUDIT_NOW));
     }
@@ -1197,7 +1203,7 @@ async function main() {
       wasStatus: r.status === "unverified" ? r.wasStatus : r.status,
       holdKind: hold.kind,
       holdReason: hold.reason,
-      heldList: r.liveStage ? r.liveList : (r.source_list_ids ?? []).map((id) => listById(id)?.name ?? `#${id}`).join(" + "),
+      heldList: r.liveStage ? r.liveList : r.soiList ? r.soiList : (r.source_list_ids ?? []).map((id) => listById(id)?.name ?? `#${id}`).join(" + "),
     };
     commitmentHeld.push(held);
     return held;
@@ -1207,19 +1213,30 @@ async function main() {
   // Live-stage clients leave `results` here: everything below that counts, nudges, sweeps or
   // compares against Battr reads the team lists only. They are acted on in 5a-live and 5d.
   const liveResults = results.filter((r) => r.liveStage);
+  // SOI company leads leave the team-list counts (so they cannot trip maxNudgeBacklog
+  // or move the Battr comparison) and rejoin only the sweep, on the normal caps.
+  const soiResultsRaw = results.filter((r) => r.soiSweep);
   results = results.filter((r) => !r.liveStage);
+  results = results.filter((r) => !r.soiSweep);
 
   // DNC (rules.dncSweepsToPond, Mike 30 Nov 2026): marked here so the sweep,
   // the agent email and the report all route them to Missed Opportunities.
   // If the pond flag is off, the 28 Nov exemption (dncExempt, never swept) still applies.
-  results = results.map((r) => {
+  const tagDnc = (r) => {
     if (r.status !== "at_risk" && r.status !== "neglected") return r;
     if (rules.dncSweepsToPond && rules.dncSweepPond && hasDncTag(r, rules)) return { ...r, dncToPond: true };
     if (isDncSweepExempt(r, rules)) return { ...r, dncExempt: true };
     return r;
-  });
+  };
+  results = results.map(tagDnc);
+  const soiResults = soiResultsRaw.map(tagDnc);
   const atRisk = results.filter((r) => r.status === "at_risk");
   const neglected = results.filter((r) => r.status === "neglected");
+  // Team sweeps stay on `neglected`. The one-time SOI cleanup is swept beside them
+  // and does not enter the capped plan, so it cannot spend the 30-a-night budget.
+  const teamSweepPopulation = neglected;
+  const soiSweepPopulation = soiResults.filter((r) => r.status === "neglected");
+  const sweepPopulation = teamSweepPopulation.concat(soiSweepPopulation);
   const dncToPond = results.filter((r) => r.dncToPond);
   const dncExempt = results.filter((r) => r.dncExempt);
   const dncNote = dncToPond.length
@@ -1228,8 +1245,11 @@ async function main() {
       ? ` (${dncExempt.length} DNC-exempt from sweeps)`
       : "";
   log(`  ${atRisk.length} at risk, ${neglected.length} neglected${dncNote}`);
-
   const today = ptDate(AUDIT_DAY);
+  const soiAtRiskN = soiResults.filter((r) => r.status === "at_risk").length;
+  const soiNeglectedN = soiResults.filter((r) => r.status === "neglected").length;
+  if (!soiCleanupOn(rules, today)) log(`  SOI cleanup is off (active through ${rules.soiCleanupUntil ?? "—"})`);
+  else if (soiAtRiskN || soiNeglectedN) log(`  SOI cleanup through ${rules.soiCleanupUntil}: ${soiAtRiskN} at risk, ${soiNeglectedN} neglected (warned and swept in full; team caps untouched)`);
   const actions = { atRisk, neglected, nudged: [], alreadyFlagged: [], swept: [], heldBack: [], skipped: [] };
 
   const peopleById = new Map(people.map((p) => [p.id, p]));
@@ -1448,6 +1468,62 @@ async function main() {
     log(`  live-stage nudges NOT sent tonight (${!liveOn ? `start date ${liveStartOn}` : only !== null ? "single-lead test" : !nudgesAllowedToday ? "nudges not allowed tonight" : "stage not selected"}) — ${liveNudgePlan.send.length} would go`);
   }
 
+  // 5a-soi. One-time SOI cleanup. Every eligible lead is warned in this run.
+  // Deliberately not planCaps / planLiveNudges: those would trip maxNudgeBacklog
+  // or spend maxNudgesPerAgentPerNight, and this cleanup must not touch either.
+  const soiWarned = (l) => (fields.atRiskSince ? Boolean(l.contact?.custom_fields?.fub?.customBattrAtRiskSince) : false);
+  const soiEligible = (kind) =>
+    soiResults.filter((l) => l.soiKind === kind && l.status === "at_risk" && !soiWarned(l) && !isNoContactLead(l));
+  const soiPlan = (queue) => ({
+    total: queue.length,
+    send: queue,
+    sendIds: new Set(queue.map((l) => l.id)),
+    held: [],
+    heldIds: new Set(),
+  });
+  const soiLiveNudgePlan = soiPlan(soiEligible("live"));
+  const soiNoTimeframeNudgePlan = soiPlan(soiEligible("no-timeframe"));
+  actions.soiLiveNudgePlan = soiLiveNudgePlan;
+  actions.soiNoTimeframeNudgePlan = soiNoTimeframeNudgePlan;
+  actions.soiNudged = [];
+  const soiNudgeSend = [...soiLiveNudgePlan.send, ...soiNoTimeframeNudgePlan.send];
+  if (only === null && (args.stage === "both" || args.stage === "at-risk") && nudgesAllowedToday) {
+    for (const lead of soiNudgeSend) {
+      try {
+        const created = await fub.note(lead.id, rules.nudgeNote(lead));
+        sweepLog.nudges.push({
+          personId: lead.id,
+          name: lead.name,
+          owner: lead.owner,
+          source: lead.source,
+          noteId: created?.id ?? null,
+          fields: fields.atRiskSince ? [fields.atRiskSince, ...(fields.lastNudged ? [fields.lastNudged] : [])] : [],
+          soiKind: lead.soiKind,
+        });
+        if (fields.atRiskSince) {
+          await fub.updateFields(lead.id, {
+            [fields.atRiskSince]: today,
+            ...(fields.lastNudged ? { [fields.lastNudged]: today } : {}),
+          });
+          if (lead.contact) {
+            lead.contact.custom_fields ??= {};
+            lead.contact.custom_fields.fub ??= {};
+            lead.contact.custom_fields.fub.customBattrAtRiskSince = today;
+          }
+        }
+        actions.soiNudged.push(lead);
+      } catch (err) {
+        log(`  SOI nudge failed for #${lead.id}: ${err.message}`);
+      }
+    }
+    log(
+      `  SOI nudges: ${actions.soiNudged.length} sent ` +
+        `(${soiLiveNudgePlan.total} live-stage, ${soiNoTimeframeNudgePlan.total} on the 30/33 clock); none held for a cap`
+    );
+  } else if (soiNudgeSend.length) {
+    log(`  SOI nudges NOT sent tonight — ${soiNudgeSend.length} would go`);
+  }
+
   // 5b. sweep
   //
   // HARD CAPS (rules.maxSweeps*). The leads that could be swept on paper — neglected,
@@ -1456,15 +1532,17 @@ async function main() {
   // `maxSweepsPerAgentPerNight` leave any one agent in a night. The existing per-run
   // and per-pond caps still apply on top.
   const stampOf = (l) => l.contact?.custom_fields?.fub?.customBattrAtRiskSince ?? null;
-  const sweepOnPaper = neglected.filter(
-    (l) =>
-      !isExemptAgent(l.owner, rules) &&
-      isSourceAudited(l.source) &&
-      !hasAny(l.tags, rules.reportOnlyTags) &&
-      !l.dncExempt &&
-      (!rules.requireWarningBeforeSweep || (fields.atRiskSince ? Boolean(stampOf(l)) : false)) &&
-      !warningGraceHold(l, stampOf(l), rules, AUDIT_DAY)
-  );
+  const sweepReady = (l) =>
+    !isExemptAgent(l.owner, rules) &&
+    isSourceAudited(l.source) &&
+    !hasAny(l.tags, rules.reportOnlyTags) &&
+    !l.dncExempt &&
+    (!rules.requireWarningBeforeSweep || (fields.atRiskSince ? Boolean(stampOf(l)) : false)) &&
+    !warningGraceHold(l, stampOf(l), rules, AUDIT_DAY);
+  // Team lists only. The SOI cleanup is not in this plan, so a few hundred of
+  // those leads cannot spend the 30-a-night / 10-per-agent budget.
+  const sweepOnPaper = teamSweepPopulation.filter(sweepReady);
+  const soiSweepReady = soiSweepPopulation.filter(sweepReady);
   // BATCH, NOT A BREAKER (Mike, 28 Nov 2026): over the nightly number the most overdue go
   // tonight and the rest wait for the next sweep night. The nightly batch is the smaller of
   // `maxSweepsPerNight` and the per-run cap, so the plan matches what can actually move.
@@ -1511,14 +1589,15 @@ async function main() {
     );
   }
   if ((args.stage === "both" || args.stage === "neglected") && !sweepsOnHold && sweepsAllowedToday && only === null) {
-    // Walk the whole neglected queue, not the pre-cut batch. Caps count sweeps that
-    // land. A hold discovered here (exempt, unwarned, pond missing, pond full, a
+    // Walk the whole team neglected queue, not the pre-cut batch. Caps count sweeps
+    // that land. A hold discovered here (exempt, unwarned, pond missing, pond full, a
     // failed write) does not consume the nightly batch, the agent's 10, or the
     // pond's 25, so the next eligible lead fills the slot. An email reply is not
     // one of those holds (Mike, 17 Dec 2026: emails do not count).
+    // The one-time SOI cleanup is not in this queue, so it cannot spend those slots.
     const counts = { sent: 0, agents: new Map(), ponds: new Map() };
     const sweepHolds = [];
-    const sweepOrdered = orderForCaps(neglected, {
+    const sweepOrdered = orderForCaps(teamSweepPopulation, {
       rank: overdueDays,
       priority: soiFirst ? (l) => (isSoiAgent(l.owner, rules) ? 1 : 0) : () => 0,
     });
@@ -1547,6 +1626,13 @@ async function main() {
       if (graceHold) return graceHold;
       return null;
     };
+    const pondOf = (candidate) => {
+      // Battr's "Pond Assignments" rule set: 10 days old or newer to Money Time,
+      // older to Shark Tank. Lead age, and nothing else (DNC routes apart).
+      const routed = pondForSweep(candidate, rules);
+      const pond = pondByName(routed.pondName);
+      return pond ? { id: pond.id, name: pond.name } : { id: null, name: routed.pondName };
+    };
 
     for (const lead of sweepOrdered) {
       if (sweepPlan.tripped) break; // over the fault ceiling: nothing moves
@@ -1556,13 +1642,7 @@ async function main() {
         pondCap: rules.maxSweepsPerPond,
         orderNote: sweepOrderNote,
         skip: sweepSkipReason,
-        pondOf: (candidate) => {
-          // Battr's "Pond Assignments" rule set: 10 days old or newer to Money Time,
-          // older to Shark Tank. Lead age, and nothing else (DNC routes apart).
-          const routed = pondForSweep(candidate, rules);
-          const pond = pondByName(routed.pondName);
-          return pond ? { id: pond.id, name: pond.name } : { id: null, name: routed.pondName };
-        },
+        pondOf,
       });
       if (decision.action === "hold") {
         holdSweep(lead, decision.reason);
@@ -1612,8 +1692,56 @@ async function main() {
       // still say which of tonight's batch were Appointment Set or SOI-owned.
       sweepPlan.send = sweepOrdered.filter((lead) => sweptIds.has(lead.id));
       sweepPlan.sendIds = sweptIds;
-      log(`  swept ${actions.swept.length} (batch ${sweepBatch}; a hold at sweep time does not leave the slot empty)`);
+      log(`  swept ${sweepPlan.send.length} (batch ${sweepBatch}; a hold at sweep time does not leave the slot empty)`);
     }
+
+    // One-time SOI cleanup. Same safety gates, no nightly / per-agent / per-pond
+    // cap, and the team `counts` above are not touched.
+    const soiOrdered = orderForCaps(soiSweepPopulation, {
+      rank: (l) => (l.daysSinceTouch ?? 0) - (l.liveClock?.atRiskDays ?? 0),
+    });
+    let soiSwept = 0;
+    for (const lead of soiOrdered) {
+      const skip = sweepSkipReason(lead);
+      if (skip) {
+        holdSweep(lead, skip);
+        continue;
+      }
+      const pond = pondOf(lead);
+      if (!pond?.id) {
+        holdSweep(lead, `sweep pond "${pond?.name || "unknown"}" not found in FUB`);
+        continue;
+      }
+      const person = peopleById.get(lead.id);
+      const record = {
+        personId: lead.id,
+        name: lead.name,
+        previousOwner: lead.owner,
+        fromUserId: lead.ownerId,
+        fromUserName: lead.owner,
+        toPondId: pond.id,
+        pondName: pond.name,
+        daysSinceTouch: lead.daysSinceTouch,
+        source: lead.source,
+        atRiskSince: lead.contact?.custom_fields?.fub?.customBattrAtRiskSince ?? (fields.atRiskSince ? person?.[fields.atRiskSince] : null),
+        soiSweep: true,
+      };
+      try {
+        await fub.note(lead.id, lead.dncToPond && rules.dncSweepNote ? rules.dncSweepNote(record) : rules.sweepNote(record));
+        await fub.assign(lead.id, {
+          userId: null,
+          pondId: pond.id,
+          fields: fields.lastSwept ? { [fields.lastSwept]: today } : {},
+        });
+        actions.swept.push(record);
+        sweepLog.sweeps.push(record);
+        soiSwept++;
+      } catch (err) {
+        log(`  SOI sweep failed for ${lead.name} (#${lead.id}): ${err.message}`);
+        holdSweep(lead, `sweep failed: ${err.message}`);
+      }
+    }
+    if (soiOrdered.length) log(`  SOI cleanup swept ${soiSwept} of ${soiSweepReady.length} ready (${soiOrdered.length} neglected; not counted against the team batch of ${sweepBatch})`);
   }
 
   // 5c. Do-not-contact leads → Missed Opportunities. Same gates as a sweep.
@@ -1625,7 +1753,7 @@ async function main() {
     } else {
       const movedAlready = new Set(actions.swept.map((x) => x.personId));
       let moved = 0;
-      for (const lead of results.filter((r) => (r.status === "at_risk" || r.status === "neglected") && isNoContactLead(r))) {
+      for (const lead of [...results, ...soiResults].filter((r) => (r.status === "at_risk" || r.status === "neglected") && isNoContactLead(r))) {
         if (movedAlready.has(lead.id) || isExemptAgent(lead.owner, rules) || !isSourceAudited(lead.source)) continue;
         if (moved >= rules.maxNoContactMovesPerRun) {
           noContactHeld++;
@@ -1738,10 +1866,10 @@ async function main() {
       reason: touchUsable ? `day filter "${rules.nudgeDayFilter}"` : incompleteReason(),
     });
   }
-  if ((!sweepsAllowedToday || sweepsOnHold) && neglected.length && only === null) {
+  if ((!sweepsAllowedToday || sweepsOnHold) && sweepPopulation.length && only === null) {
     actions.skipped.push({
       what: "sweeps",
-      count: neglected.length,
+      count: sweepPopulation.length,
       reason: sweepsOnHold
         ? `sweeping starts ${rules.sweepsStartOn} — nudges only until then`
         : touchUsable ? `day filter "${rules.sweepDayFilter}"` : incompleteReason(),
@@ -1889,8 +2017,18 @@ async function main() {
   const liveDigestResults = liveOn
     ? liveResults.filter((r) => (r.status === "at_risk" && !liveNudgePlan.heldIds.has(r.id)) || r.status === "neglected")
     : [];
+  // Same rule as the team lists: a lead still waiting in the SOI nudge backlog has no
+  // note yet, so it stays out of tonight's email. Already-warned and neglected leads
+  // are listed (way overdue — these can be swept, unlike team live stages).
+  const soiHeldIds = new Set([...soiLiveNudgePlan.heldIds, ...soiNoTimeframeNudgePlan.heldIds]);
+  const soiDigestResults = soiResults.filter(
+    (r) =>
+      !soiHeldIds.has(r.id) &&
+      !(isNoContactLead(r) && !sweptIds.has(r.id)) &&
+      ((r.status === "at_risk" && !soiHeldIds.has(r.id)) || r.status === "neglected")
+  );
   const digests = touchUsable
-    ? buildAgentDigests([...digestResults, ...liveDigestResults], {
+    ? buildAgentDigests([...digestResults, ...liveDigestResults, ...soiDigestResults], {
         excludeGroupIds: rules.excludeOwnerGroupIds,
         sweepDays: rules.neglectedDays,
         // Always pass the start date and the audit day so the agent email can
@@ -1934,6 +2072,14 @@ async function main() {
     buildReport({ runId, dry, population: people.length, results, actions, ponds, agentStats, alerts, unanswered, reportLists, touchIncomplete, unenforceable, comparisonDrift, gap, stageTracking, passedOver, emailBackfill, forcedDry }) +
     "\n\n" +
     renderCommitmentSection({ index: commitments, held: commitmentHeld, enabled: Boolean(rules.holdOnUpcomingCommitment) }) +
+    "\n" +
+    renderSoiSweepSection({
+      soiResults,
+      livePlan: actions.soiLiveNudgePlan,
+      noTimeframePlan: actions.soiNoTimeframeNudgePlan,
+      nudged: actions.soiNudged,
+      rules,
+    }) +
     "\n" +
     renderLiveStageSection({
       liveOn,
