@@ -502,6 +502,9 @@ CHART: list[CoaNode] = [
     _a("bs.bank.5283", "WF Charity (5283)", "bank", "asset", DR),
     _a("bs.bank.2174", "WF Company Card (2174)", "bank", "asset", DR),
     _a("bs.bank.6641", "WF Payroll (6641)", "bank", "asset", DR),
+    _a("bs.bank.1465", "WF Initiate Business Checking (1465)", "bank", "asset", DR),
+    _a("bs.bank.3105", "WF Initiate Business Checking (3105)", "bank", "asset", DR),
+    _a("bs.bank.3091", "WF Initiate Business Checking (3091)", "bank", "asset", DR),
     _a(
         "bs.bank.8801",
         "Commercial Checking (8801)",
@@ -544,6 +547,7 @@ CHART: list[CoaNode] = [
         ],
     ),
     _a("bs.cc.amex", "AMEX Business Platinum CC", "credit_card", "liability", CR),
+    _a("bs.cc.wf.5166", "WF Signify Business Essential Card (5166)", "credit_card", "liability", CR),
     _a(
         "bs.cc.amex_personal",
         "AMEX Personal",
@@ -587,8 +591,12 @@ MASK_TO_CODE = {
     "5283": "bs.bank.5283",
     "2174": "bs.bank.2174",
     "6641": "bs.bank.6641",
+    "1465": "bs.bank.1465",
+    "3105": "bs.bank.3105",
+    "3091": "bs.bank.3091",
     "3007": "bs.cc.amex",
     "2009": "bs.cc.amex",
+    "5166": "bs.cc.wf.5166",
 }
 
 

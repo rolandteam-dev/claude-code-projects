@@ -1,4 +1,4 @@
-"""Idempotent seed: one entity, the chart, the five feeds, and vendor rules."""
+"""Idempotent seed: one entity, the chart, the in-scope feeds, and vendor rules."""
 
 from __future__ import annotations
 
@@ -45,6 +45,38 @@ SOURCES = [
         "token_env": "PLAID_ACCESS_TOKEN_WELLS_FARGO",
         "alias": False,
         "name": "WF Payroll (6641)",
+    },
+    {
+        "institution": "Wells Fargo",
+        "mask": "1465",
+        "code": "bs.bank.1465",
+        "token_env": "PLAID_ACCESS_TOKEN_WELLS_FARGO",
+        "alias": False,
+        "name": "WF Initiate Business Checking (1465)",
+    },
+    {
+        "institution": "Wells Fargo",
+        "mask": "3105",
+        "code": "bs.bank.3105",
+        "token_env": "PLAID_ACCESS_TOKEN_WELLS_FARGO",
+        "alias": False,
+        "name": "WF Initiate Business Checking (3105)",
+    },
+    {
+        "institution": "Wells Fargo",
+        "mask": "3091",
+        "code": "bs.bank.3091",
+        "token_env": "PLAID_ACCESS_TOKEN_WELLS_FARGO",
+        "alias": False,
+        "name": "WF Initiate Business Checking (3091)",
+    },
+    {
+        "institution": "Wells Fargo",
+        "mask": "5166",
+        "code": "bs.cc.wf.5166",
+        "token_env": "PLAID_ACCESS_TOKEN_WELLS_FARGO",
+        "alias": False,
+        "name": "WF Signify Business Essential Card (5166)",
     },
     {
         "institution": "American Express",

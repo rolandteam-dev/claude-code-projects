@@ -7,6 +7,7 @@ export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   if (
     path.startsWith("/api/auth") ||
+    path === "/api/ingest/finance" ||
     path.startsWith("/_next") ||
     path === "/login" ||
     path === "/setup"
