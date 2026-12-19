@@ -554,7 +554,7 @@ def test_opening_balances_balance(session):
 
 
 def test_migration_lists_every_model_table():
-    sql = (MIGRATIONS / "001_initial.sql").read_text()
+    sql = "\n".join(path.read_text() for path in sorted(MIGRATIONS.glob("*.sql")))
     for table in Base.metadata.tables:
         assert f"CREATE TABLE IF NOT EXISTS {table}" in sql
 

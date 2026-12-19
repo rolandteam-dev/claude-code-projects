@@ -32,7 +32,9 @@ from ledger.posting.journal import reverse_entry
 from ledger.reconcile import load_target, run_reconcile
 from ledger.reports.drive import upload_files
 from ledger.reports.pnl import build_pnl, report_public
+from ledger.reports.pnl_review import build_pnl_review
 from ledger.reports.render import build_pdf, build_xlsx, write_reports
+from ledger.roster import list_roster, roster_public, upsert_agent
 from ledger.seed import get_entity
 
 
@@ -91,6 +93,15 @@ class TextBody(BaseModel):
 
 class ReverseBody(BaseModel):
     on: str | None = None
+
+
+class RosterBody(BaseModel):
+    name: str
+    segment: str
+    aliases: list[str] | str = []
+    active: bool = True
+    historical: bool = False
+    note: str = ""
 
 
 def _error(exc: Exception) -> HTTPException:
@@ -467,6 +478,69 @@ def get_pnl(
 ) -> dict:
     entity = _entity(session)
     return report_public(build_pnl(session, entity, month))
+
+
+@app.get("/api/reports/pnl-review")
+def get_pnl_review(
+    period: str = "month",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    team_segment: str = "all",
+    as_of: str | None = None,
+    session: Session = Depends(get_session),
+    _: None = Depends(require_token),
+) -> dict:
+    entity = _entity(session)
+    try:
+        return build_pnl_review(
+            session,
+            entity,
+            period=period,
+            start_date=start_date,
+            end_date=end_date,
+            team_segment=team_segment,
+            as_of=as_of,
+        )
+    except BooksError as exc:
+        raise _error(exc) from exc
+
+
+@app.get("/api/roster")
+def get_roster(
+    session: Session = Depends(get_session),
+    _: None = Depends(require_token),
+) -> dict:
+    entity = _entity(session)
+    return {"agents": [roster_public(row) for row in list_roster(session, entity.id)]}
+
+
+@app.post("/api/roster")
+def create_roster_agent(
+    body: RosterBody,
+    session: Session = Depends(get_session),
+    _: None = Depends(require_token),
+) -> dict:
+    entity = _entity(session)
+    try:
+        row = upsert_agent(session, entity.id, body.model_dump())
+    except BooksError as exc:
+        raise _error(exc) from exc
+    return roster_public(row)
+
+
+@app.post("/api/roster/{agent_id}")
+def update_roster_agent(
+    agent_id: int,
+    body: RosterBody,
+    session: Session = Depends(get_session),
+    _: None = Depends(require_token),
+) -> dict:
+    entity = _entity(session)
+    try:
+        row = upsert_agent(session, entity.id, body.model_dump(), agent_id=agent_id)
+    except BooksError as exc:
+        raise _error(exc) from exc
+    return roster_public(row)
 
 
 @app.post("/api/reports/pnl/export")

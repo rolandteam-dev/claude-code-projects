@@ -14,6 +14,7 @@ const links = [
   ["/closings", "Closings"],
   ["/periods", "Periods"],
   ["/reports", "Reports"],
+  ["/pnl-review", "P&L Review"],
 ];
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -12,6 +12,7 @@ Money is integer cents. Journals are append-only. A correction is a reversing en
 - Commission journals. October 2026 onward uses one journal per closing. August and September use the same lines as a split deposit. Gross, deductions, and net cash must tie before posting.
 - Gusto expense CSV (fee, employer tax, wages, and contractor payees named in `GUSTO_PAYEE_MAP`). Payroll-account cash lines are not expensed a second time.
 - Monthly profit and loss with percent of income, plus transaction detail, as PDF and Excel. Drive upload when a service account is configured.
+- Monthly / quarterly P&L Review (`GET /api/reports/pnl-review`) with Tax View vs Business View, the 1-2-3 buckets, Andy's 2026 benchmarks, a data-readiness gate, and a Core Team vs SOI-only roster.
 - `books reconcile` compares a month to a target file or to an imported P&L detail and prints line-item diffs. The October 2026 acceptance totals live in `config/october_2026_targets.example.json` and are checked against the live ledger, not in unit tests.
 
 ## Layout
@@ -160,7 +161,7 @@ Opening balances are a private JSON file: `{"as_of":"2026-07-31","balances":{"bs
 
 ## Phase 2
 
-- Balance sheet, statement of cash flows, year-to-date, prior-year comparison, trailing quarters, and the quarterly snapshot (tax view vs business view).
+- Balance sheet, statement of cash flows, prior-year comparison, and trailing quarters. The monthly / quarterly P&L Review (tax view vs business view) is in this build.
 - Disbursement PDF extraction. Phase 1 is a manual closing form plus JSON import.
 - Gusto API instead of the CSV, using the reserved client credentials.
 - Opening balances for the carried legacy accounts (receivables, advances, loans, inactive cards) loaded from a private file.

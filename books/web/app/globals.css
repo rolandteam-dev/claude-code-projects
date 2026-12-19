@@ -79,7 +79,35 @@ th { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; colo
 .indent-3 { padding-left: 3.2rem; }
 .indent-4 { padding-left: 4.2rem; }
 tr.total td { font-weight: 650; }
+tr.sub td:first-child { padding-left: 1.4rem; color: var(--muted); }
 .check { flex-direction: row; align-items: center; gap: 0.35rem; color: var(--ink); font-size: 0.85rem; }
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  background: var(--green-soft);
+  color: var(--green);
+}
+.badge.warn { background: var(--warn-soft); color: var(--warn); }
+.badge.bad { background: var(--bad-soft); color: var(--bad); }
+.badge.muted { background: #eee8dc; color: var(--muted); }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.drawer {
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 10px;
+  padding: 1rem;
+  margin: 0 0 1rem;
+}
+details.recon { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0.8rem 1rem; margin: 0 0 1rem; }
+details.recon summary { cursor: pointer; font-weight: 650; }
+.narrative p { margin: 0 0 0.7rem; }
+.narrative ol { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+@media (max-width: 900px) {
+  .split { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 800px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   aside nav { flex-direction: row; flex-wrap: wrap; }
