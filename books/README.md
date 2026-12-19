@@ -7,7 +7,7 @@ Money is integer cents. Journals are append-only. A correction is a reversing en
 ## What Phase 1 does
 
 - Chart of accounts and one entity, multi-entity ready (`entity_id` on every table).
-- Plaid sync for the five in-scope accounts, stored by last-4 only: 8000, 5283, 2174, 6641, and the Amex card (masks 3007 and 2009 post to the same liability).
+- Plaid sync and token-protected finance ingest for the in-scope accounts, stored by last-4 only: Wells Fargo 8000, 5283, 2174, 6641, 1465, 3105, 3091, the Signify card 5166, and the Amex card (masks 3007 and 2009 post to the same liability).
 - Categorization: vendor rules, then prior merchant history, then an AI suggestion. Only a rule or history match can post. Ask buckets and equity never auto-post. AI suggestions always wait for a person.
 - Commission journals. October 2026 onward uses one journal per closing. August and September use the same lines as a split deposit. Gross, deductions, and net cash must tie before posting.
 - Gusto expense CSV (fee, employer tax, wages, and contractor payees named in `GUSTO_PAYEE_MAP`). Payroll-account cash lines are not expensed a second time.
@@ -78,7 +78,20 @@ PYTHONPATH=src python -m ledger.cli plaid-exchange <public_token>
 ```
 
 4. Store the Wells Fargo access token in `PLAID_ACCESS_TOKEN_WELLS_FARGO` and the Amex token in `PLAID_ACCESS_TOKEN_AMEX`.
-5. `python -m ledger.cli sync-plaid` pulls transactions, upserts by Plaid id, and folds a pending row into the posted id. Accounts outside the five masks are ignored. `PLAID_SYNC_START` defaults to `2026-08-01`.
+5. `python -m ledger.cli sync-plaid` pulls transactions, upserts by Plaid id, and folds a pending row into the posted id. Accounts outside the in-scope masks are ignored. `PLAID_SYNC_START` defaults to `2026-08-01`.
+
+## Finance ingest
+
+`POST /api/ingest/finance` accepts normalized transactions from an external daily sync. `books-api` has no public Railway domain, so callers use the `books-web` URL:
+
+```bash
+curl -X POST "$BOOKS_WEB_URL/api/ingest/finance" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"transactions":[{"external_id":"fin:example-1","institution":"Wells Fargo","mask":"8000","date":"2026-10-03","amount_cents":425,"name":"SYNTHETIC MERCHANT","pending":false}]}'
+```
+
+The route bypasses Google sign-in and requires `Authorization: Bearer <BOOKS_API_TOKEN>`. A missing token is 401, an invalid token is 403, and an unset `BOOKS_API_TOKEN` is 403. Pending rows are skipped. Posted rows upsert on `(entity_id, plaid_txn_id)` with ids stored as `fin:<id>`. Amounts use the Plaid sign convention (positive = outflow). The response is `{inserted, updated, skipped_pending, skipped_unmatched, conflicts}`. Do not put real transactions or the token in git.
 
 ## Acceptance check
 
@@ -119,7 +132,7 @@ Required names from the brief, plus two optional controls:
 | `AI_API_KEY` | Anthropic key. Suggestions only; never auto-posts. |
 | `AI_MODEL` | Optional. Default `claude-sonnet-4-5` |
 | `APP_BASE_URL` | Review UI origin, used as the OAuth redirect base |
-| `BOOKS_API_TOKEN` | Optional. When set, the API requires `Authorization: Bearer`. |
+| `BOOKS_API_TOKEN` | When set, the review API requires `Authorization: Bearer`. Required for `POST /api/ingest/finance`; that route stays closed while the variable is unset. |
 | `BOOKS_API_URL` | Review UI only. Where the Python API listens. |
 | `BOOKS_PNL_TARGET` | Optional path or JSON for `books reconcile`. |
 | `BOOKS_ALLOW_DEMO` | Set to `1` only on a local database to load synthetic rows. |

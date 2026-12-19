@@ -151,7 +151,7 @@ def upsert_plaid_txn(
         )
         session.add(row)
     elif row.status == "posted" and row.amount_cents != amount:
-        row.conflict_note = "Plaid amount changed after posting. The journal was left as-is."
+        row.conflict_note = "Amount changed after posting. The journal was left as-is."
         row.status = "conflict"
         row.amount_cents = amount
         row.pending = pending

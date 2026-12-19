@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import os
 from contextlib import asynccontextmanager
 from datetime import date
@@ -20,6 +21,7 @@ from ledger.config import load_settings
 from ledger.db import get_session
 from ledger.demo import load_demo
 from ledger.errors import BooksError, ClosingImbalance, PeriodLocked
+from ledger.ingest.finance import ingest_finance
 from ledger.ingest.gusto import import_gusto_csv
 from ledger.ingest.plaid import PlaidClient, sync_all
 from ledger.ingest.sn_detail import import_sn_detail
@@ -103,6 +105,18 @@ def require_token(request: Request) -> None:
     header = request.headers.get("authorization", "")
     if header != f"Bearer {expected}":
         raise HTTPException(401, detail="unauthorized")
+
+
+def require_finance_token(request: Request) -> None:
+    expected = os.environ.get("BOOKS_API_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(403, detail="BOOKS_API_TOKEN is not configured")
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, detail="unauthorized")
+    if len(token) != len(expected) or not hmac.compare_digest(token, expected):
+        raise HTTPException(403, detail="forbidden")
 
 
 @asynccontextmanager
@@ -495,6 +509,23 @@ def drive_pnl(
     result = upload_files(settings, [Path(paths["pdf"]), Path(paths["xlsx"])])
     result["local"] = paths
     return result
+
+
+@app.post("/api/ingest/finance")
+async def ingest_finance_route(
+    request: Request,
+    session: Session = Depends(get_session),
+    _: None = Depends(require_finance_token),
+) -> dict:
+    entity = _entity(session)
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(400, detail="JSON body required") from exc
+    try:
+        return ingest_finance(session, entity, payload, load_settings())
+    except BooksError as exc:
+        raise _error(exc) from exc
 
 
 @app.post("/api/ingest/plaid")

@@ -93,7 +93,22 @@ def test_seed_is_idempotent_and_keeps_inactive_accounts(session):
     personal = account_by_code(session, entity.id, "bs.cc.personal")
     assert personal.active is False
     masks = {row.mask for row in session.query(SourceAccount)}
-    assert masks == {"8000", "5283", "2174", "6641", "3007", "2009"}
+    assert masks == {
+        "8000",
+        "5283",
+        "2174",
+        "6641",
+        "1465",
+        "3105",
+        "3091",
+        "5166",
+        "3007",
+        "2009",
+    }
+    checking = account_by_code(session, entity.id, "bs.bank.1465")
+    assert checking.type == "bank"
+    card = account_by_code(session, entity.id, "bs.cc.wf.5166")
+    assert card.type == "credit_card"
 
 
 def test_closing_journal_balances_and_rejects_a_gap(session):
