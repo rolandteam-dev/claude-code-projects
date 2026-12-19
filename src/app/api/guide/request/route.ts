@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { sendFubLead } from "@/lib/fub";
-import { sendGatedEmail, sendGuideEmail, sendSummerlinEmail } from "@/lib/guides/email";
+import { sendGatedEmail, sendGuideEmail, sendInvestorEmail, sendSummerlinEmail } from "@/lib/guides/email";
 import { sourceForChannel } from "@/content/relocationGuides";
 import { GATED_TAG } from "@/content/gatedGuide";
+import { INVESTOR_TAG } from "@/content/investorGuide";
 import { SUMMERLIN_TAG } from "@/content/summerlinGuide";
 
 export const runtime = "nodejs";
@@ -31,7 +32,7 @@ type Input = {
   video?: string; // ?v=  YouTube video id
   ref?: string; // ?ref=
   page?: string; // full URL the form was on
-  guide?: string; // which offer: "summerlin" or "gated"; anything else is the relocation guides
+  guide?: string; // which offer: "summerlin", "gated" or "investor"; anything else is the relocation guides
 };
 
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -76,13 +77,16 @@ export async function POST(req: Request) {
   const offer = clean(d.guide, 30).toLowerCase();
   const summerlin = offer === "summerlin";
   const gated = offer === "gated";
+  const investor = offer === "investor";
 
   const note = [
     summerlin
       ? "Requested the free Summerlin buyer field guide (Summerlin, honestly)."
       : gated
         ? "Requested the free gated communities buyer field guide (Behind the gate)."
-        : "Requested the free relocation guides (Las Vegas Relocation Starter Kit + The Locals' Las Vegas).",
+        : investor
+          ? "Requested the free investor field guide (Rent it right)."
+          : "Requested the free relocation guides (Las Vegas Relocation Starter Kit + The Locals' Las Vegas).",
     `Channel: ${source}`,
     video && VIDEO_ID.test(video) ? `From video: https://youtu.be/${video}` : "",
     ref ? `Ref: ${ref}` : "",
@@ -99,7 +103,7 @@ export async function POST(req: Request) {
     phone: phone || undefined,
     type: "Registration",
     source,
-    tags: [summerlin ? SUMMERLIN_TAG : gated ? GATED_TAG : "Relocation Guide", source],
+    tags: [summerlin ? SUMMERLIN_TAG : gated ? GATED_TAG : investor ? INVESTOR_TAG : "Relocation Guide", source],
     message: note,
   });
 
@@ -107,7 +111,9 @@ export async function POST(req: Request) {
     ? await sendSummerlinEmail({ email, firstName })
     : gated
       ? await sendGatedEmail({ email, firstName })
-      : await sendGuideEmail({ email, firstName });
+      : investor
+        ? await sendInvestorEmail({ email, firstName })
+        : await sendGuideEmail({ email, firstName });
 
   return NextResponse.json({
     ok: true,
