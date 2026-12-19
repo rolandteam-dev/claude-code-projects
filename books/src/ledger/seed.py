@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ledger.categorize.rules_data import SEED_RULES
 from ledger.coa import CHART, CoaNode
 from ledger.models import Account, Entity, Rule, SourceAccount
+from ledger.roster import seed_roster
 
 ENTITY_CODE = "mike-s-roland-llc"
 LEGAL_NAME = "Mike S Roland LLC"
@@ -211,4 +212,5 @@ def seed(session: Session) -> Entity:
     seed_chart(session, entity.id)
     seed_sources(session, entity.id)
     seed_rules(session, entity.id)
+    seed_roster(session, entity.id)
     return entity

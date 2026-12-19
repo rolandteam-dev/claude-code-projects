@@ -287,3 +287,20 @@ class Variance(Base):
     target_cents: Mapped[int] = mapped_column(BigInteger)
     diff_cents: Mapped[int] = mapped_column(BigInteger)
     within_tolerance: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AgentRoster(Base):
+    __tablename__ = "agent_roster"
+    __table_args__ = (
+        UniqueConstraint("entity_id", "name", name="uq_agent_roster_name"),
+        CheckConstraint("segment IN ('core', 'soi')", name="ck_agent_roster_segment"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    aliases: Mapped[str] = mapped_column(Text, default="")
+    segment: Mapped[str] = mapped_column(String(16))  # core or soi
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    historical: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
