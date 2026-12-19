@@ -77,7 +77,7 @@ function homeownerOrigin(homeownerHost: string): string | null {
 const GUIDE_ROOT = "/guide";
 
 /** Per-video topic guides, served as-is on the guide host (path = the page). */
-const GUIDE_TOPIC_ROOTS = ["/summerlin", "/gated-communities", "/investing"];
+const GUIDE_TOPIC_ROOTS = ["/summerlin", "/gated-communities", "/investing", "/boulder-city"];
 
 /**
  * The new-construction rebate landing page (linked from the new-construction

@@ -28,7 +28,7 @@ export function GuideForm({
   openNote = "Both guides open on the next page. No waiting for an email.",
 }: {
   /** Which offer this form is for. Omit for the relocation guides. */
-  guide?: "summerlin" | "gated" | "investor";
+  guide?: "summerlin" | "gated" | "investor" | "boulder";
   submitLabel?: string;
   openNote?: string;
 } = {}) {
@@ -54,7 +54,9 @@ export function GuideForm({
         ? "/gated-communities"
         : guide === "investor"
           ? "/investing"
-          : atRoot
+          : guide === "boulder"
+            ? "/boulder-city"
+            : atRoot
             ? ""
             : "/guide";
   const thankYouHref = `${thankYouBase}/thank-you${firstWord ? `?first=${encodeURIComponent(firstWord)}` : ""}`;
