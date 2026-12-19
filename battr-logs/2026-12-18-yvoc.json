@@ -1,0 +1,5320 @@
+{
+  "runId": "2026-12-18-yvoc",
+  "timestamp": "2026-12-19T03:14:01.021Z",
+  "dry": false,
+  "sweeps": [
+    {
+      "personId": 63639,
+      "name": "Ralph Eastwood",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 348,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 63298,
+      "name": "Keoin Williams",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 340,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 82166,
+      "name": "John Phillips",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 303,
+      "source": "zbuyer.com",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 80809,
+      "name": "John Gemar",
+      "previousOwner": "Nicole Miller",
+      "fromUserId": 77,
+      "fromUserName": "Nicole Miller",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 301,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 82346,
+      "name": "Ron Cameron",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 300,
+      "source": "Steve Hawks",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 89899,
+      "name": "Kathy Atkins",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 269,
+      "source": "Zillow",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 88020,
+      "name": "Jackie Luong",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 231,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 88036,
+      "name": "Novica Ovuka",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 231,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 88084,
+      "name": "Alex Urrutia",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 231,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 84423,
+      "name": "Dolce Isaac",
+      "previousOwner": "Liza Rivera",
+      "fromUserId": 79,
+      "fromUserName": "Liza Rivera",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 146,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 95981,
+      "name": "Inez Evans",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 144,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 72179,
+      "name": "Irene Luna",
+      "previousOwner": "Nicole Miller",
+      "fromUserId": 77,
+      "fromUserName": "Nicole Miller",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 172,
+      "source": "Steve Hawks",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 99317,
+      "name": "Bravel Burns",
+      "previousOwner": "Liza Rivera",
+      "fromUserId": 79,
+      "fromUserName": "Liza Rivera",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 92,
+      "source": "zbuyer.com",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 99838,
+      "name": "Katherine Krucker",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 88,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 99312,
+      "name": "Ivette Cisneros",
+      "previousOwner": "Liza Rivera",
+      "fromUserId": 79,
+      "fromUserName": "Liza Rivera",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 78,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 101163,
+      "name": "Alberta",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 73,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 100511,
+      "name": "Greg Ryan",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 71,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 100970,
+      "name": "Domingo Bantolino",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 71,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 43933,
+      "name": "Maria Masongsong Chacon",
+      "previousOwner": "Anthony Ma",
+      "fromUserId": 110,
+      "fromUserName": "Anthony Ma",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 72,
+      "source": "Real Geeks",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 100912,
+      "name": "Mark Lykam",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 60,
+      "source": "ISA Transfer",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 86612,
+      "name": "Guadalupe Gutierrez",
+      "previousOwner": "Lynda Hwang",
+      "fromUserId": 89,
+      "fromUserName": "Lynda Hwang",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 144,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 71425,
+      "name": "Nick",
+      "previousOwner": "Nicole Miller",
+      "fromUserId": 77,
+      "fromUserName": "Nicole Miller",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 141,
+      "source": "CallAction  > Riders",
+      "atRiskSince": "2026-11-25"
+    },
+    {
+      "personId": 101502,
+      "name": "Cindy RPG",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 52,
+      "source": "ISA Transfer",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 80314,
+      "name": "Alexander Salib",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 50,
+      "source": "ISA Transfer",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 100516,
+      "name": "Ken",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 60,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 72242,
+      "name": "Jermaine Savanna",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 48,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 74665,
+      "name": "Jason Hunter",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 45,
+      "source": "ISA Transfer",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 99903,
+      "name": "Anthony M Abraham",
+      "previousOwner": "Adin Roland",
+      "fromUserId": 32,
+      "fromUserName": "Adin Roland",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 50,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-11-26"
+    },
+    {
+      "personId": 88164,
+      "name": "María Casiano",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 44,
+      "source": "ISA Transfer",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 41585,
+      "name": "Jena Tolemeino",
+      "previousOwner": "Quetza Adame",
+      "fromUserId": 95,
+      "fromUserName": "Quetza Adame",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 38,
+      "source": "ISA Transfer",
+      "atRiskSince": "2026-12-12"
+    },
+    {
+      "personId": 82706,
+      "name": "Monica C. Whiteside",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 440,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 38790,
+      "name": "Dave Babers",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 347,
+      "source": "Zillow.com",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 39843,
+      "name": "Frances Loenneker",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 346,
+      "source": "Zillowpropertypreapproval",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 85929,
+      "name": "Adam Turek",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 231,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 86043,
+      "name": "Alex Urrea",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 231,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 73532,
+      "name": "Teresa Friesell",
+      "previousOwner": "Angel Angelov",
+      "fromUserId": 81,
+      "fromUserName": "Angel Angelov",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 230,
+      "source": "zbuyer.com",
+      "atRiskSince": "2026-05-02",
+      "soiSweep": true
+    },
+    {
+      "personId": 96094,
+      "name": "Jane",
+      "previousOwner": "Lynda Hwang",
+      "fromUserId": 89,
+      "fromUserName": "Lynda Hwang",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 227,
+      "source": "Ylopo",
+      "atRiskSince": "2026-05-15",
+      "soiSweep": true
+    },
+    {
+      "personId": 98506,
+      "name": "Alfredo Corral",
+      "previousOwner": "Liza Rivera",
+      "fromUserId": 79,
+      "fromUserName": "Liza Rivera",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 176,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 71010,
+      "name": "Jerome Pollard",
+      "previousOwner": "Karen Lakes",
+      "fromUserId": 94,
+      "fromUserName": "Karen Lakes",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 142,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 71291,
+      "name": "Stephanie Bennett",
+      "previousOwner": "Karen Lakes",
+      "fromUserId": 94,
+      "fromUserName": "Karen Lakes",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 134,
+      "source": "zbuyer.com",
+      "atRiskSince": "2026-12-12",
+      "soiSweep": true
+    },
+    {
+      "personId": 96779,
+      "name": "Maria Salas",
+      "previousOwner": "Nicole Miller",
+      "fromUserId": 77,
+      "fromUserName": "Nicole Miller",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 121,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-13",
+      "soiSweep": true
+    },
+    {
+      "personId": 100820,
+      "name": "Rebecca Sharek",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 104,
+      "source": "Homes.com",
+      "atRiskSince": "2026-12-13",
+      "soiSweep": true
+    },
+    {
+      "personId": 101078,
+      "name": "Cindy Billeri Scala",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 96,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-13",
+      "soiSweep": true
+    },
+    {
+      "personId": 83489,
+      "name": "Jeffery Orr",
+      "previousOwner": "Kate Frihse",
+      "fromUserId": 48,
+      "fromUserName": "Kate Frihse",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 80,
+      "source": "my +plus leads",
+      "atRiskSince": "2026-12-13",
+      "soiSweep": true
+    },
+    {
+      "personId": 82764,
+      "name": "Vivian Garcia",
+      "previousOwner": "Nicole Miller",
+      "fromUserId": 77,
+      "fromUserName": "Nicole Miller",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 79,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-13",
+      "soiSweep": true
+    },
+    {
+      "personId": 99985,
+      "name": "Ryan Medina",
+      "previousOwner": "Nicole Miller",
+      "fromUserId": 77,
+      "fromUserName": "Nicole Miller",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 49,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-14",
+      "soiSweep": true
+    },
+    {
+      "personId": 96041,
+      "name": "Elize Larsen",
+      "previousOwner": "Nicole Miller",
+      "fromUserId": 77,
+      "fromUserName": "Nicole Miller",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 36,
+      "source": "Zillow Preferred",
+      "atRiskSince": "2026-12-14",
+      "soiSweep": true
+    }
+  ],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 63218,
+      "name": "Frank Gonzalez",
+      "owner": "Anthony Ma",
+      "source": "Zillow Preferred",
+      "noteId": 1511831,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 85111,
+      "name": "Delmar G Simpson",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1511832,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 85624,
+      "name": "Shannon Sweatt",
+      "owner": "Kenny Chung",
+      "source": "HomeLight",
+      "noteId": 1511833,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100981,
+      "name": "Tim Conzachi",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511834,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101939,
+      "name": "Unknown",
+      "owner": "Patty Cierley",
+      "source": "YouTube",
+      "noteId": 1511835,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 52814,
+      "name": "Guiyue Song",
+      "owner": "Anthony Ma",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511836,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100933,
+      "name": "Rob Schmidt",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1511837,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101641,
+      "name": "Teresa Branson",
+      "owner": "Martine Goldberg",
+      "source": "Zillow Preferred",
+      "noteId": 1511838,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 85094,
+      "name": "Gerardo Huerta",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1511839,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 86547,
+      "name": "Matthew Caruso",
+      "owner": "Eric Graham",
+      "source": "Zillow Preferred",
+      "noteId": 1511840,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 86630,
+      "name": "Mora Kay",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1511841,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 29789,
+      "name": "Amber Acio",
+      "owner": "Liza Rivera",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511842,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 29882,
+      "name": "Anna Sloan",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511843,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 30316,
+      "name": "Charles Smith Sr",
+      "owner": "Liza Rivera",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511844,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 30600,
+      "name": "David B Garcia",
+      "owner": "Lynda Hwang",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511845,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 30678,
+      "name": "Dennis Redulla",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511846,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 30679,
+      "name": "Dennis Magbutay",
+      "owner": "Angel Angelov",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511847,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 30868,
+      "name": "Ellen Weir",
+      "owner": "Lynda Hwang",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511848,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 31624,
+      "name": "John Macmuffin",
+      "owner": "Liza Rivera",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511849,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 31629,
+      "name": "John",
+      "owner": "Liza Rivera",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511850,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 31687,
+      "name": "Jose Figueroa",
+      "owner": "Lynda Hwang",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511851,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 31742,
+      "name": "Joyce Jeffries",
+      "owner": "Angel Angelov",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511852,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 32045,
+      "name": "Ladona Buirch",
+      "owner": "Liza Rivera",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511853,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 32156,
+      "name": "Leslie A Russell",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511854,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 32542,
+      "name": "Marylou Rothenbuehler",
+      "owner": "Lynda Hwang",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511855,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 32774,
+      "name": "Myra Sasaki",
+      "owner": "Liza Rivera",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511856,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 32886,
+      "name": "Novelette Lemke",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511857,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 33068,
+      "name": "Rachel Velasquez",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511858,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 33130,
+      "name": "Reggie Padilla",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511859,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 33310,
+      "name": "Roy Barragan",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511860,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 33811,
+      "name": "Toni Butler",
+      "owner": "Nicole Miller",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511861,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 33940,
+      "name": "Waylen Fu",
+      "owner": "Lynda Hwang",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511862,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 34222,
+      "name": "Casidy Tarango",
+      "owner": "Liza Rivera",
+      "source": "Facebook",
+      "noteId": 1511863,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 34381,
+      "name": "Edward Torres",
+      "owner": "Liza Rivera",
+      "source": "Google PPC",
+      "noteId": 1511864,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 35020,
+      "name": "Norma Torres-rios",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511865,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 35165,
+      "name": "Sam Gartner",
+      "owner": "Angel Angelov",
+      "source": "Facebook",
+      "noteId": 1511866,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 35239,
+      "name": "Tullio Pandullo",
+      "owner": "Angel Angelov",
+      "source": "Zillow Preferred",
+      "noteId": 1511867,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 35372,
+      "name": "Yanyong Manoonpol",
+      "owner": "Angel Angelov",
+      "source": "Google PPC",
+      "noteId": 1511868,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 35439,
+      "name": "Sergio Mendez",
+      "owner": "Angel Angelov",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511869,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 35493,
+      "name": "Daniel Leidholt",
+      "owner": "Angel Angelov",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511870,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 36145,
+      "name": "Aubrey Ries",
+      "owner": "Nicole Miller",
+      "source": "Google PPC",
+      "noteId": 1511871,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 36656,
+      "name": "Amor Matias",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511872,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 36694,
+      "name": "Anastasia",
+      "owner": "Angel Angelov",
+      "source": "Sierra",
+      "noteId": 1511873,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 36714,
+      "name": "Andrea Allen",
+      "owner": "Liza Rivera",
+      "source": "Charles Power",
+      "noteId": 1511874,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 36967,
+      "name": "Antoine Hines",
+      "owner": "Liza Rivera",
+      "source": "Realtor.com",
+      "noteId": 1511875,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 37563,
+      "name": "Brenda Martinez",
+      "owner": "Liza Rivera",
+      "source": "Real Geeks",
+      "noteId": 1511876,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 38040,
+      "name": "Charles Glenn Snyder",
+      "owner": "Angel Angelov",
+      "source": "Realtor.com",
+      "noteId": 1511877,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 38094,
+      "name": "Chauncey Smith",
+      "owner": "Kate Frihse",
+      "source": "Sierra",
+      "noteId": 1511878,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 38309,
+      "name": "Chrystal Soto",
+      "owner": "Angel Angelov",
+      "source": "Facebook",
+      "noteId": 1511879,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 38347,
+      "name": "Cynthia Agui-sal",
+      "owner": "Nicole Miller",
+      "source": "Realtor.com",
+      "noteId": 1511880,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 39120,
+      "name": "Diana Brown",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511881,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 39482,
+      "name": "Dr. Kirk Ford",
+      "owner": "Karen Lakes",
+      "source": "Direct Traffic",
+      "noteId": 1511882,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 39734,
+      "name": "Evalynn",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511883,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 39871,
+      "name": "Frank Sweet",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511884,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 39905,
+      "name": "Fredy Sosa",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1511885,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 40613,
+      "name": "Gina Giambone",
+      "owner": "Angel Angelov",
+      "source": "Real Geeks",
+      "noteId": 1511886,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 40711,
+      "name": "Greg Anderson",
+      "owner": "Lynda Hwang",
+      "source": "Google PPC",
+      "noteId": 1511887,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 41160,
+      "name": "Jacqueline Muka",
+      "owner": "Liza Rivera",
+      "source": "Google Lsa",
+      "noteId": 1511888,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 41525,
+      "name": "Jeanette E Franklin",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511889,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 41928,
+      "name": "Joe Lopez",
+      "owner": "Liza Rivera",
+      "source": "Google PPC",
+      "noteId": 1511890,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 42150,
+      "name": "Jordan Whitten",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511891,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 43140,
+      "name": "Kyonghee Kay Seo",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1511892,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 43400,
+      "name": "Lester Vidaure",
+      "owner": "Kate Frihse",
+      "source": "Upnest",
+      "noteId": 1511893,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 43495,
+      "name": "Lindusia Schilling",
+      "owner": "Liza Rivera",
+      "source": "Zillow Preferred",
+      "noteId": 1511894,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 43504,
+      "name": "Lisa Arellanes",
+      "owner": "Angel Angelov",
+      "source": "Google PPC",
+      "noteId": 1511895,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 44110,
+      "name": "Mark Fanaro",
+      "owner": "Angel Angelov",
+      "source": "Google PPC",
+      "noteId": 1511896,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 44248,
+      "name": "Mary Stevens",
+      "owner": "Angel Angelov",
+      "source": "Ylopo",
+      "noteId": 1511897,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 44270,
+      "name": "Maryann Rebello",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511898,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 44784,
+      "name": "Miriam Moran",
+      "owner": "Liza Rivera",
+      "source": "Zillow",
+      "noteId": 1511899,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 44864,
+      "name": "Moon Rhee",
+      "owner": "Angel Angelov",
+      "source": "Zillow.com",
+      "noteId": 1511900,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 46092,
+      "name": "Rashida Jackson",
+      "owner": "Liza Rivera",
+      "source": "Realtor.com",
+      "noteId": 1511901,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 46160,
+      "name": "Rebecca Brigandi",
+      "owner": "Lynda Hwang",
+      "source": "Sierra",
+      "noteId": 1511902,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 46331,
+      "name": "Rikki Hevrin",
+      "owner": "Liza Rivera",
+      "source": "Realtor.com",
+      "noteId": 1511903,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 46561,
+      "name": "Ron Dean",
+      "owner": "Angel Angelov",
+      "source": "Google PPC",
+      "noteId": 1511904,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 46858,
+      "name": "Sandra Roa",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511905,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 46910,
+      "name": "Sarah Wells",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511906,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 47459,
+      "name": "Steve Marts",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511907,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 47573,
+      "name": "Susie C",
+      "owner": "Lynda Hwang",
+      "source": "Google PPC",
+      "noteId": 1511908,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48338,
+      "name": "Victor",
+      "owner": "Nicole Miller",
+      "source": "Sierra",
+      "noteId": 1511909,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48341,
+      "name": "Victor",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511910,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48454,
+      "name": "Wendell Searcy",
+      "owner": "Nicole Miller",
+      "source": "Sierra",
+      "noteId": 1511911,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48511,
+      "name": "William Hooper",
+      "owner": "Kate Frihse",
+      "source": "Sierra",
+      "noteId": 1511912,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48639,
+      "name": "Yug Tikeya",
+      "owner": "Angel Angelov",
+      "source": "Kyle Nicholas McCray Referral",
+      "noteId": 1511913,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48663,
+      "name": "Yvonne Van Gaasbeck",
+      "owner": "Lynda Hwang",
+      "source": "Real Geeks",
+      "noteId": 1511914,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48670,
+      "name": "Zach Fontana",
+      "owner": "Angel Angelov",
+      "source": "Usdaloans.com",
+      "noteId": 1511915,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48674,
+      "name": "Zachary Allred",
+      "owner": "Angel Angelov",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511916,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 48889,
+      "name": "Alba",
+      "owner": "Liza Rivera",
+      "source": "Zillow.com",
+      "noteId": 1511917,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 49467,
+      "name": "Anthony Chanice",
+      "owner": "Angel Angelov",
+      "source": "Quali",
+      "noteId": 1511918,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 49611,
+      "name": "Asim Cengaver",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1511919,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 49805,
+      "name": "Beverly Brann",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511920,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50023,
+      "name": "Brian Cunningham",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511921,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50063,
+      "name": "Brianna Wychunas",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511922,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50137,
+      "name": "Brytani Turner",
+      "owner": "Kate Frihse",
+      "source": "Google PPC",
+      "noteId": 1511923,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50483,
+      "name": "Cheryl Hutcherson",
+      "owner": "Nicole Miller",
+      "source": "Google PPC",
+      "noteId": 1511924,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50495,
+      "name": "Cheryl Rude",
+      "owner": "Angel Angelov",
+      "source": "Zillow.com",
+      "noteId": 1511925,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50645,
+      "name": "Cindi Hatton Yardley",
+      "owner": "Liza Rivera",
+      "source": "Google PPC",
+      "noteId": 1511926,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50875,
+      "name": "Cynthia Murphy",
+      "owner": "Lynda Hwang",
+      "source": "Bing PPC",
+      "noteId": 1511927,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 50955,
+      "name": "Danella Jackson",
+      "owner": "Lynda Hwang",
+      "source": "Google PPC",
+      "noteId": 1511928,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 51229,
+      "name": "Dean Batara",
+      "owner": "Angel Angelov",
+      "source": "Zillow.com",
+      "noteId": 1511929,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 51508,
+      "name": "Digambar Mishra",
+      "owner": "Liza Rivera",
+      "source": "Direct Traffic",
+      "noteId": 1511930,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 51914,
+      "name": "Enrique Martinez",
+      "owner": "Liza Rivera",
+      "source": "zBuyer",
+      "noteId": 1511931,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 52133,
+      "name": "Fernando Bettencourt",
+      "owner": "Angel Angelov",
+      "source": "Google PPC",
+      "noteId": 1511932,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 52849,
+      "name": "Hans ***",
+      "owner": "Liza Rivera",
+      "source": "Trulia.com",
+      "noteId": 1511933,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 53419,
+      "name": "Jasmine Jenkins",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511934,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 53456,
+      "name": "Jateri Willis",
+      "owner": "Nicole Miller",
+      "source": "PPC",
+      "noteId": 1511935,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 53951,
+      "name": "Joe Barnes",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1511936,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 53961,
+      "name": "Joel Quidilla",
+      "owner": "Liza Rivera",
+      "source": "Google PPC",
+      "noteId": 1511937,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 54335,
+      "name": "Juan Regala",
+      "owner": "Lynda Hwang",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511938,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 54404,
+      "name": "Julie Price",
+      "owner": "Liza Rivera",
+      "source": "Redfin",
+      "noteId": 1511939,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 54610,
+      "name": "Kathryn McBrayer",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511940,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 55047,
+      "name": "Kym",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511941,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 55454,
+      "name": "Liz Coleman",
+      "owner": "Liza Rivera",
+      "source": "Bing PPC",
+      "noteId": 1511942,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 55548,
+      "name": "Lucia Shield",
+      "owner": "Angel Angelov",
+      "source": "Quali",
+      "noteId": 1511943,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 55774,
+      "name": "Marguerita Speed",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511944,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 56198,
+      "name": "Mckenzie Manzanares",
+      "owner": "Liza Rivera",
+      "source": "Google PPC",
+      "noteId": 1511945,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 56512,
+      "name": "Mike Wexler",
+      "owner": "Kate Frihse",
+      "source": "Google PPC",
+      "noteId": 1511946,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 56789,
+      "name": "Nestor",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511947,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 56834,
+      "name": "Nick Hodge",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511948,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 56855,
+      "name": "Nicole Richmond",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511949,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 56863,
+      "name": "Nicole Chavez",
+      "owner": "Nicole Miller",
+      "source": "Sierra",
+      "noteId": 1511950,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 57606,
+      "name": "Olga Ivanova",
+      "owner": "Lynda Hwang",
+      "source": "Zillow.com",
+      "noteId": 1511951,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 57948,
+      "name": "Puya Matin",
+      "owner": "Tamyra Roberts",
+      "source": "Google PPC",
+      "noteId": 1511952,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 58134,
+      "name": "Regina Smith",
+      "owner": "Angel Angelov",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511953,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 58348,
+      "name": "Robert Rivero",
+      "owner": "Angel Angelov",
+      "source": "Upnest",
+      "noteId": 1511954,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 58927,
+      "name": "Sergio Perez",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511955,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59002,
+      "name": "Shaoli Xu",
+      "owner": "Liza Rivera",
+      "source": "Realtor.com",
+      "noteId": 1511956,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59129,
+      "name": "Shonae Jacobs",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511957,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59170,
+      "name": "Skyler Hinton",
+      "owner": "Nicole Miller",
+      "source": "Zillow.com",
+      "noteId": 1511958,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59538,
+      "name": "Tanika Johnson",
+      "owner": "Liza Rivera",
+      "source": "Google PPC",
+      "noteId": 1511959,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59590,
+      "name": "Taylor Geiser",
+      "owner": "Liza Rivera",
+      "source": "Google PPC",
+      "noteId": 1511960,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59636,
+      "name": "Teri Eberhardt",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511961,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59860,
+      "name": "Toni Gaddy",
+      "owner": "Angel Angelov",
+      "source": "Realtor.com",
+      "noteId": 1511962,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 59880,
+      "name": "Tony Nehring",
+      "owner": "Kate Frihse",
+      "source": "Jeffery Dragovich",
+      "noteId": 1511963,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 60143,
+      "name": "Vicky Fares",
+      "owner": "Liza Rivera",
+      "source": "Lexy Lead",
+      "noteId": 1511964,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 60476,
+      "name": "Zeki Magzal",
+      "owner": "Angel Angelov",
+      "source": "Google PPC",
+      "noteId": 1511965,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 60501,
+      "name": "Darrell Davis",
+      "owner": "Nicole Miller",
+      "source": "Direct Traffic",
+      "noteId": 1511966,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 60621,
+      "name": "Carlo Bruno",
+      "owner": "Angel Angelov",
+      "source": "API",
+      "noteId": 1511967,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 60696,
+      "name": "Victoria Lewis",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511968,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 60708,
+      "name": "Melat Beyene",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511969,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 61817,
+      "name": "Neil Surgenor",
+      "owner": "Kate Frihse",
+      "source": "Direct Traffic",
+      "noteId": 1511970,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 61955,
+      "name": "Chris Klosek",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511971,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62054,
+      "name": "Patricia Sanchez",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511972,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62310,
+      "name": "Janice Crooks",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511973,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62475,
+      "name": "Rebecca Clark",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511974,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62500,
+      "name": "Kimberly Duran",
+      "owner": "Nicole Miller",
+      "source": "Direct Traffic",
+      "noteId": 1511975,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62510,
+      "name": "Ofelia Gabrirl",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1511976,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62738,
+      "name": "Carlos Renteria",
+      "owner": "Angel Angelov",
+      "source": "Zillow Preferred",
+      "noteId": 1511977,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62855,
+      "name": "Dan Nomura",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511978,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62856,
+      "name": "Michael",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511979,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62858,
+      "name": "Andre Bautistas",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1511980,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62907,
+      "name": "Behzad",
+      "owner": "Karen Lakes",
+      "source": "Zillow Preferred",
+      "noteId": 1511981,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 62988,
+      "name": "Nathan T Brandon",
+      "owner": "Lynda Hwang",
+      "source": "Zillow Preferred",
+      "noteId": 1511982,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63270,
+      "name": "Ron Syvertson",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511983,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63412,
+      "name": "Christine Lynn Roy DiGirolamo",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511984,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63441,
+      "name": "Daniel Rendon",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511985,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63477,
+      "name": "Anaya",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511986,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63598,
+      "name": "Joann Lewis",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511987,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63694,
+      "name": "Kevin Cress",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511988,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63773,
+      "name": "Steve Moros",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1511989,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63901,
+      "name": "Nequon Keemp-High",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511990,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 63905,
+      "name": "Marlene Quiocho",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511991,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 64363,
+      "name": "Nestor",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1511992,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 64395,
+      "name": "Shannon Russell",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511993,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 64502,
+      "name": "Mikayla Evans",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1511994,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 64513,
+      "name": "Katie",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1511995,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65015,
+      "name": "Carol Ankum",
+      "owner": "Liza Rivera",
+      "source": "Zillow Preferred",
+      "noteId": 1511996,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65041,
+      "name": "Janell Gordon",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511997,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65048,
+      "name": "Domanisha Bell",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511998,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65144,
+      "name": "Albert Humphrey",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1511999,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65264,
+      "name": "Julio Duron",
+      "owner": "Nicole Miller",
+      "source": "Leadpops - Google Ads",
+      "noteId": 1512000,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65306,
+      "name": "Amy Dossi",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512001,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65432,
+      "name": "Donald P Foy",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512002,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65436,
+      "name": "Penny Miller",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512003,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65516,
+      "name": "Nathelda & Carol Jensen",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512004,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65534,
+      "name": "Luis Perez",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512005,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65675,
+      "name": "Tara S",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512006,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65783,
+      "name": "Rachel Castillo",
+      "owner": "Nicole Miller",
+      "source": "Direct Connect PPC",
+      "noteId": 1512007,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65869,
+      "name": "Jennifer Miller",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512008,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65871,
+      "name": "Jacqueline Talley",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512009,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65886,
+      "name": "Ariana Dani",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512010,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65924,
+      "name": "Felicia Boudreau",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512011,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 65975,
+      "name": "Peter Treska",
+      "owner": "Angel Angelov",
+      "source": "HomeLight",
+      "noteId": 1512012,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66032,
+      "name": "Daniel Quinones",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512013,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66133,
+      "name": "Frank Wittie",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512014,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66302,
+      "name": "Christopher Dewhurst",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512015,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66405,
+      "name": "Larry Balentine",
+      "owner": "Kate Frihse",
+      "source": "zbuyer.com",
+      "noteId": 1512016,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66700,
+      "name": "Corinne Ben Shimon",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512017,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66711,
+      "name": "Jack Bernard Rhodes",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512018,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66859,
+      "name": "Cesar Serna",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512019,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 66890,
+      "name": "Benard Steel",
+      "owner": "Karen Lakes",
+      "source": "zbuyer.com",
+      "noteId": 1512020,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68473,
+      "name": "Ismael Cano",
+      "owner": "Liza Rivera",
+      "source": "Zillow Preferred",
+      "noteId": 1512021,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68501,
+      "name": "Tiffany Day",
+      "owner": "Nicole Miller",
+      "source": "Direct Connect PPC",
+      "noteId": 1512022,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68568,
+      "name": "Gary S Watkins",
+      "owner": "Lynda Hwang",
+      "source": "Zillow Preferred",
+      "noteId": 1512023,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68584,
+      "name": "Sherryl Wengert",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512024,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68635,
+      "name": "Emani Coe",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512025,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68705,
+      "name": "Keith Johnson",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512026,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68765,
+      "name": "Nate Sutton",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512027,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68919,
+      "name": "Rafael Delgado Ruiz Esparza",
+      "owner": "Angel Angelov",
+      "source": "Leadpops - Rentvsbuy",
+      "noteId": 1512028,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 68988,
+      "name": "Kim Archambault",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512029,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69065,
+      "name": "John Mitteness",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512030,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69191,
+      "name": "Julian Buckner",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512031,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69204,
+      "name": "Stephanie Roane",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512032,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69312,
+      "name": "Margarita Correa",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512033,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69401,
+      "name": "George Lewis",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512034,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69533,
+      "name": "Joe Malone",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512035,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69551,
+      "name": "Tj Colbert",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512036,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69593,
+      "name": "Alex Escalate",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512037,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69711,
+      "name": "Ivonne",
+      "owner": "Lynda Hwang",
+      "source": "Zillow Preferred",
+      "noteId": 1512038,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69921,
+      "name": "David Thomson",
+      "owner": "Liza Rivera",
+      "source": "Zillow Preferred",
+      "noteId": 1512039,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 69948,
+      "name": "Barry Billings",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512040,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70016,
+      "name": "Rose Bear",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512041,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70042,
+      "name": "Eduardo Nicolas",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512042,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70054,
+      "name": "Antoinette Kainzrants",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512043,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70354,
+      "name": "Roger Soza",
+      "owner": "Karen Lakes",
+      "source": "Zillow Preferred",
+      "noteId": 1512044,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70390,
+      "name": "John Gray",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512045,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70403,
+      "name": "Marlene Gould",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512046,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70575,
+      "name": "Martin Nanez",
+      "owner": "Lynda Hwang",
+      "source": "Trulia",
+      "noteId": 1512047,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70709,
+      "name": "Avaline August",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512048,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70744,
+      "name": "Cindy Diaz",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512049,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70746,
+      "name": "Henry Fisher",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512050,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70831,
+      "name": "Alfredo Bueno",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512051,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 70832,
+      "name": "Leavon Smith",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512052,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 71123,
+      "name": "David Longoria",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512053,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 71388,
+      "name": "Merlande Millien",
+      "owner": "Liza Rivera",
+      "source": "Zillow Preferred",
+      "noteId": 1512054,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 71389,
+      "name": "Darlene Newcomb",
+      "owner": "Angel Angelov",
+      "source": "Zillow Preferred",
+      "noteId": 1512055,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 71610,
+      "name": "Anthony Golamis",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512056,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 71611,
+      "name": "Donald Leonard",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512057,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72278,
+      "name": "Marcelo Tapia",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512058,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72562,
+      "name": "Anna Riza Reyes Hutchins",
+      "owner": "Lynda Hwang",
+      "source": "Fidelity - Seller Leads",
+      "noteId": 1512059,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72691,
+      "name": "Oma Anderson",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512060,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72789,
+      "name": "Arthur Cormier",
+      "owner": "Angel Angelov",
+      "source": "HomeLight",
+      "noteId": 1512061,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72815,
+      "name": "Jennie Verrilli",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512062,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72825,
+      "name": "Mamie Jackson",
+      "owner": "Karen Lakes",
+      "source": "Zillow Preferred",
+      "noteId": 1512063,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72829,
+      "name": "Elizabeth Lanzaro",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512064,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 72835,
+      "name": "Vincent Brown",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512065,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 73429,
+      "name": "Patrick Branch",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512066,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 73437,
+      "name": "Cheryl James",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512067,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 73482,
+      "name": "Brenda Braam",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512068,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 73537,
+      "name": "Willie Blalark",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512069,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 73586,
+      "name": "Michael Monzo",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512070,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 73978,
+      "name": "Melanie Snively",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512071,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74129,
+      "name": "Michael Palm",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512072,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74134,
+      "name": "John Bullard",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512073,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74299,
+      "name": "Bernice & Michael",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512074,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74354,
+      "name": "Aneshia Taylor",
+      "owner": "Liza Rivera",
+      "source": "Zillow Preferred",
+      "noteId": 1512075,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74433,
+      "name": "Arch L Cardenas",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512076,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74438,
+      "name": "Arline Vercher",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512077,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74465,
+      "name": "Charlene Straub",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512078,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74495,
+      "name": "Jeff Jonczak",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512079,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74535,
+      "name": "Gavin Gonzado",
+      "owner": "Liza Rivera",
+      "source": "Zillow Preferred",
+      "noteId": 1512080,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74580,
+      "name": "Victoria Mancilla",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512081,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74625,
+      "name": "Rahmatulla Babe",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512082,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74627,
+      "name": "Karen Johnson",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512083,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74643,
+      "name": "Vicky Eckert",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512084,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 74659,
+      "name": "Letty Delgado",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512085,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79183,
+      "name": "Susan Stark",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512086,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79192,
+      "name": "Carol Foronda",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512087,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79207,
+      "name": "Maria Angela Carter",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512088,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79233,
+      "name": "Thomas Squillante",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512089,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79282,
+      "name": "Lula Little",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512090,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79325,
+      "name": "Scot Levine",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512091,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79495,
+      "name": "Martin Mackinnon",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512092,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79518,
+      "name": "Melba Milan",
+      "owner": "Liza Rivera",
+      "source": "Direct Call",
+      "noteId": 1512093,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79557,
+      "name": "Michele Casalicchio",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512094,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79981,
+      "name": "Doris Allington",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512095,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 79994,
+      "name": "John Stanko",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512096,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80038,
+      "name": "Steve Thomas",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512097,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80120,
+      "name": "Marlenth Ruiz",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512098,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80226,
+      "name": "Alma",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512099,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80237,
+      "name": "Ocie Creer",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512100,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80238,
+      "name": "Maureen Harrington",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512101,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80279,
+      "name": "Lourdes Diaz",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512102,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80322,
+      "name": "Michael Stuart",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512103,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80334,
+      "name": "Lavartis Hernandez",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512104,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80364,
+      "name": "Ashley Siri",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512105,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80380,
+      "name": "Teresita Sagadraca",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512106,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80463,
+      "name": "Michael Robert",
+      "owner": "Nicole Miller",
+      "source": "Branded Website",
+      "noteId": 1512107,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80476,
+      "name": "Mervyn Loughmiller",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512108,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 80738,
+      "name": "Osvel Frometa",
+      "owner": "Angel Angelov",
+      "source": "HomeLight",
+      "noteId": 1512109,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 81420,
+      "name": "Michael Scott",
+      "owner": "Nicole Miller",
+      "source": "zBuyer",
+      "noteId": 1512110,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 81480,
+      "name": "Raymond Garcia",
+      "owner": "Angel Angelov",
+      "source": "zBuyer",
+      "noteId": 1512111,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 81883,
+      "name": "Harry Rome",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512112,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 82266,
+      "name": "Nadia Ramirez Ochoa",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512113,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 82443,
+      "name": "Nancy Kitzenberg",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512114,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 82613,
+      "name": "Noah",
+      "owner": "Kate Frihse",
+      "source": "Zillow Preferred",
+      "noteId": 1512115,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 82686,
+      "name": "Jeanne Aker",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512116,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 82735,
+      "name": "Idalia Renteria",
+      "owner": "Lynda Hwang",
+      "source": "Zillow Preferred",
+      "noteId": 1512117,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 82746,
+      "name": "Yosef Cohen",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512118,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 83073,
+      "name": "Jm",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1512119,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 83244,
+      "name": "Pat Trinidad",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512120,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 83328,
+      "name": "Pisespong Patamasucon",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512121,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 83333,
+      "name": "Charles Duncan",
+      "owner": "Kate Frihse",
+      "source": "zbuyer.com",
+      "noteId": 1512122,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 83441,
+      "name": "David Benbassat",
+      "owner": "Karen Lakes",
+      "source": "my +plus leads",
+      "noteId": 1512123,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 84062,
+      "name": "Scott Mcclain",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512124,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 84371,
+      "name": "Sandro Fornasiero",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512125,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 84393,
+      "name": "Guoxian Li",
+      "owner": "Karen Lakes",
+      "source": "my +plus leads",
+      "noteId": 1512126,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 84455,
+      "name": "Patricia Balana",
+      "owner": "Lynda Hwang",
+      "source": "zbuyer.com",
+      "noteId": 1512127,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 84596,
+      "name": "Rosabel Camejo",
+      "owner": "Kate Frihse",
+      "source": "ISA Transfer",
+      "noteId": 1512128,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 84641,
+      "name": "Delbert Or Acacia King",
+      "owner": "Kate Frihse",
+      "source": "Zillow Preferred",
+      "noteId": 1512129,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 84873,
+      "name": "Michael Puhl",
+      "owner": "Nicole Miller",
+      "source": "my +plus leads",
+      "noteId": 1512130,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85018,
+      "name": "Derek Moroney",
+      "owner": "Nicole Miller",
+      "source": "my +plus leads",
+      "noteId": 1512131,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85106,
+      "name": "Kenneth Rizo",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512132,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85107,
+      "name": "Marty Vidal",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512133,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85434,
+      "name": "Steven Goldstein",
+      "owner": "Nicole Miller",
+      "source": "Listing Sign Call",
+      "noteId": 1512134,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85455,
+      "name": "Cynthia Ford",
+      "owner": "Angel Angelov",
+      "source": "HomeLight",
+      "noteId": 1512135,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85460,
+      "name": "Suzan Helmer",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512136,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85466,
+      "name": "Cynthia L  Stinson",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512137,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85505,
+      "name": "Jesse",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512138,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85517,
+      "name": "George Paz",
+      "owner": "Nicole Miller",
+      "source": "HomeLight",
+      "noteId": 1512139,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85637,
+      "name": "Jessica Martinez",
+      "owner": "Liza Rivera",
+      "source": "HomeLight",
+      "noteId": 1512140,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85645,
+      "name": "Jenifer Quiroz",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512141,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85650,
+      "name": "Kleyn Jose Villa",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512142,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85665,
+      "name": "Roland Gray",
+      "owner": "Angel Angelov",
+      "source": "zbuyer.com",
+      "noteId": 1512143,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85694,
+      "name": "Raymond Enriquez",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512144,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85919,
+      "name": "Esmeralda Sanchez",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512145,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85965,
+      "name": "Victory Hale",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512146,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85988,
+      "name": "Christopher Ibrahim",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512147,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 85994,
+      "name": "Shauneese Webb",
+      "owner": "Lynda Hwang",
+      "source": "Zillow Preferred",
+      "noteId": 1512148,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86039,
+      "name": "Obie",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512149,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86132,
+      "name": "Andrew Ramos",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512150,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86149,
+      "name": "Core Upshaw",
+      "owner": "Angel Angelov",
+      "source": "Ylopo",
+      "noteId": 1512151,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86150,
+      "name": "Michael Tyrrell",
+      "owner": "Angel Angelov",
+      "source": "Ylopo",
+      "noteId": 1512152,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86167,
+      "name": "Kym Coffee",
+      "owner": "Angel Angelov",
+      "source": "Ylopo",
+      "noteId": 1512153,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86168,
+      "name": "Obdulia",
+      "owner": "Angel Angelov",
+      "source": "Ylopo",
+      "noteId": 1512154,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86201,
+      "name": "Ein",
+      "owner": "Angel Angelov",
+      "source": "Ylopo",
+      "noteId": 1512155,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86596,
+      "name": "Amanda C Doyle",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512156,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86598,
+      "name": "Amarjeet Singh Johal",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512157,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 86649,
+      "name": "Lillie Thomas",
+      "owner": "Angel Angelov",
+      "source": "HomeLight",
+      "noteId": 1512158,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88041,
+      "name": "Karen Xiu",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512159,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88113,
+      "name": "Anthony Pezzino",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512160,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88217,
+      "name": "Marilyn Hamilton",
+      "owner": "Lynda Hwang",
+      "source": "zbuyer.com",
+      "noteId": 1512161,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88227,
+      "name": "Lajoie Coleman",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512162,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88659,
+      "name": "No name",
+      "owner": "Lynda Hwang",
+      "source": "CallAction  > Riders",
+      "noteId": 1512163,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88677,
+      "name": "Jina Cho",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512164,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88749,
+      "name": "Patrick",
+      "owner": "Lynda Hwang",
+      "source": "CallAction  > Riders",
+      "noteId": 1512165,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 88777,
+      "name": "Aime Delgado",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512166,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89035,
+      "name": "Ariel",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512167,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89088,
+      "name": "Linda",
+      "owner": "Kate Frihse",
+      "source": "Ylopo",
+      "noteId": 1512168,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89294,
+      "name": "Kathy",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512169,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89542,
+      "name": "Michael Morales",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512170,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89748,
+      "name": "Tashawn Zamora",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512171,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89761,
+      "name": "Mike",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512172,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89764,
+      "name": "Reyna Morales",
+      "owner": "Lynda Hwang",
+      "source": "Facebook",
+      "noteId": 1512173,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89891,
+      "name": "Brittny Sims",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512174,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89898,
+      "name": "Nakia O'Neal",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512175,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 89989,
+      "name": "Jessica & Gabriel Padrutt",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512176,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 95278,
+      "name": "Eduardo Gonzalez",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512177,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 96030,
+      "name": "Stephanie Orellana",
+      "owner": "Karen Lakes",
+      "source": "Citywide Long Form",
+      "noteId": 1512178,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 96053,
+      "name": "Norma Sorelle",
+      "owner": "Lynda Hwang",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512179,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 96108,
+      "name": "Kim Calvey",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512180,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 96827,
+      "name": "Thomas Zavoianu",
+      "owner": "Tamyra Roberts",
+      "source": "Citywide Long Form",
+      "noteId": 1512181,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 97127,
+      "name": "Annel Amaya",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512182,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 97159,
+      "name": "Yolanda Hankins",
+      "owner": "Karen Lakes",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512183,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 97969,
+      "name": "Shane Siebert",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512184,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 98183,
+      "name": "Mat T",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512185,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 98263,
+      "name": "Sandra Prince",
+      "owner": "Nicole Miller",
+      "source": "Ylopo",
+      "noteId": 1512186,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 98326,
+      "name": "Michael Archundia",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512187,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 98327,
+      "name": "Brittney Mendoza",
+      "owner": "Lynda Hwang",
+      "source": "Zillow Preferred",
+      "noteId": 1512188,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 98458,
+      "name": "Sylvia Rivas",
+      "owner": "Karen Lakes",
+      "source": "Ylopo",
+      "noteId": 1512189,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 98516,
+      "name": "Sandra Armendariz-Beltran",
+      "owner": "Karen Lakes",
+      "source": "Citywide Long Form",
+      "noteId": 1512190,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 98545,
+      "name": "Karina Lopez",
+      "owner": "Lynda Hwang",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512191,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99300,
+      "name": "Sue Crawford",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512192,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99305,
+      "name": "Ronald Realmuto",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512193,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99313,
+      "name": "Wendy Keith",
+      "owner": "Karen Lakes",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512194,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99325,
+      "name": "Lora Ashley",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512195,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99370,
+      "name": "Janae Kelly",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1512196,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99485,
+      "name": "Wesley Greene",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512197,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99518,
+      "name": "Megan Massino",
+      "owner": "Liza Rivera",
+      "source": "Citywide Long Form",
+      "noteId": 1512198,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99524,
+      "name": "Connie Lee Kastelic Gordish",
+      "owner": "Liza Rivera",
+      "source": "Ylopo",
+      "noteId": 1512199,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99564,
+      "name": "Henry Torrez",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512200,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99764,
+      "name": "Marylee Cassell-Quinto",
+      "owner": "Lynda Hwang",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512201,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99788,
+      "name": "Sueann Sanders",
+      "owner": "Nicole Miller",
+      "source": "zbuyer.com",
+      "noteId": 1512202,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99816,
+      "name": "Jack Crotsley",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512203,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99824,
+      "name": "Marie Tabet",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512204,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99853,
+      "name": "Johnny Alger",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512205,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99855,
+      "name": "Datus Gilbert",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512206,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99882,
+      "name": "Alex Delle",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512207,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99886,
+      "name": "Jake Fitcher",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512208,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 99937,
+      "name": "Steven Clementino",
+      "owner": "Lynda Hwang",
+      "source": "Citywide Long Form",
+      "noteId": 1512209,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100008,
+      "name": "Paul Freiburger",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512210,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100089,
+      "name": "Bruce Holbert",
+      "owner": "Tamyra Roberts",
+      "source": "Ylopo",
+      "noteId": 1512211,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100189,
+      "name": "William Murray",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512212,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100199,
+      "name": "Kristian",
+      "owner": "Lynda Hwang",
+      "source": "Ylopo",
+      "noteId": 1512213,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100246,
+      "name": "Carol Bronson",
+      "owner": "Karen Lakes",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512214,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100277,
+      "name": "Barbara Rojas",
+      "owner": "Nicole Miller",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512215,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100345,
+      "name": "Oscar Olds",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512216,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100354,
+      "name": "Luis Lopez",
+      "owner": "Karen Lakes",
+      "source": "Citywide Long Form",
+      "noteId": 1512217,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100401,
+      "name": "Skull Bone",
+      "owner": "Liza Rivera",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512218,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100406,
+      "name": "Katrina Haslett",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512219,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100485,
+      "name": "Ed Princer",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512220,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100553,
+      "name": "Erin Garcia",
+      "owner": "Lynda Hwang",
+      "source": "TheRolandTeam.com",
+      "noteId": 1512221,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100623,
+      "name": "Roger Drake",
+      "owner": "Liza Rivera",
+      "source": "zbuyer.com",
+      "noteId": 1512222,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100775,
+      "name": "Damon Cook",
+      "owner": "Liza Rivera",
+      "source": "Citywide Long Form",
+      "noteId": 1512223,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100868,
+      "name": "Johney Adam",
+      "owner": "Kate Frihse",
+      "source": "zbuyer.com",
+      "noteId": 1512224,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    },
+    {
+      "personId": 100944,
+      "name": "Adrian",
+      "owner": "Kate Frihse",
+      "source": "zbuyer.com",
+      "noteId": 1512225,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "soiKind": "no-timeframe"
+    }
+  ]
+}
