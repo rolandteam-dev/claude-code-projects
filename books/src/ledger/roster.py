@@ -6,9 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ledger.errors import BooksError
-from ledger.models import AgentRoster
+from ledger.models import AgentRoster, Entity
 
 SEGMENTS = frozenset({"core", "soi"})
+ENTITY_CODE = "mike-s-roland-llc"
 
 # Confirmed Follow Up Boss roster for mike-s-roland-llc. Unconfirmed names and
 # ops/non-agent accounts are intentionally omitted so Mike can assign them later.
@@ -25,6 +26,7 @@ CONFIRMED_ROSTER: list[dict] = [
     {"name": "Quetza Adame", "segment": "core"},
     {"name": "Anthony Ma", "segment": "core"},
     {"name": "Shantele Marcum", "segment": "core"},
+    {"name": "Tatiana Davies", "segment": "core"},
     {"name": "Kate Frihse", "segment": "soi"},
     {"name": "Nicole Miller", "segment": "soi"},
     {"name": "Liza Rivera", "segment": "soi"},
@@ -34,17 +36,13 @@ CONFIRMED_ROSTER: list[dict] = [
     {"name": "Karen Lakes", "segment": "soi"},
     {"name": "Tamika Rutledge", "segment": "soi"},
     {"name": "Tamyra Roberts", "segment": "soi"},
-    {
-        "name": "Jamie Zahorobsky",
-        "segment": "soi",
-        "active": False,
-        "historical": True,
-        "note": "Inactive/historical SOI",
-    },
 ]
 
 # Left unseeded until Mike confirms Core vs SOI.
-UNCONFIRMED_AGENTS = ("Tatiana Davies", "Fred Ocon", "Tyler Malkou")
+UNCONFIRMED_AGENTS = ("Fred Ocon", "Tyler Malkou")
+
+# Drop leftover rows from the first roster seed so production cleans up on boot.
+SEED_REMOVALS = ("Jamie Zahorobsky", "Fred Ocon")
 
 # Ops and non-agent accounts. Never seed these as Core or SOI.
 NON_AGENT_NAMES = (
@@ -167,12 +165,21 @@ def upsert_agent(
 
 def seed_roster(session: Session, entity_id: int) -> None:
     """Insert confirmed agents that are missing. Never overwrite a UI edit."""
-    existing = {
-        normalize_name(row.name): row
-        for row in session.scalars(
-            select(AgentRoster).where(AgentRoster.entity_id == entity_id)
-        )
-    }
+    entity = session.get(Entity, entity_id)
+    rows = list(
+        session.scalars(select(AgentRoster).where(AgentRoster.entity_id == entity_id))
+    )
+    if entity is not None and entity.code == ENTITY_CODE:
+        removals = {normalize_name(name) for name in SEED_REMOVALS}
+        kept: list[AgentRoster] = []
+        for row in rows:
+            if normalize_name(row.name) in removals:
+                session.delete(row)
+            else:
+                kept.append(row)
+        rows = kept
+        session.flush()
+    existing = {normalize_name(row.name): row for row in rows}
     blocked = {normalize_name(name) for name in UNCONFIRMED_AGENTS + NON_AGENT_NAMES}
     for spec in CONFIRMED_ROSTER:
         key = normalize_name(spec["name"])

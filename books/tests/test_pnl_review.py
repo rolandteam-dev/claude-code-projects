@@ -142,15 +142,21 @@ def _ready_month(session, accts, *, referral_cents=8_000, uncat_cents=0, cos=Tru
 
 def test_seed_roster_is_idempotent_and_skips_unconfirmed_and_ops(session):
     entity = get_entity(session)
-    names = {row.name for row in session.scalars(select(AgentRoster))}
+    rows = list(session.scalars(select(AgentRoster)))
+    names = {row.name for row in rows}
+    core = [row for row in rows if row.segment == "core"]
+    soi = [row for row in rows if row.segment == "soi"]
     assert {spec["name"] for spec in CONFIRMED_ROSTER} <= names
-    for skipped in UNCONFIRMED_AGENTS + NON_AGENT_NAMES:
+    assert len(core) == 13
+    assert len(soi) == 9
+    tatiana = session.scalar(select(AgentRoster).where(AgentRoster.name == "Tatiana Davies"))
+    assert tatiana is not None
+    assert tatiana.segment == "core"
+    assert tatiana.active is True
+    assert tatiana.historical is False
+    for skipped in UNCONFIRMED_AGENTS + NON_AGENT_NAMES + ("Jamie Zahorobsky",):
         assert skipped not in names
-    jamie = session.scalar(select(AgentRoster).where(AgentRoster.name == "Jamie Zahorobsky"))
-    assert jamie is not None
-    assert jamie.segment == "soi"
-    assert jamie.active is False
-    assert jamie.historical is True
+    assert session.scalar(select(AgentRoster).where(AgentRoster.name == "Fred Ocon")) is None
     mike = session.scalar(select(AgentRoster).where(AgentRoster.name == "Mike Roland"))
     assert mike is not None
     upsert_agent(
@@ -159,13 +165,41 @@ def test_seed_roster_is_idempotent_and_skips_unconfirmed_and_ops(session):
         {"name": "Mike Roland", "segment": "core", "aliases": ["M. Roland"], "note": "edited"},
         agent_id=mike.id,
     )
+    session.add(
+        AgentRoster(
+            entity_id=entity.id,
+            name="Jamie Zahorobsky",
+            aliases="",
+            segment="soi",
+            active=False,
+            historical=True,
+            note="Inactive/historical SOI",
+        )
+    )
+    session.add(
+        AgentRoster(
+            entity_id=entity.id,
+            name="Fred Ocon",
+            aliases="",
+            segment="core",
+            active=True,
+            historical=False,
+            note="",
+        )
+    )
+    session.flush()
     seed_roster(session, entity.id)
     seed(session)
     again = session.scalar(select(AgentRoster).where(AgentRoster.name == "Mike Roland"))
     assert again is not None
     assert again.note == "edited"
     assert "M. Roland" in again.aliases
+    leftover = {row.name for row in session.scalars(select(AgentRoster))}
+    assert "Jamie Zahorobsky" not in leftover
+    assert "Fred Ocon" not in leftover
+    assert "Tyler Malkou" not in leftover
     assert session.query(AgentRoster).count() == len(CONFIRMED_ROSTER)
+    assert len(CONFIRMED_ROSTER) == 22
 
 
 def test_tax_vs_business_adjustments_and_123_buckets(session):
@@ -395,7 +429,10 @@ def test_pnl_review_api_and_roster_api(session):
         assert roster.status_code == 200
         names = {row["name"] for row in roster.json()["agents"]}
         assert "Mike Roland" in names
-        assert "Tatiana Davies" not in names
+        assert "Tatiana Davies" in names
+        assert "Jamie Zahorobsky" not in names
+        assert "Fred Ocon" not in names
+        assert "Tyler Malkou" not in names
         assert "Robby Mendoza" not in names
         created = client.post(
             "/api/roster",
