@@ -20,7 +20,7 @@ export const gatedGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & 
   blurb: "Seven gated communities, what each gate really is, the three layers of costs, and the questions to ask before you tour.",
   part: "Buyer field guide",
   cover: "dark",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=1KKA0cEGMK7XKfEURFyEA62tfBIiam-mD",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=1AP9VoQYT3XbDiRneXteiAdqE2zkLY956",
 };
 
 /** The FUB tag every gated guide lead gets (plus the channel Source). */
