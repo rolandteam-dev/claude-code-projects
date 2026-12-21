@@ -76,6 +76,18 @@ _SPLIT_TAIL = re.compile(
     re.IGNORECASE,
 )
 _PAGE_HEADER = re.compile(r"\bDate\b.*\bAmount\b", re.IGNORECASE)
+_BANK_OR_SPLIT = re.compile(
+    r"(?:\bWF (?:Business Checking|Company Card|Payroll|Charity|"
+    r"Initiate Business Checking|Signify Business Essential Card)\b|"
+    r"\bAMEX Business Platinum CC\b|-Split-)",
+    re.IGNORECASE,
+)
+_STREET_ADDRESS = re.compile(
+    r"^\d+\s+\S+.*\b(?:Way|Ave|Avenue|St|Street|Lane|Ln|Blvd|Boulevard|"
+    r"Dr|Drive|Ct|Court|Rd|Road|Cir|Circle|Pl|Place|Pkwy|Parkway)\b",
+    re.IGNORECASE,
+)
+_ACCOUNT_PATH_MAX = 500
 _SKIP_LINE = re.compile(
     r"^(Cash Basis\b|Accrual Basis\b|Profit and Loss Detail\b|Ordinary Income/Expenses\b|"
     r"Ordinary Income/Expense\b|-- \d+ of \d+ --|"
@@ -137,6 +149,49 @@ def _is_split_header(header: str) -> bool:
     if header.startswith("WF ") or header.startswith("AMEX "):
         return True
     return bool(re.fullmatch(r"-?\d{4,5}", header))
+
+
+def _looks_like_txn_text(line: str) -> bool:
+    """True for dates, amounts, memos, bank/split tails, and property-address wraps."""
+    if not line or _parse_date_line(line) or _MONEY.search(line):
+        return True
+    header = line.strip(" -:")
+    if not header:
+        return True
+    if _is_split_header(header) or _BANK_OR_SPLIT.search(header):
+        return True
+    if header[0].isdigit() or _STREET_ADDRESS.search(header):
+        return True
+    if _TXN_TYPE.match(header):
+        return True
+    return False
+
+
+def _clean_account_path(path: str, names: set[str]) -> str:
+    """Drop chained description segments and keep the path inside VARCHAR(500)."""
+    parts: list[str] = []
+    for raw in path.split(":"):
+        part = raw.strip()
+        if not part:
+            continue
+        if part in names or (
+            not _looks_like_txn_text(part) and _looks_like_account_header(part, names)
+        ):
+            parts.append(part)
+    cleaned = ":".join(parts)
+    if len(cleaned) <= _ACCOUNT_PATH_MAX:
+        return cleaned
+    kept: list[str] = []
+    size = 0
+    for part in reversed(parts):
+        extra = len(part) if not kept else len(part) + 1
+        if size + extra > _ACCOUNT_PATH_MAX:
+            break
+        kept.append(part)
+        size += extra
+    if kept:
+        return ":".join(reversed(kept))
+    return parts[-1][:_ACCOUNT_PATH_MAX] if parts else ""
 
 
 def _mixed_case_name(value: str) -> bool:
@@ -238,6 +293,8 @@ def _looks_like_account_header(line: str, names: set[str]) -> bool:
         return False
     if header in names:
         return True
+    if _looks_like_txn_text(line) or "," in header:
+        return False
     if _bank_memo(header):
         return False
     letters = [ch for ch in header if ch.isalpha()]
@@ -299,17 +356,28 @@ def _coalesce(text: str, names: set[str]) -> list[str]:
         ):
             logical[-1] = f"{logical[-1]} {line}"
             continue
-        if _is_structural(line, names) or line.lower().startswith("total for"):
+        header = _MONEY.sub("", line).strip(" -:")
+        is_total = bool(
+            _TOTAL_FOR.match(line) or _TOTAL.match(line) or line.lower().startswith("total for")
+        )
+        is_known_header = header in names and not _is_split_header(header)
+        if is_total or _is_structural(line, names):
             # A QBO Name / account label can wrap into an unfinished transaction.
             if current_date is not None and not current_tail and not _MONEY.search(line):
+                continue
+            # Wrapped memos and property-address lines stay on the open transaction.
+            if current_date is not None and not is_total and not is_known_header:
+                current_rest.append(line)
                 continue
             flush_current()
             prefix = []
             logical.append(line)
             continue
-        if _is_split_header(_MONEY.sub("", line).strip(" -:")):
+        if _is_split_header(header) or _BANK_OR_SPLIT.search(line):
             if current_date is not None:
                 current_rest.append(line)
+            elif not _is_split_header(header):
+                prefix.append(line)
             continue
         if current_date is not None:
             current_rest.append(line)
@@ -345,7 +413,7 @@ def parse_detail(text: str, names: set[str]) -> dict:
             elif name.lower().endswith(" with"):
                 name = name[: -len(" with")].strip()
             amount = parse_dollars(total_for.group(2))
-            path = _strip_known_prefix(":".join(stack))
+            path = _clean_account_path(_strip_known_prefix(":".join(stack)), names)
             if path:
                 totals[path] = amount
             if stack and stack[-1] == name:
@@ -375,7 +443,7 @@ def parse_detail(text: str, names: set[str]) -> dict:
                 continue
             amount_match = amounts[-2] if len(amounts) >= 2 else amounts[-1]
             memo = vendor_text(rest[: amount_match.start()].strip())
-            path = _strip_known_prefix(":".join(stack))
+            path = _clean_account_path(_strip_known_prefix(":".join(stack)), names)
             transactions.append(
                 {
                     "date": when,
@@ -386,6 +454,8 @@ def parse_detail(text: str, names: set[str]) -> dict:
             )
             continue
         header = _MONEY.sub("", line).strip(" -:")
+        if _looks_like_txn_text(line) and header not in names:
+            continue
         if (header in names or _looks_like_account_header(line, names)) and not _is_split_header(
             header
         ):
@@ -476,6 +546,9 @@ def import_sn_detail(
     names = _pnl_names(session, entity)
     parsed = parse_detail(text, names)
     for path, amount in parsed["totals"].items():
+        path = _clean_account_path(path, names)
+        if not path:
+            continue
         row = session.scalar(
             select(SnLine).where(
                 SnLine.entity_id == entity.id,
