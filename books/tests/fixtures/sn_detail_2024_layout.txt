@@ -1,0 +1,50 @@
+Profit and Loss Detail
+June 2024
+
+ Date            Transaction Type   Num     Name                    Memo/Description                            Split                     Amount     Balance
+
+Ordinary Income/Expenses
+
+Expenses
+
+Communication/Technology
+
+Website Maintenance/Software
+
+Follow Up Boss
+
+                                    Follow Up Boss
+ 06/12/2024      Expense                    V ZILLOW AGENT SOLUTIO SEATTLE WA XXXX3007                       AMEX Business Platinum CC  499.00     499.00
+                                                                                                        -82009
+
+ Total for Follow Up Boss                                                                                $499.00
+
+-- 2 of 8 --
+Page 2 of 8
+2
+
+Supplies/Office Expense
+
+Office Supplies/Consumables
+
+ 06/18/2024      Expense     Office Supplies/Consumables     STAPLES 01234 LAS VEGAS NV                   WF Company Card (2174)     42.10      42.10
+
+ Total for Office Supplies/Consumables                                                                   $42.10
+
+Lead Gen/Marketing
+
+Entertainment/Other
+
+Meals
+
+ 06/20/2024      Expense            SYNTH CAFE HENDERSON NV
+Meals
+CARD 4589                                                                                               WF Company Card (2174)     18.75      18.75
+
+ Total for Meals                                                                                         $18.75
+
+ Total for Entertainment/Other                                                                           $18.75
+
+ Total for Lead Gen/Marketing                                                                            $18.75
+
+ Total for Expenses                                                                                      $559.85

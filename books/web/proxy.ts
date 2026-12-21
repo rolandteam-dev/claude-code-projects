@@ -10,6 +10,7 @@ export function proxy(request: NextRequest) {
     path === "/api/ingest/finance" ||
     path === "/api/ingest/sn-detail" ||
     path === "/api/ingest/closings" ||
+    path === "/api/ingest/gusto" ||
     path === "/api/categorize/rerun" ||
     path.startsWith("/_next") ||
     path === "/login" ||

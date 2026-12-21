@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ledger.categorize.ai import suggest_account
-from ledger.categorize.normalize import merchant_key, normalize_text
+from ledger.categorize.normalize import merchant_key, merchant_keys_match, normalize_text
 from ledger.coa import ASK_CODES, EQUITY_SECTION, MASK_TO_CODE
 from ledger.config import Settings, load_settings
 from ledger.errors import BooksError
@@ -148,19 +148,43 @@ def _match_rules(session: Session, entity_id: int, text: str, key: str) -> Rule 
     return None
 
 
-def _match_history(session: Session, entity_id: int, key: str) -> Rule | None:
-    if not key:
-        return None
-    return session.scalar(
-        select(Rule)
-        .where(
-            Rule.entity_id == entity_id,
-            Rule.active.is_(True),
-            Rule.source == "history",
-            Rule.merchant_key == key,
+def _history_rules(session: Session, entity_id: int) -> list[Rule]:
+    return list(
+        session.scalars(
+            select(Rule)
+            .where(
+                Rule.entity_id == entity_id,
+                Rule.active.is_(True),
+                Rule.source == "history",
+                Rule.account_id.is_not(None),
+            )
+            .order_by(Rule.hits.desc(), Rule.id.asc())
         )
-        .order_by(Rule.hits.desc(), Rule.id.asc())
     )
+
+
+def _match_history(session: Session, entity_id: int, key: str) -> tuple[Rule | None, bool]:
+    """Return (rule, conflict). Exact keys win; fuzzy hits must agree on one account."""
+    if not key:
+        return None, False
+    rules = _history_rules(session, entity_id)
+    exact = [rule for rule in rules if rule.merchant_key == key]
+    if exact:
+        accounts = {rule.account_id for rule in exact}
+        if len(accounts) > 1:
+            return None, True
+        return exact[0], False
+    matches = [
+        rule
+        for rule in rules
+        if rule.merchant_key and merchant_keys_match(key, rule.merchant_key)
+    ]
+    if not matches:
+        return None, False
+    accounts = {rule.account_id for rule in matches}
+    if len(accounts) > 1:
+        return None, True
+    return matches[0], False
 
 
 def _save_suggestion(session: Session, txn: RawTxn, decision: Decision, account: Account | None) -> Suggestion:
@@ -279,8 +303,20 @@ def categorize_txn(
             )
             rule.hits += 1
         else:
-            history = _match_history(session, txn.entity_id, txn.merchant_key)
-            if history is not None and history.account_id:
+            history, conflict = _match_history(session, txn.entity_id, txn.merchant_key)
+            if conflict:
+                decision = Decision(
+                    account_code=None,
+                    auto_post=False,
+                    confidence_bps=4000,
+                    rationale=(
+                        "History maps this merchant to more than one account. "
+                        "Left in review so it is not miscategorized."
+                    ),
+                    source="history",
+                    kind="ask",
+                )
+            elif history is not None and history.account_id:
                 account = session.get(Account, history.account_id)
                 allowed = bool(history.auto_post) and auto_post_allowed(account)
                 decision = Decision(

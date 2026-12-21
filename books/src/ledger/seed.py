@@ -181,7 +181,20 @@ def seed_sources(session: Session, entity_id: int) -> None:
     session.flush()
 
 
+_OBSOLETE_RULE_PATTERNS = ("ZILLOW AGENT SOLUTIONS", "T MOBILE|TMOBILE|\\bVERIZON\\b")
+
+
 def seed_rules(session: Session, entity_id: int) -> None:
+    for pattern in _OBSOLETE_RULE_PATTERNS:
+        stale = session.scalars(
+            select(Rule).where(
+                Rule.entity_id == entity_id,
+                Rule.source == "rule",
+                Rule.pattern == pattern,
+            )
+        )
+        for row in stale:
+            row.active = False
     for spec in SEED_RULES:
         row = session.scalar(
             select(Rule).where(
