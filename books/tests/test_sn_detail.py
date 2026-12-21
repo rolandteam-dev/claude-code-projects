@@ -9,8 +9,13 @@ from sqlalchemy import select
 
 from ledger.categorize.engine import categorize_txn
 from ledger.categorize.normalize import merchant_key
-from ledger.ingest.sn_detail import import_sn_detail, parse_detail, payee_from_memo
-from ledger.models import Account, RawTxn, Rule, SourceAccount
+from ledger.ingest.sn_detail import (
+    _clean_account_path,
+    import_sn_detail,
+    parse_detail,
+    payee_from_memo,
+)
+from ledger.models import Account, RawTxn, Rule, SnLine, SourceAccount
 from ledger.seed import account_by_code, get_entity
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -226,3 +231,124 @@ def test_2024_history_matches_short_staples_and_cafe_merchants(session):
     assert staples_suggestion.account_id == supplies.id
     assert cafe_suggestion.source == "history"
     assert cafe_suggestion.account_id == meals.id
+
+
+_WRAPPED_WF_ADDRESSES = (
+    "4484 Valley Regal Way North Las Vegas, WF Business Checking",
+    "1203 Gibson Heights Ave Henderson, NV WF Business Checking",
+    "849 Rusty Anchor Way Henderson, NV WF Business Checking",
+    "221 Mission Catalina Lane, Las Vegas , NV WF Business Checking",
+    "1642 Lefty Garcia Way, Henderson, NV WF Business Checking",
+    "855 N Stephanie St. #1023 , Henderson, NV WF Business Checking",
+)
+
+
+def _wrapped_commission_report(*, iso_dates: bool = False) -> str:
+    """Older Simple Numbers extracts wrap the property address onto the next line."""
+    date = (lambda month, day: f"2024-{month:02d}-{day:02d}") if iso_dates else (
+        lambda month, day: f"{month:02d}/{day:02d}/2024"
+    )
+    income_rows = []
+    cogs_rows = []
+    for index, address in enumerate(_WRAPPED_WF_ADDRESSES, start=1):
+        income_rows.append(f"{date(8, index)} Deposit {1000 * index:.2f} {1000 * index:.2f}")
+        income_rows.append(address)
+        cogs_rows.append(f"{date(8, index)} Check {400 * index:.2f} {400 * index:.2f}")
+        cogs_rows.append(address)
+    extra = []
+    for n in range(7, 16):
+        extra.append(
+            f"{date(8, n)} Deposit {1000 * n:.2f} {1000 * n:.2f}\n"
+            f"{1000 + n} Extra Closing Way Henderson, NV WF Business Checking"
+        )
+    return f"""
+Profit and Loss Detail
+August 2024
+
+Income
+Commission Income
+Team Commission Income
+{chr(10).join(income_rows)}
+{chr(10).join(extra)}
+Total for Team Commission Income 120000.00
+Total for Commission Income 120000.00
+Total Income 120000.00
+
+Cost of Sale
+Commissions Paid Out
+{chr(10).join(cogs_rows)}
+Total for Commissions Paid Out 8400.00
+Total for Cost of Sale 8400.00
+"""
+
+
+def test_wrapped_wf_business_checking_lines_do_not_enter_account_path(session):
+    text = _wrapped_commission_report()
+    parsed = parse_detail(text, _names(session))
+    income_paths = {
+        row["path"]
+        for row in parsed["transactions"]
+        if row["path"].startswith("Commission Income")
+    }
+    cogs_paths = {
+        row["path"] for row in parsed["transactions"] if row["path"].startswith("Cost of Sale")
+    }
+    assert income_paths == {"Commission Income:Team Commission Income"}
+    assert cogs_paths == {"Cost of Sale:Commissions Paid Out"}
+    for path in parsed["totals"]:
+        assert "WF Business Checking" not in path
+        assert "Valley Regal" not in path
+        assert "Gibson Heights" not in path
+        assert "Rusty Anchor" not in path
+        assert "Mission Catalina" not in path
+        assert "Lefty Garcia" not in path
+        assert "Stephanie" not in path
+        assert len(path) < 500
+    assert parsed["totals"]["Commission Income:Team Commission Income"] == 12_000_000
+    assert parsed["totals"]["Cost of Sale:Commissions Paid Out"] == 840_000
+    assert parsed["totals"]["Commission Income"] == 12_000_000
+    assert parsed["totals"]["Cost of Sale"] == 840_000
+
+
+def test_wrapped_wf_lines_keep_2026_iso_account_headers(session):
+    text = _wrapped_commission_report(iso_dates=True).replace("August 2024", "October 2026")
+    parsed = parse_detail(text, _names(session))
+    assert {row["path"] for row in parsed["transactions"]} == {
+        "Commission Income:Team Commission Income",
+        "Cost of Sale:Commissions Paid Out",
+    }
+    for path in list(parsed["totals"]) + [row["path"] for row in parsed["transactions"]]:
+        assert len(path) < 500
+        assert "WF Business Checking" not in path
+
+
+def test_import_sn_detail_persists_clean_account_paths(session):
+    entity = get_entity(session)
+    text = _wrapped_commission_report()
+    result = import_sn_detail(session, entity, text, "2024-08")
+    assert result["totals"] >= 4
+    rows = list(
+        session.scalars(
+            select(SnLine).where(SnLine.entity_id == entity.id, SnLine.period_month == "2024-08")
+        )
+    )
+    assert rows
+    paths = {row.account_path for row in rows}
+    assert "Commission Income:Team Commission Income" in paths
+    assert "Cost of Sale:Commissions Paid Out" in paths
+    for path in paths:
+        assert len(path) <= 500
+        assert "WF Business Checking" not in path
+        assert "Valley Regal Way" not in path
+
+
+def test_clean_account_path_drops_wrapped_descriptions_and_caps_length():
+    names = {"Commission Income", "Team Commission Income", "Cost of Sale", "Commissions Paid Out"}
+    real = "Commission Income:Team Commission Income"
+    chained = real + ":" + ":".join(_WRAPPED_WF_ADDRESSES)
+    assert _clean_account_path(real, names) == real
+    assert _clean_account_path(chained, names) == real
+    long_names = {f"Section {index} {'N' * 40}" for index in range(20)}
+    capped = _clean_account_path(":".join(sorted(long_names)), long_names)
+    assert 0 < len(capped) <= 500
+    assert all(part in long_names for part in capped.split(":"))
