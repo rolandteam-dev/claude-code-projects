@@ -132,7 +132,7 @@ curl -X POST "$BOOKS_WEB_URL/api/ingest/closings" \
   -d '{"post":false,"closings":[{"file_no":"MSR-2026-10-01","property_address":"100 Synthetic Lane","close_date":"2026-10-06","side":"buyer","stream":"team","method":"journal","gross":"10000.00","lpt_fee":"195.00","agent_payout":"4000.00","referral_kind":"zillow","referral":"1500.00","tc_fee":"300.00","net":"4005.00"}]}'
 ```
 
-Gusto payroll import uses the same token. Send the Phase 1 CSV (`date`, `amount`, `kind`, optional `payee`, `description`, `external_id`) or JSON payroll runs. A Gusto API payroll object with `check_date` and `totals.gross_pay` / `totals.employer_taxes` / `totals.company_debit` is expanded into wages, employer tax, and fee rows. Re-posting the same `external_id` or payroll `uuid` does not journal twice. Matching 6641 withdrawals whose amount equals the payroll debit (or the sum of that day's rows) are marked ignored.
+Gusto payroll import uses the same token. Send the Phase 1 CSV (`date`, `amount`, `kind`, optional `payee`, `description`, `external_id`) or JSON payroll runs. A Gusto API payroll object with `check_date` and `totals.gross_pay` / `totals.employer_taxes` / `totals.company_debit` is expanded into wages, employer tax, and fee rows. Re-posting the same `external_id` or payroll `uuid` does not journal twice. Gusto debits Wells Fargo 6641 as separate NET, TAX, contractor, and fee withdrawals. Each imported component clears one matching 6641 Gusto withdrawal of that same amount within ±4 days of the pay date. Two identical amounts on the same day each clear one withdrawal.
 
 ```bash
 # CSV

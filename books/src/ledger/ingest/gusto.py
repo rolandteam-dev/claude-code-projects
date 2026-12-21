@@ -33,7 +33,7 @@ KIND_ACCOUNT = {
     "wages": "exp.staff.sal.mm.wages",
 }
 _OPEN_STATUSES = {"unreviewed", "suggested", "needs_closing"}
-_MATCH_WINDOW_DAYS = 5
+_MATCH_WINDOW_DAYS = 4
 
 
 def _parse_date(value: object) -> date:
@@ -150,22 +150,20 @@ def parse_gusto_payload(payload: object) -> list[dict]:
     raise BooksError("pass csv, text, rows, payrolls, or runs")
 
 
-def _clear_targets(rows: list[dict], posted_by_date: dict[date, int]) -> list[tuple[date, int]]:
-    targets: list[tuple[date, int]] = []
-    seen: set[tuple[date, int]] = set()
-    for row in rows:
-        debit = row.get("_debit")
-        if debit in (None, ""):
-            continue
-        when = _parse_date(row.get("date"))
-        amount = parse_dollars(_as_dollars(debit))
-        key = (when, amount)
-        if key not in seen:
-            targets.append(key)
-            seen.add(key)
-    if targets:
-        return targets
-    return [(when, amount) for when, amount in posted_by_date.items() if amount > 0]
+def _clear_amount(row: dict, journal_cents: int) -> int:
+    """Bank debit for this component. Prefer an explicit NET/TAX field when present."""
+    kind = str(row.get("kind") or "").strip().lower()
+    keys = ("net_pay", "net") if kind == "wages" else ()
+    if kind in {"employer_tax", "tax"}:
+        keys = ("tax", "tax_debit", "tax_amount")
+    for key in keys:
+        if row.get(key) not in (None, ""):
+            return parse_dollars(_as_dollars(row.get(key)))
+    return journal_cents
+
+
+def _txn_date(txn: RawTxn) -> date | None:
+    return txn.posted_on or txn.authorized_on
 
 
 def clear_gusto_withdrawals(
@@ -214,8 +212,14 @@ def clear_gusto_withdrawals(
                 continue
             matches.append(txn)
         open_matches = [txn for txn in matches if txn.status in _OPEN_STATUSES]
-        if len(open_matches) != 1:
+        if not open_matches:
             continue
+        open_matches.sort(
+            key=lambda txn: (
+                abs(((_txn_date(txn) or when) - when).days),
+                txn.id,
+            )
+        )
         txn = open_matches[0]
         txn.status = "ignored"
         suggestion = session.scalar(select(Suggestion).where(Suggestion.raw_txn_id == txn.id))
@@ -240,7 +244,7 @@ def import_gusto_rows(
 ) -> dict:
     posted = 0
     skipped: list[dict] = []
-    posted_by_date: dict[date, int] = {}
+    clear_targets: list[tuple[date, int]] = []
     payroll = require_code(session, entity.id, "bs.bank.6641")
     for row in rows:
         kind = str(row.get("kind") or "").strip().lower()
@@ -289,10 +293,10 @@ def import_gusto_rows(
             ],
             external_id=external,
         )
-        posted_by_date[when] = posted_by_date.get(when, 0) + amount
+        clear_targets.append((when, _clear_amount(row, amount)))
         if already is None:
             posted += 1
-    ignored = clear_gusto_withdrawals(session, entity, _clear_targets(rows, posted_by_date))
+    ignored = clear_gusto_withdrawals(session, entity, clear_targets)
     session.flush()
     return {"posted": posted, "skipped": skipped, "ignored": ignored}
 
