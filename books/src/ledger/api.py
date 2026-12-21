@@ -23,7 +23,7 @@ from ledger.demo import load_demo
 from ledger.errors import BooksError, ClosingImbalance, PeriodLocked
 from ledger.ingest.closings_import import import_closings, parse_closings_csv
 from ledger.ingest.finance import ingest_finance
-from ledger.ingest.gusto import import_gusto_csv
+from ledger.ingest.gusto import import_gusto
 from ledger.ingest.plaid import PlaidClient, sync_all
 from ledger.ingest.sn_detail import import_sn_reports
 from ledger.models import Account, Closing, Period, RawTxn, Recon, SourceAccount, Suggestion
@@ -103,6 +103,15 @@ class ClosingsImportBody(BaseModel):
     closings: list[dict] | None = None
     csv: str | None = None
     post: bool = False
+
+
+class GustoImportBody(BaseModel):
+    text: str = ""
+    csv: str | None = None
+    rows: list[dict] | None = None
+    payrolls: list[dict] | None = None
+    runs: list[dict] | None = None
+    payroll: dict | list[dict] | None = None
 
 
 class ReverseBody(BaseModel):
@@ -632,14 +641,19 @@ def ingest_plaid(
 
 @app.post("/api/ingest/gusto")
 def ingest_gusto(
-    body: TextBody,
+    body: GustoImportBody,
     session: Session = Depends(get_session),
-    _: None = Depends(require_token),
+    _: None = Depends(require_finance_token),
 ) -> dict:
     entity = _entity(session)
     try:
-        return import_gusto_csv(session, entity, body.text, load_settings())
-    except BooksError as exc:
+        return import_gusto(
+            session,
+            entity,
+            load_settings(),
+            payload=body.model_dump(),
+        )
+    except (BooksError, ValueError) as exc:
         raise _error(exc) from exc
 
 

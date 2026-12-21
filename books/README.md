@@ -8,9 +8,9 @@ Money is integer cents. Journals are append-only. A correction is a reversing en
 
 - Chart of accounts and one entity, multi-entity ready (`entity_id` on every table).
 - Plaid sync and token-protected finance ingest for the in-scope accounts, stored by last-4 only: Wells Fargo 8000, 5283, 2174, 6641, 1465, 3105, 3091, the Signify card 5166, and the Amex card (masks 3007 and 2009 post to the same liability).
-- Categorization: vendor rules, then prior merchant history, then an AI suggestion. Only a rule or history match can post. Ask buckets and equity never auto-post. AI suggestions always wait for a person.
+- Categorization: vendor rules, then prior merchant history, then an AI suggestion. Only a rule or history match can post. History matching accepts a short bank-feed merchant (`STAPLES`) against a longer Simple Numbers statement key when every matching history row codes to the same account. If the same merchant maps to more than one account (Gusto, mobile deposits, NMLS), the transaction stays in Review. Recurring `ZILLOW` / `ZILLOW AGENT SOLUTIO` charges post to Follow Up Boss. Ask buckets and equity never auto-post. AI suggestions always wait for a person.
 - Commission journals. October 2026 onward uses one journal per closing. August and September use the same lines as a split deposit. Gross, deductions, and net cash must tie before posting.
-- Gusto expense CSV (fee, employer tax, wages, and contractor payees named in `GUSTO_PAYEE_MAP`). Payroll-account cash lines are not expensed a second time.
+- Gusto payroll import from CSV or JSON (including Gusto API payroll objects with `totals`). Fee, employer tax, wages, and contractor payees named in `GUSTO_PAYEE_MAP` are journaled once. Matching Wells Fargo 6641 Gusto withdrawals are ignored so payroll cash is not expensed a second time.
 - Monthly profit and loss with percent of income, plus transaction detail, as PDF and Excel. Drive upload when a service account is configured.
 - Monthly / quarterly P&L Review (`GET /api/reports/pnl-review`) with Tax View vs Business View, the 1-2-3 buckets, Andy's 2026 benchmarks, a data-readiness gate, and a Core Team vs SOI-only roster.
 - `books reconcile` compares a month to a target file or to an imported P&L detail and prints line-item diffs. The October 2026 acceptance totals live in `config/october_2026_targets.example.json` and are checked against the live ledger, not in unit tests.
@@ -96,7 +96,7 @@ The route bypasses Google sign-in and requires `Authorization: Bearer <BOOKS_API
 
 ## Historical Simple Numbers import and closing bulk load
 
-These routes use the same `BOOKS_API_TOKEN` as the daily finance sync. Call them on the public `books-web` URL after deploy. `pdftotext -layout report.pdf report.txt` is the expected text export. The importer accepts both Simple Numbers date formats (`MM/DD/YYYY` on 2024–early 2025 reports and `YYYY-MM-DD` on later month-end reports) and learns vendor history from Memo/Description, the bank or card text.
+These routes use the same `BOOKS_API_TOKEN` as the daily finance sync. Call them on the public `books-web` URL after deploy. `pdftotext -layout report.pdf report.txt` is the expected text export. The importer accepts both Simple Numbers date formats (`MM/DD/YYYY` on 2024–early 2025 reports and `YYYY-MM-DD` on later month-end reports) and learns vendor history from Memo/Description, the bank or card text. Account names, repeated QBO Name labels, and page numbers are stripped so they do not become vendor keys. Re-import the saved 2024–April 2025 reports after deploy so history is rebuilt from the cleaned memos.
 
 Learn rules from one or more P&L Detail exports, then re-run categorization on unreviewed transactions:
 
@@ -116,6 +116,13 @@ curl -X POST "$BOOKS_WEB_URL/api/ingest/sn-detail" \
 
 Re-running the same report is idempotent: `sn_line` rows upsert on month + account path, and history rules upsert on merchant key. `POST /api/categorize/rerun` repeats categorization without importing another report.
 
+```bash
+curl -X POST "$BOOKS_WEB_URL/api/categorize/rerun" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 Bulk-load closings from JSON or CSV. Dollar fields (`gross`, `net`, …) and cent fields (`gross_cents`, `net_cents`) are both accepted. Rows upsert on `file_no`. A closing that is already posted is skipped.
 
 ```bash
@@ -125,12 +132,30 @@ curl -X POST "$BOOKS_WEB_URL/api/ingest/closings" \
   -d '{"post":false,"closings":[{"file_no":"MSR-2026-10-01","property_address":"100 Synthetic Lane","close_date":"2026-10-06","side":"buyer","stream":"team","method":"journal","gross":"10000.00","lpt_fee":"195.00","agent_payout":"4000.00","referral_kind":"zillow","referral":"1500.00","tc_fee":"300.00","net":"4005.00"}]}'
 ```
 
+Gusto payroll import uses the same token. Send the Phase 1 CSV (`date`, `amount`, `kind`, optional `payee`, `description`, `external_id`) or JSON payroll runs. A Gusto API payroll object with `check_date` and `totals.gross_pay` / `totals.employer_taxes` / `totals.company_debit` is expanded into wages, employer tax, and fee rows. Re-posting the same `external_id` or payroll `uuid` does not journal twice. Matching 6641 withdrawals whose amount equals the payroll debit (or the sum of that day's rows) are marked ignored.
+
+```bash
+# CSV
+curl -X POST "$BOOKS_WEB_URL/api/ingest/gusto" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"text\":$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' payroll.csv)}"
+
+# Gusto API payroll JSON
+curl -X POST "$BOOKS_WEB_URL/api/ingest/gusto" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"payrolls":[{"uuid":"synth-payroll-1","check_date":"2026-10-15","fee":"4.00","totals":{"gross_pay":"40.00","employer_taxes":"8.00","company_debit":"52.00"}}]}'
+```
+
 Local CLI equivalents, against `DATABASE_URL`:
 
 ```bash
 pdftotext -layout report.pdf report.txt
 python -m ledger.cli import-sn-detail report.txt --month 2026-10 --history --recategorize
 python -m ledger.cli import-closings closings.json --post
+python -m ledger.cli import-gusto payroll.csv
+python -m ledger.cli import-gusto payroll.json
 ```
 
 ## Acceptance check
@@ -172,7 +197,7 @@ Required names from the brief, plus two optional controls:
 | `AI_API_KEY` | Anthropic key. Suggestions only; never auto-posts. |
 | `AI_MODEL` | Optional. Default `claude-sonnet-4-5` |
 | `APP_BASE_URL` | Review UI origin, used as the OAuth redirect base |
-| `BOOKS_API_TOKEN` | When set, the review API requires `Authorization: Bearer`. Required for `POST /api/ingest/finance`, `POST /api/ingest/sn-detail`, `POST /api/ingest/closings`, and `POST /api/categorize/rerun`; those routes stay closed while the variable is unset. |
+| `BOOKS_API_TOKEN` | When set, the review API requires `Authorization: Bearer`. Required for `POST /api/ingest/finance`, `POST /api/ingest/sn-detail`, `POST /api/ingest/closings`, `POST /api/ingest/gusto`, and `POST /api/categorize/rerun`; those routes stay closed while the variable is unset. |
 | `BOOKS_API_URL` | Review UI only. Where the Python API listens. |
 | `BOOKS_PNL_TARGET` | Optional path or JSON for `books reconcile`. |
 | `BOOKS_ALLOW_DEMO` | Set to `1` only on a local database to load synthetic rows. |
@@ -194,7 +219,7 @@ python -m ledger.cli report --month 2026-10 --out ./var --drive
 python -m ledger.cli reconcile --month 2026-10 --target config/october_2026_targets.example.json
 ```
 
-Gusto CSV columns: `date` (`YYYY-MM-DD`), `amount` (dollars), `kind` (`fee`, `employer_tax`, `wages`, `contractor`), optional `payee`, `description`, `external_id`.
+Gusto CSV columns: `date` (`YYYY-MM-DD`), `amount` (dollars), `kind` (`fee`, `employer_tax`, `wages`, `contractor`), optional `payee`, `description`, `external_id`. JSON may use the same row shape (`rows`) or Gusto API payroll objects (`payrolls` / `runs`).
 
 Opening balances are a private JSON file: `{"as_of":"2026-07-31","balances":{"bs.bank.8000":"0.00"}}`. Positive amounts are normal balances (cash on hand, or a card balance owed). The plug is Opening balance equity. Do not commit the real file.
 
@@ -202,7 +227,7 @@ Opening balances are a private JSON file: `{"as_of":"2026-07-31","balances":{"bs
 
 - Balance sheet, statement of cash flows, prior-year comparison, and trailing quarters. The monthly / quarterly P&L Review (tax view vs business view) is in this build.
 - Disbursement PDF extraction. Phase 1 is a manual closing form plus JSON import.
-- Gusto API instead of the CSV, using the reserved client credentials.
+- Live Gusto API pull using the reserved client credentials. Phase 1 already accepts a Gusto payroll JSON payload on `POST /api/ingest/gusto`.
 - Opening balances for the carried legacy accounts (receivables, advances, loans, inactive cards) loaded from a private file.
 - August and September 2026 back-history on the split-deposit method, checked against those reports the same way October is checked.
 - A hosted Plaid Link page, instead of the CLI exchange.

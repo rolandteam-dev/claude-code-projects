@@ -169,3 +169,60 @@ def test_learned_rules_match_wells_and_amex_descriptions(session):
     assert amex_suggestion.account_id == fello.id
     assert dialer_suggestion.source == "history"
     assert dialer_suggestion.account_id == mojo.id
+
+
+def test_2024_layout_drops_account_names_and_page_numbers(session):
+    text = (FIXTURES / "sn_detail_2024_layout.txt").read_text()
+    parsed = parse_detail(text, _names(session))
+    memos = [row["memo"].upper() for row in parsed["transactions"]]
+    keys = [payee_from_memo(row["memo"]) for row in parsed["transactions"]]
+    assert len(parsed["transactions"]) == 3
+    assert any("ZILLOW AGENT SOLUTIO" in memo for memo in memos)
+    assert any("STAPLES" in memo for memo in memos)
+    assert any("SYNTH CAFE" in memo for memo in memos)
+    for memo, key in zip(memos, keys):
+        assert "FOLLOW UP BOSS" not in memo
+        assert "OFFICE SUPPLIES" not in memo
+        assert not memo.startswith("MEALS")
+        assert "PAGE" not in memo
+        assert not key.startswith("2 ")
+        assert "PAGE" not in key
+        assert "FOLLOW UP BOSS" not in key
+    zillow = next(row for row in parsed["transactions"] if "ZILLOW" in row["memo"].upper())
+    staples = next(row for row in parsed["transactions"] if "STAPLES" in row["memo"].upper())
+    meals = next(row for row in parsed["transactions"] if "SYNTH CAFE" in row["memo"].upper())
+    assert zillow["path"].endswith("Follow Up Boss")
+    assert staples["path"].endswith("Office Supplies/Consumables")
+    assert meals["path"].endswith("Meals")
+    assert "Follow Up Boss:Follow Up Boss" not in zillow["path"]
+    assert "Follow Up Boss:Supplies" not in staples["path"]
+
+
+def test_2024_history_matches_short_staples_and_cafe_merchants(session):
+    entity = get_entity(session)
+    text = (FIXTURES / "sn_detail_2024_layout.txt").read_text()
+    import_sn_detail(session, entity, text, "2024-06", learn_history=True)
+    staples = _raw(
+        session,
+        plaid_id="wf-staples-short",
+        mask="2174",
+        amount=4210,
+        name="STAPLES",
+        posted=date(2026, 10, 8),
+    )
+    cafe = _raw(
+        session,
+        plaid_id="wf-synth-cafe-short",
+        mask="2174",
+        amount=1875,
+        name="SYNTH CAFE",
+        posted=date(2026, 10, 9),
+    )
+    supplies = account_by_code(session, entity.id, "exp.oh.sup.supplies")
+    meals = account_by_code(session, entity.id, "exp.lead.ent.meals")
+    staples_suggestion = categorize_txn(session, staples)
+    cafe_suggestion = categorize_txn(session, cafe)
+    assert staples_suggestion.source == "history"
+    assert staples_suggestion.account_id == supplies.id
+    assert cafe_suggestion.source == "history"
+    assert cafe_suggestion.account_id == meals.id

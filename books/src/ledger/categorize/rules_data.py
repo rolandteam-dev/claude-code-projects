@@ -40,12 +40,12 @@ SEED_RULES: list[dict] = [
         "note": "ZBuyer",
     },
     {
-        "priority": 10,
-        "pattern": r"ZILLOW AGENT SOLUTIONS",
-        "account": "exp.lead.ads.ilg.zillow",
+        "priority": 8,
+        "pattern": r"\bZILLOW\b",
+        "account": "exp.oh.comm.web.fub",
         "auto_post": True,
         "parity_exception": False,
-        "note": "Zillow lead gen, not a referral payout",
+        "note": "Zillow / Zillow Agent Solutions charges are the Follow Up Boss CRM subscription",
     },
     {
         "priority": 10,
@@ -217,7 +217,7 @@ SEED_RULES: list[dict] = [
     },
     {
         "priority": 10,
-        "pattern": r"T MOBILE|TMOBILE|\bVERIZON\b",
+        "pattern": r"\bT MOBILE\b|\bTMOBILE\b|\bVERIZON\b",
         "account": "exp.oh.comm.phone",
         "auto_post": True,
         "parity_exception": False,

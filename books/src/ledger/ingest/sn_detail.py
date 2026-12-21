@@ -77,8 +77,16 @@ _SPLIT_TAIL = re.compile(
 )
 _PAGE_HEADER = re.compile(r"\bDate\b.*\bAmount\b", re.IGNORECASE)
 _SKIP_LINE = re.compile(
-    r"^(Cash Basis\b|Profit and Loss Detail\b|Ordinary Income/Expenses\b|"
-    r"Ordinary Income/Expense\b|-- \d+ of \d+ --)",
+    r"^(Cash Basis\b|Accrual Basis\b|Profit and Loss Detail\b|Ordinary Income/Expenses\b|"
+    r"Ordinary Income/Expense\b|-- \d+ of \d+ --|"
+    r"Page\s+\d+(?:\s+of\s+\d+)?$|"
+    r"\d+\s+of\s+\d+$|"
+    r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"\s+\d{4}$)",
+    re.IGNORECASE,
+)
+_PAGE_MARKER = re.compile(
+    r"^(?:--\s*)?(?:page\s+)?\d+(?:\s+of\s+\d+)?(?:\s*--)?$",
     re.IGNORECASE,
 )
 _OPEN_STATUSES = {"unreviewed", "suggested", "needs_closing"}
@@ -151,6 +159,13 @@ def prefer_bank_memo(text: str) -> str:
     tokens = text.split()
     if len(tokens) < 2:
         return text.strip()
+    if _bank_memo(text):
+        return text.strip()
+    for index in range(1, len(tokens)):
+        rest = " ".join(tokens[index:])
+        prefix = " ".join(tokens[:index])
+        if _bank_memo(rest) and not _bank_memo(prefix):
+            return rest
     for width in range(1, min(5, len(tokens))):
         prefix = " ".join(tokens[:width])
         rest = " ".join(tokens[width:])
@@ -169,12 +184,22 @@ def _strip_split(text: str) -> str:
     return cleaned
 
 
+def _strip_page_noise(text: str) -> str:
+    cleaned = text.strip()
+    cleaned = re.sub(r"^(?:page\s+)?\d+(?:\s+of\s+\d+)?\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+(?:page\s+)?\d+\s+of\s+\d+$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bAMEX\b$", "", cleaned, flags=re.IGNORECASE).strip(" -")
+    return cleaned.strip()
+
+
 def vendor_text(memo: str) -> str:
     body = memo.strip()
     body = _TXN_TYPE.sub("", body).strip()
     body = _NUM.sub("", body).strip()
     body = _strip_split(body)
+    body = _strip_page_noise(body)
     body = prefer_bank_memo(body)
+    body = _strip_page_noise(body)
     # Wrapped layout lines can leave a QBO Name in the middle of the bank memo.
     tokens = body.split()
     cleaned: list[str] = []
@@ -201,13 +226,33 @@ def payee_from_memo(memo: str) -> str:
     return merchant_key(vendor_text(memo))
 
 
+def _is_page_marker(line: str) -> bool:
+    return bool(_PAGE_MARKER.match(line) or _SKIP_LINE.match(line))
+
+
+def _looks_like_account_header(line: str, names: set[str]) -> bool:
+    if not line or _parse_date_line(line) or _MONEY.search(line):
+        return False
+    header = line.strip(" -:")
+    if not header or _is_split_header(header):
+        return False
+    if header in names:
+        return True
+    if _bank_memo(header):
+        return False
+    letters = [ch for ch in header if ch.isalpha()]
+    return bool(letters) and _mixed_case_name(header) and len(header) <= 80
+
+
 def _is_structural(line: str, names: set[str]) -> bool:
-    if not line or _PAGE_HEADER.search(line) or _SKIP_LINE.match(line):
+    if not line or _PAGE_HEADER.search(line) or _is_page_marker(line):
         return True
     if _TOTAL_FOR.match(line) or _TOTAL.match(line):
         return True
     header = _MONEY.sub("", line).strip(" -:")
-    return header in names and not _is_split_header(header)
+    if header in names and not _is_split_header(header):
+        return True
+    return _looks_like_account_header(line, names)
 
 
 def _coalesce(text: str, names: set[str]) -> list[str]:
@@ -228,7 +273,7 @@ def _coalesce(text: str, names: set[str]) -> list[str]:
 
     for raw in text.splitlines():
         line = _collapse(raw)
-        if not line:
+        if not line or _is_page_marker(line) or _PAGE_HEADER.search(line):
             continue
         dated = _parse_date_line(line)
         if dated:
@@ -255,6 +300,9 @@ def _coalesce(text: str, names: set[str]) -> list[str]:
             logical[-1] = f"{logical[-1]} {line}"
             continue
         if _is_structural(line, names) or line.lower().startswith("total for"):
+            # A QBO Name / account label can wrap into an unfinished transaction.
+            if current_date is not None and not current_tail and not _MONEY.search(line):
+                continue
             flush_current()
             prefix = []
             logical.append(line)
@@ -287,7 +335,7 @@ def parse_detail(text: str, names: set[str]) -> dict:
     totals: dict[str, int] = {}
     transactions: list[dict] = []
     for line in _coalesce(text, names):
-        if not line or _PAGE_HEADER.search(line) or _SKIP_LINE.match(line):
+        if not line or _PAGE_HEADER.search(line) or _is_page_marker(line):
             continue
         total_for = _TOTAL_FOR.match(line)
         if total_for:
@@ -338,8 +386,11 @@ def parse_detail(text: str, names: set[str]) -> dict:
             )
             continue
         header = _MONEY.sub("", line).strip(" -:")
-        if header in names and not _is_split_header(header):
-            stack.append(header)
+        if (header in names or _looks_like_account_header(line, names)) and not _is_split_header(
+            header
+        ):
+            if not stack or stack[-1] != header:
+                stack.append(header)
     return {"totals": totals, "transactions": transactions}
 
 
@@ -459,6 +510,8 @@ def import_sn_detail(
                 continue
             key = payee_from_memo(txn["memo"])
             if not key or "JOURNAL" in key:
+                continue
+            if key in names or _PAGE_MARKER.match(key):
                 continue
             counts[(key, account.id)] = counts.get((key, account.id), 0) + 1
         for (key, account_id), hits in counts.items():

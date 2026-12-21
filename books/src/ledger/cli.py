@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ledger.config import load_settings
 from ledger.db import session_factory
 from ledger.demo import load_demo
-from ledger.ingest.gusto import import_gusto_csv
+from ledger.ingest.gusto import import_gusto
 from ledger.ingest.plaid import PlaidClient, sync_all
 from ledger.ingest.sn_detail import import_sn_detail
 from ledger.migrate import init_database
@@ -116,7 +116,16 @@ def main(argv: list[str] | None = None) -> int:
             from ledger.seed import get_entity
 
             text = Path(args.file).read_text()
-            print(json.dumps(import_gusto_csv(session, get_entity(session), text, load_settings())))
+            print(
+                json.dumps(
+                    import_gusto(
+                        session,
+                        get_entity(session),
+                        load_settings(),
+                        text=text,
+                    )
+                )
+            )
             return _finish(session)
         if args.cmd == "import-sn-detail":
             from ledger.seed import get_entity
