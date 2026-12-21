@@ -1,0 +1,48 @@
+Profit and Loss Detail
+April 2025
+
+ Date            Transaction Type   Memo/Description                            Split                     Amount     Balance
+
+Ordinary Income/Expenses
+
+Expenses
+
+Lead Gen/Marketing
+
+Entertainment/Other
+
+Meals
+
+                                    PURCHASE
+                                    AUTHORIZED ON 04/04 SYNTH CAFE
+ 04/04/2025      Expense            HENDERSON NV CARD 4589                      WF Company Card (2174)     12.50      12.50
+
+ Total for Meals                                                                                         $12.50
+
+ Total for Entertainment/Other                                                                           $12.50
+
+General Advertising
+
+Internet Lead Gen
+
+Fello
+
+                                                                                AMEX Business Platinum CC
+ 04/30/2025      Expense            SYNTH LEADGEN CLEVELAND OH XXXX2009         -82009                    769.25     769.25
+
+ Total for Fello                                                                                         $769.25
+
+Ylopo
+
+                                                                                AMEX Business Platinum CC
+ 04/02/2025      Expense            SYNTH LEADS MARINA DEL REY CA XXXX2009      -82009                  2,859.39   2,859.39
+
+ Total for Ylopo                                                                                       $2,859.39
+
+ Total for Internet Lead Gen                                                                           $3,628.64
+
+ Total for General Advertising                                                                         $3,628.64
+
+ Total for Lead Gen/Marketing                                                                          $3,641.14
+
+ Total for Expenses                                                                                    $3,641.14

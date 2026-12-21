@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { api, money } from "@/lib/money";
+import { currentMonth } from "@/lib/month";
 
 type Account = { code: string; path: string; section: string; postable: boolean; active: boolean };
 type Suggestion = {
@@ -25,7 +26,7 @@ type Txn = {
 };
 
 export function ReviewBoard() {
-  const [month, setMonth] = useState("2026-10");
+  const [month, setMonth] = useState(currentMonth);
   const [status, setStatus] = useState("");
   const [mask, setMask] = useState("");
   const [q, setQ] = useState("");
@@ -109,7 +110,7 @@ export function ReviewBoard() {
       <div className="filters">
         <label>
           Month
-          <input value={month} onChange={(event) => setMonth(event.target.value)} placeholder="2026-10" />
+          <input value={month} onChange={(event) => setMonth(event.target.value)} placeholder={currentMonth()} />
         </label>
         <label>
           Status
@@ -178,6 +179,13 @@ export function ReviewBoard() {
   );
 }
 
+function suggestionKindLabel(suggestion: Suggestion): string {
+  if (suggestion.kind === "payroll_cash") {
+    return "Gusto payroll withdrawal — ignore after payroll import";
+  }
+  return `${suggestion.kind.replaceAll("_", " ")} · ${Math.round(suggestion.confidence_bps / 100)}%`;
+}
+
 function TxnRow({
   txn,
   grouped,
@@ -202,10 +210,10 @@ function TxnRow({
       </td>
       <td>{txn.mask}</td>
       <td className={`num ${txn.direction}`}>{money(txn.direction === "out" ? txn.amount_cents : -txn.amount_cents)}</td>
-      <td>
+      <td className="suggest">
         <div>{txn.suggestion?.account_path || "—"}</div>
-        <div className="kind">
-          {txn.suggestion ? `${txn.suggestion.kind} · ${Math.round(txn.suggestion.confidence_bps / 100)}%` : ""}
+        <div className={txn.suggestion?.kind === "payroll_cash" ? "kind plain" : "kind"}>
+          {txn.suggestion ? suggestionKindLabel(txn.suggestion) : ""}
           {txn.suggestion?.parity_exception ? " · parity exception" : ""}
         </div>
         <div>{txn.suggestion?.rationale}</div>

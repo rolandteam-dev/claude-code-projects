@@ -8,6 +8,9 @@ export function proxy(request: NextRequest) {
   if (
     path.startsWith("/api/auth") ||
     path === "/api/ingest/finance" ||
+    path === "/api/ingest/sn-detail" ||
+    path === "/api/ingest/closings" ||
+    path === "/api/categorize/rerun" ||
     path.startsWith("/_next") ||
     path === "/login" ||
     path === "/setup"

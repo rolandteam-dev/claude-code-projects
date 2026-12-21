@@ -1,0 +1,49 @@
+Profit and Loss Detail (last month)
+October 2026
+
+Date                                                     Transaction Type   Num              Name              Memo/Description                         Split                           Amount       Balance
+
+Ordinary Income/Expenses
+
+Expenses
+
+Lead Gen/Marketing
+
+Entertainment/Other
+
+Meals
+
+                                                                                                               PURCHASE AUTHORIZED ON 10/03 SYNTH CAFE
+                 2026-10-04                              Expense                             Synth Cafe                                                 WF Company Card (2174)              $12.50       $12.50
+                                                                                                               HENDERSON NV CARD 4589
+
+                 Total for Meals                                                                                                                                                         $12.50
+
+                 Total for Entertainment/Other                                                                                                                                           $12.50
+
+General Advertising
+
+Internet Lead Gen
+
+Mojo
+
+                                                                                                                                                        AMEX Business Platinum CC
+                 2026-10-12                              Expense                             Synth Dialer      SYNTH DIALER CAGUAS PR XXXX3007                                           $169.00      $169.00
+                                                                                                                                                        -82009
+
+                 Total for Mojo                                                                                                                                                         $169.00
+
+Ylopo
+
+                 2026-10-15                              Expense                             Synth Leads       SYNTH LEADS MARINA DEL REY CA XXXX2009     AMEX Business Platinum CC     $55.65       $55.65
+                                                                                                                                                        -82009
+
+                 Total for Ylopo                                                                                                                                                         $55.65
+
+                 Total for Internet Lead Gen                                                                                                                                            $224.65
+
+                 Total for General Advertising                                                                                                                                          $224.65
+
+                 Total for Lead Gen/Marketing                                                                                                                                           $237.15
+
+                 Total for Expenses                                                                                                                                                     $237.15

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { api, money } from "@/lib/money";
+import { currentMonth } from "@/lib/month";
 
 type Period = { month: string; status: string };
 type Source = { id: number; mask: string; name: string };
@@ -18,7 +19,7 @@ export function PeriodsBoard() {
   const [periods, setPeriods] = useState<Period[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [recons, setRecons] = useState<Recon[]>([]);
-  const [month, setMonth] = useState("2026-10");
+  const [month, setMonth] = useState(currentMonth);
   const [sourceId, setSourceId] = useState("");
   const [statement, setStatement] = useState("");
   const [error, setError] = useState("");

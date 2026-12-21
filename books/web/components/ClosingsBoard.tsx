@@ -21,21 +21,34 @@ type Closing = {
 type Preview = { balanced: boolean; imbalance_cents: number; error: string };
 
 const empty = {
-  file_no: "MSR-2026-10-02",
-  property_address: "200 Synthetic Lane",
-  close_date: "2026-10-12",
+  file_no: "",
+  property_address: "",
+  close_date: "",
   side: "buyer",
   stream: "team",
   method: "journal",
-  gross: "5000.00",
+  gross: "",
+  lpt_fee: "",
+  agent_name: "",
+  agent_payout: "",
+  referral_kind: "none",
+  referral: "",
+  tc_fee: "",
+  bonus: "",
+  net: "",
+};
+
+const placeholders: Record<string, string> = {
+  file_no: "MSR-YYYY-MM-NN",
+  property_address: "Property address",
+  close_date: "YYYY-MM-DD",
+  gross: "0.00",
   lpt_fee: "195.00",
-  agent_name: "Agent Example",
-  agent_payout: "2000.00",
-  referral_kind: "zillow",
-  referral: "500.00",
+  agent_name: "Agent name",
+  agent_payout: "0.00",
+  referral: "0.00",
   tc_fee: "300.00",
-  bonus: "0.00",
-  net: "2005.00",
+  net: "0.00",
 };
 
 export function ClosingsBoard() {
@@ -102,7 +115,7 @@ export function ClosingsBoard() {
   return (
     <section>
       <h1>Closings</h1>
-      <p>October-style journal: gross income, the $195 fee, agent and referral, the coordinator fee, and net cash to checking 8000.</p>
+      <p>Commission entry (one per closing): gross income, the transaction fee, agent and referral, the coordinator fee, and net cash to checking 8000.</p>
       {error ? <p className="error">{error}</p> : null}
       <form
         className="card grid"
@@ -127,7 +140,11 @@ export function ClosingsBoard() {
         ).map(([key, label]) => (
           <label key={key}>
             {label}
-            <input value={form[key]} onChange={(event) => set(key, event.target.value)} />
+            <input
+              value={form[key]}
+              placeholder={placeholders[key] || ""}
+              onChange={(event) => set(key, event.target.value)}
+            />
           </label>
         ))}
         <label>
@@ -147,11 +164,11 @@ export function ClosingsBoard() {
             <option value="owner">owner</option>
           </select>
         </label>
-        <label>
+        <label className="span-2">
           Method
-          <select value={form.method} onChange={(event) => set("method", event.target.value)}>
-            <option value="journal">journal (Oct 2026+)</option>
-            <option value="split_deposit">split deposit (Aug/Sep)</option>
+          <select className="method" value={form.method} onChange={(event) => set("method", event.target.value)}>
+            <option value="journal">Commission entry (one per closing)</option>
+            <option value="split_deposit">Split deposit (legacy)</option>
           </select>
         </label>
         <label>

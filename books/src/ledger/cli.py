@@ -61,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     detail.add_argument("file")
     detail.add_argument("--month", required=True)
     detail.add_argument("--history", action="store_true")
+    detail.add_argument("--recategorize", action="store_true")
 
     closings = sub.add_parser("import-closings")
     closings.add_argument("file")
@@ -121,17 +122,20 @@ def main(argv: list[str] | None = None) -> int:
             from ledger.seed import get_entity
 
             text = Path(args.file).read_text()
-            print(
-                json.dumps(
-                    import_sn_detail(
-                        session,
-                        get_entity(session),
-                        text,
-                        args.month,
-                        learn_history=args.history,
-                    )
-                )
+            from ledger.ingest.sn_detail import recategorize_open
+
+            result = import_sn_detail(
+                session,
+                get_entity(session),
+                text,
+                args.month,
+                learn_history=args.history,
             )
+            if args.recategorize:
+                result["recategorized"] = recategorize_open(
+                    session, get_entity(session), load_settings()
+                )
+            print(json.dumps(result))
             return _finish(session)
         if args.cmd == "import-closings":
             from ledger.seed import get_entity

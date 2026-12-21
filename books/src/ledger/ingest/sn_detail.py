@@ -2,6 +2,10 @@
 
 The parser is intentionally strict about money and loose about layout. It is
 meant for a local text export, not for files committed to git.
+
+Two Simple Numbers layouts are supported:
+- 2024–early 2025: MM/DD/YYYY dates, Memo/Description is the bank/card text
+- late 2025–2026: YYYY-MM-DD dates, with separate Name and Memo/Description columns
 """
 
 from __future__ import annotations
@@ -11,28 +15,74 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ledger.categorize.engine import categorize_txn
 from ledger.categorize.normalize import merchant_key
 from ledger.coa import ASK_CODES
-from ledger.models import Account, Entity, Rule, SnLine
+from ledger.config import Settings, load_settings
+from ledger.models import Account, Entity, RawTxn, Rule, SnLine
 from ledger.money import parse_dollars
 
 _MONEY = re.compile(r"-?\$?\(?\d{1,3}(?:,\d{3})*\.\d{2}\)?|-?\$?\d+\.\d{2}")
-_DATE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})\s+(.*)$")
-_TOTAL_FOR = re.compile(r"^Total for (.+?)\s+(" + _MONEY.pattern + r")\s*$", re.IGNORECASE)
+_DATE_MDY = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})\b\s*(.*)$")
+_DATE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\b\s*(.*)$")
+_TOTAL_FOR = re.compile(
+    r"^Total for (.+?)(?:\s+with sub-accounts)?\s+(" + _MONEY.pattern + r")(?:\s+-)?\s*$",
+    re.IGNORECASE,
+)
 _TOTAL = re.compile(
     r"^Total (Income|Cost of Goods Sold|Expenses|Other Income|Other Expenses)\s+("
     + _MONEY.pattern
-    + r")\s*$",
+    + r")(?:\s+-)?\s*$",
     re.IGNORECASE,
 )
 _SECTION_PREFIXES = (
+    "Ordinary Income/Expenses:",
+    "Ordinary Income/Expense:",
     "Income:",
     "Cost of Goods Sold:",
     "Expenses:",
     "Other Income:",
     "Other Expenses:",
-    "Ordinary Income/Expense:",
 )
+_TXN_TYPES = (
+    "Credit Card Credit",
+    "Credit Card",
+    "Journal Entry",
+    "Sales Receipt",
+    "Expense",
+    "Deposit",
+    "Transfer",
+    "Payment",
+    "Invoice",
+    "Debit",
+    "Credit",
+    "Check",
+    "Bill",
+    "CHK",
+)
+_TXN_TYPE = re.compile(
+    r"^(?:" + "|".join(re.escape(item) for item in _TXN_TYPES) + r")\b\s*",
+    re.IGNORECASE,
+)
+_NUM = re.compile(r"^(?:MSR-\d{4}-\d{2}-\d{2,}|\d{3,6})\b\s*", re.IGNORECASE)
+_SPLIT_TAIL = re.compile(
+    r"(?:"
+    r"WF (?:Business Checking|Company Card|Payroll|Charity)(?:\s*\(\d{4}\))?|"
+    r"AMEX Business Platinum CC(?:\s*-?\s*\d+)?|"
+    r"-Split-|"
+    r"\(\d{4}\)|"
+    r"-\d{4,5}"
+    r")\s*$",
+    re.IGNORECASE,
+)
+_PAGE_HEADER = re.compile(r"\bDate\b.*\bAmount\b", re.IGNORECASE)
+_SKIP_LINE = re.compile(
+    r"^(Cash Basis\b|Profit and Loss Detail\b|Ordinary Income/Expenses\b|"
+    r"Ordinary Income/Expense\b|-- \d+ of \d+ --)",
+    re.IGNORECASE,
+)
+_OPEN_STATUSES = {"unreviewed", "suggested", "needs_closing"}
+_PNL_SECTIONS = {"income", "cogs", "expense", "other_income", "other_expense"}
 
 
 def _strip_known_prefix(path: str) -> str:
@@ -56,24 +106,196 @@ _TOTAL_SECTION = {
 }
 
 
-_MEMO_LEAD = re.compile(r"^(DEBIT|CREDIT|JOURNAL ENTRY|CHECK|CHK|BILL)\s+", re.IGNORECASE)
+def _collapse(line: str) -> str:
+    return " ".join(line.split())
+
+
+def _parse_date_line(line: str) -> tuple[str, str] | None:
+    iso = _DATE_ISO.match(line)
+    if iso:
+        return f"{iso.group(1)}-{iso.group(2)}-{iso.group(3)}", iso.group(4)
+    mdy = _DATE_MDY.match(line)
+    if mdy:
+        month = int(mdy.group(1))
+        day = int(mdy.group(2))
+        year = int(mdy.group(3))
+        return f"{year:04d}-{month:02d}-{day:02d}", mdy.group(4)
+    return None
+
+
+def _is_split_header(header: str) -> bool:
+    if header in {"-Split-", "Split"}:
+        return True
+    if header.startswith("WF ") or header.startswith("AMEX "):
+        return True
+    return bool(re.fullmatch(r"-?\d{4,5}", header))
+
+
+def _mixed_case_name(value: str) -> bool:
+    letters = [ch for ch in value if ch.isalpha()]
+    if not letters:
+        return False
+    return any(ch.islower() for ch in letters) and any(ch.isupper() for ch in letters)
+
+
+def _bank_memo(value: str) -> bool:
+    letters = [ch for ch in value if ch.isalpha()]
+    if len(letters) < 3:
+        return False
+    upper = sum(1 for ch in letters if ch.isupper())
+    return (upper / len(letters)) >= 0.8
+
+
+def prefer_bank_memo(text: str) -> str:
+    """Keep Memo/Description (bank/card text). Drop a leading QBO Name when both are present."""
+    tokens = text.split()
+    if len(tokens) < 2:
+        return text.strip()
+    for width in range(1, min(5, len(tokens))):
+        prefix = " ".join(tokens[:width])
+        rest = " ".join(tokens[width:])
+        if _mixed_case_name(prefix) and _bank_memo(rest):
+            return rest
+    return text.strip()
+
+
+def _strip_split(text: str) -> str:
+    cleaned = text.strip()
+    while cleaned:
+        nxt = _SPLIT_TAIL.sub("", cleaned).strip(" -")
+        if nxt == cleaned:
+            break
+        cleaned = nxt
+    return cleaned
+
+
+def vendor_text(memo: str) -> str:
+    body = memo.strip()
+    body = _TXN_TYPE.sub("", body).strip()
+    body = _NUM.sub("", body).strip()
+    body = _strip_split(body)
+    body = prefer_bank_memo(body)
+    # Wrapped layout lines can leave a QBO Name in the middle of the bank memo.
+    tokens = body.split()
+    cleaned: list[str] = []
+    i = 0
+    while i < len(tokens):
+        dropped = False
+        for width in range(1, min(4, len(tokens) - i)):
+            chunk = tokens[i : i + width]
+            name = " ".join(chunk)
+            if not _mixed_case_name(name):
+                continue
+            around = " ".join(tokens[:i] + tokens[i + width :])
+            if _bank_memo(around) and merchant_key(name) and merchant_key(name) in merchant_key(around):
+                i += width
+                dropped = True
+                break
+        if not dropped:
+            cleaned.append(tokens[i])
+            i += 1
+    return " ".join(cleaned).strip()
 
 
 def payee_from_memo(memo: str) -> str:
-    return merchant_key(_MEMO_LEAD.sub("", memo).strip())
+    return merchant_key(vendor_text(memo))
+
+
+def _is_structural(line: str, names: set[str]) -> bool:
+    if not line or _PAGE_HEADER.search(line) or _SKIP_LINE.match(line):
+        return True
+    if _TOTAL_FOR.match(line) or _TOTAL.match(line):
+        return True
+    header = _MONEY.sub("", line).strip(" -:")
+    return header in names and not _is_split_header(header)
+
+
+def _coalesce(text: str, names: set[str]) -> list[str]:
+    """Join wrapped memo lines so each transaction is one logical row."""
+    logical: list[str] = []
+    prefix: list[str] = []
+    current_date: str | None = None
+    current_rest: list[str] = []
+    current_tail = ""
+
+    def flush_current() -> None:
+        nonlocal current_date, current_rest, current_tail
+        if current_date is not None:
+            logical.append(" ".join([current_date, *current_rest, current_tail]).strip())
+            current_date = None
+            current_rest = []
+            current_tail = ""
+
+    for raw in text.splitlines():
+        line = _collapse(raw)
+        if not line:
+            continue
+        dated = _parse_date_line(line)
+        if dated:
+            flush_current()
+            current_date = dated[0]
+            rest = dated[1]
+            amounts = list(_MONEY.finditer(rest))
+            if amounts:
+                amount_match = amounts[-2] if len(amounts) >= 2 else amounts[-1]
+                body = vendor_text(rest[: amount_match.start()].strip())
+                current_tail = rest[amount_match.start() :].strip()
+                current_rest = prefix + ([body] if body else [])
+            else:
+                current_tail = ""
+                current_rest = prefix + ([vendor_text(rest)] if rest else [])
+            prefix = []
+            continue
+        if (
+            current_date is None
+            and logical
+            and logical[-1].lower().startswith("total for")
+            and not (_TOTAL_FOR.match(logical[-1]) or _TOTAL.match(logical[-1]))
+        ):
+            logical[-1] = f"{logical[-1]} {line}"
+            continue
+        if _is_structural(line, names) or line.lower().startswith("total for"):
+            flush_current()
+            prefix = []
+            logical.append(line)
+            continue
+        if _is_split_header(_MONEY.sub("", line).strip(" -:")):
+            if current_date is not None:
+                current_rest.append(line)
+            continue
+        if current_date is not None:
+            current_rest.append(line)
+        else:
+            prefix.append(line)
+    flush_current()
+    return logical
+
+
+def extract_detail_section(text: str) -> str:
+    """Keep the last P&L Detail section so a full monthly PDF export can be imported."""
+    idx = -1
+    for marker in ("Profit and Loss Detail (last month)", "Profit and Loss Detail"):
+        found = text.rfind(marker)
+        if found > idx:
+            idx = found
+    return text[idx:] if idx >= 0 else text
 
 
 def parse_detail(text: str, names: set[str]) -> dict:
+    text = extract_detail_section(text)
     stack: list[str] = []
     totals: dict[str, int] = {}
     transactions: list[dict] = []
-    for raw in text.splitlines():
-        line = " ".join(raw.split())
-        if not line:
+    for line in _coalesce(text, names):
+        if not line or _PAGE_HEADER.search(line) or _SKIP_LINE.match(line):
             continue
         total_for = _TOTAL_FOR.match(line)
         if total_for:
             name = total_for.group(1).strip()
+            if name.lower().endswith(" with sub-accounts"):
+                name = name[: -len(" with sub-accounts")].strip()
+            elif name.lower().endswith(" with"):
+                name = name[: -len(" with")].strip()
             amount = parse_dollars(total_for.group(2))
             path = _strip_known_prefix(":".join(stack))
             if path:
@@ -96,29 +318,100 @@ def parse_detail(text: str, names: set[str]) -> dict:
                 if stack:
                     stack.pop()
             continue
-        dated = _DATE.match(line)
+        dated = _parse_date_line(line)
         if dated and stack:
-            rest = dated.group(4)
+            when, rest = dated
+            # Coalesced rows store ISO dates even when the source used MM/DD/YYYY.
             amounts = list(_MONEY.finditer(rest))
             if not amounts:
                 continue
             amount_match = amounts[-2] if len(amounts) >= 2 else amounts[-1]
-            memo = rest[: amount_match.start()].strip()
+            memo = vendor_text(rest[: amount_match.start()].strip())
             path = _strip_known_prefix(":".join(stack))
             transactions.append(
                 {
-                    "date": f"{dated.group(3)}-{dated.group(1)}-{dated.group(2)}",
+                    "date": when,
                     "memo": memo,
                     "amount_cents": parse_dollars(amount_match.group(0)),
                     "path": path,
                 }
             )
             continue
-        header = line
-        header = _MONEY.sub("", header).strip(" -:")
-        if header in names:
+        header = _MONEY.sub("", line).strip(" -:")
+        if header in names and not _is_split_header(header):
             stack.append(header)
     return {"totals": totals, "transactions": transactions}
+
+
+def resolve_account(by_path: dict[str, Account], accounts: list[Account], path: str) -> Account | None:
+    exact = by_path.get(path)
+    if exact is not None:
+        return exact
+    parts = [part for part in path.split(":") if part]
+    if not parts:
+        return None
+    scored: list[tuple[int, Account]] = []
+    for account in accounts:
+        chart = [part for part in account.path.split(":") if part]
+        suffix = 0
+        for left, right in zip(reversed(parts), reversed(chart)):
+            if left != right:
+                break
+            suffix += 1
+        if suffix == 0:
+            continue
+        shared = len(set(parts) & set(chart))
+        scored.append((suffix * 10 + shared, account))
+    if not scored:
+        return None
+    scored.sort(key=lambda item: item[0], reverse=True)
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        return None
+    return scored[0][1]
+
+
+def recategorize_open(
+    session: Session,
+    entity: Entity,
+    settings: Settings | None = None,
+) -> int:
+    settings = settings or load_settings()
+    rows = session.scalars(
+        select(RawTxn).where(
+            RawTxn.entity_id == entity.id,
+            RawTxn.pending.is_(False),
+            RawTxn.status.in_(_OPEN_STATUSES),
+        )
+    )
+    count = 0
+    for txn in rows:
+        categorize_txn(session, txn, settings)
+        count += 1
+    session.flush()
+    return count
+
+
+def _pnl_names(session: Session, entity: Entity) -> set[str]:
+    names = set(
+        session.scalars(
+            select(Account.name).where(
+                Account.entity_id == entity.id,
+                Account.report_section.in_(_PNL_SECTIONS),
+            )
+        )
+    )
+    names.update(
+        {
+            "Income",
+            "Cost of Goods Sold",
+            "Expenses",
+            "Other Income",
+            "Other Expenses",
+            "Ordinary Income/Expense",
+            "Ordinary Income/Expenses",
+        }
+    )
+    return names
 
 
 def import_sn_detail(
@@ -129,19 +422,7 @@ def import_sn_detail(
     *,
     learn_history: bool = False,
 ) -> dict:
-    names = set(
-        session.scalars(select(Account.name).where(Account.entity_id == entity.id))
-    )
-    names.update(
-        {
-            "Income",
-            "Cost of Goods Sold",
-            "Expenses",
-            "Other Income",
-            "Other Expenses",
-            "Ordinary Income/Expense",
-        }
-    )
+    names = _pnl_names(session, entity)
     parsed = parse_detail(text, names)
     for path, amount in parsed["totals"].items():
         row = session.scalar(
@@ -165,15 +446,15 @@ def import_sn_detail(
             row.amount_cents = amount
     learned = 0
     if learn_history:
-        by_path = {
-            account.path: account
-            for account in session.scalars(
+        postable = list(
+            session.scalars(
                 select(Account).where(Account.entity_id == entity.id, Account.postable.is_(True))
             )
-        }
+        )
+        by_path = {account.path: account for account in postable}
         counts: dict[tuple[str, int], int] = {}
         for txn in parsed["transactions"]:
-            account = by_path.get(txn["path"])
+            account = resolve_account(by_path, postable, txn["path"])
             if account is None or account.code in ASK_CODES or account.report_section == "equity":
                 continue
             key = payee_from_memo(txn["memo"])
@@ -208,4 +489,41 @@ def import_sn_detail(
         "totals": len(parsed["totals"]),
         "transactions": len(parsed["transactions"]),
         "history_rules": learned,
+    }
+
+
+def import_sn_reports(
+    session: Session,
+    entity: Entity,
+    reports: list[dict],
+    *,
+    learn_history: bool = False,
+    recategorize: bool = False,
+    settings: Settings | None = None,
+) -> dict:
+    totals = 0
+    transactions = 0
+    history_rules = 0
+    months: list[str] = []
+    for report in reports:
+        month = str(report.get("month") or "").strip()
+        text = str(report.get("text") or "")
+        if not month:
+            raise ValueError("month is required")
+        if not text.strip():
+            raise ValueError("text is required")
+        result = import_sn_detail(
+            session, entity, text, month, learn_history=learn_history
+        )
+        totals += result["totals"]
+        transactions += result["transactions"]
+        history_rules += result["history_rules"]
+        months.append(month)
+    recategorized = recategorize_open(session, entity, settings) if recategorize else 0
+    return {
+        "months": months,
+        "totals": totals,
+        "transactions": transactions,
+        "history_rules": history_rules,
+        "recategorized": recategorized,
     }
