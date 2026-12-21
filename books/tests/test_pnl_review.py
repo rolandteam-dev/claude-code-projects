@@ -273,6 +273,17 @@ def test_ready_when_commissions_are_categorized(session):
     assert review["data_readiness"]["status"] == "ready"
 
 
+def test_missing_closings_when_income_is_zero(session):
+    accts = _books(session)
+    review = build_pnl_review(
+        session, accts["entity"], period="month", end_date="2026-10-31", as_of=AS_OF
+    )
+    ready = review["data_readiness"]
+    assert ready["status"] == "missing_closings"
+    assert "Missing closings" in ready["label"]
+    assert "$0" in ready["label"]
+
+
 def test_benchmark_thresholds():
     healthy = BucketSet(
         revenue=100_000,

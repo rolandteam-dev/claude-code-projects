@@ -440,6 +440,14 @@ def data_readiness(tax: BucketSet) -> dict:
             "reason": " ".join(reasons),
             "label": "Expenses Only — Commissions Not Yet Categorized",
         }
+    if revenue <= 0:
+        return {
+            "status": "missing_closings",
+            "uncategorized_income_cents": uncat,
+            "uncategorized_income_pct": uncat_pct,
+            "reason": "No commission income is posted for this period. Load closings before treating the month as ready.",
+            "label": "Missing closings ($0 income)",
+        }
     return {
         "status": "ready",
         "uncategorized_income_cents": uncat,
@@ -582,6 +590,21 @@ def build_narrative(
 ) -> dict:
     sections: list[dict] = []
     actions: list[str] = []
+
+    if readiness["status"] == "missing_closings":
+        sections.append(
+            {
+                "id": "readiness",
+                "title": "Data readiness",
+                "body": (
+                    "Missing closings ($0 income). "
+                    f"{readiness['reason']} Do not read this month as a finished close."
+                ),
+            }
+        )
+        actions.append("Load the month's closings, then rebuild the P&L review.")
+        text = " ".join(section["body"] for section in sections)
+        return {"sections": sections, "action_items": actions[:3], "text": text}
 
     if readiness["status"] == "expenses_only":
         sections.append(

@@ -437,10 +437,13 @@ export function PnlReviewBoard() {
       ) : null}
       {review ? (
         <>
-          {review.data_readiness.status === "expenses_only" ? (
+          {review.data_readiness.status === "expenses_only" ||
+          review.data_readiness.status === "missing_closings" ? (
             <p className="banner">
-              <strong>{review.data_readiness.label}.</strong> {review.data_readiness.reason} Do not read gross or net
-              margins until commissions are categorized.
+              <strong>{review.data_readiness.label}.</strong> {review.data_readiness.reason}{" "}
+              {review.data_readiness.status === "missing_closings"
+                ? "Do not treat this period as a finished close."
+                : "Do not read gross or net margins until commissions are categorized."}
             </p>
           ) : (
             <p className="note">Data readiness: {review.data_readiness.label}.</p>

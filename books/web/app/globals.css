@@ -35,6 +35,8 @@ input, select {
   border-radius: 6px;
   padding: 0.4rem 0.55rem;
 }
+.span-2 { grid-column: span 2; }
+select.method { width: 100%; }
 .app { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
 main { min-width: 0; }
 aside {
@@ -68,6 +70,8 @@ th { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; colo
 .out { color: var(--bad); }
 .in { color: var(--green); }
 .kind { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.kind.plain { text-transform: none; letter-spacing: 0; font-size: 0.85rem; }
+td.suggest { min-width: 16rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; margin: 0 0 1rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.7rem; }
 .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.6rem; margin: 1rem 0; }

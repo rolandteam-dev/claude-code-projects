@@ -21,10 +21,11 @@ from ledger.config import load_settings
 from ledger.db import get_session
 from ledger.demo import load_demo
 from ledger.errors import BooksError, ClosingImbalance, PeriodLocked
+from ledger.ingest.closings_import import import_closings, parse_closings_csv
 from ledger.ingest.finance import ingest_finance
 from ledger.ingest.gusto import import_gusto_csv
 from ledger.ingest.plaid import PlaidClient, sync_all
-from ledger.ingest.sn_detail import import_sn_detail
+from ledger.ingest.sn_detail import import_sn_reports
 from ledger.models import Account, Closing, Period, RawTxn, Recon, SourceAccount, Suggestion
 from ledger.periods import ensure_period, month_end, set_status
 from ledger.posting.closings import closing_public, post_closing, preview, upsert_closing
@@ -85,10 +86,23 @@ class ReconcileBody(BaseModel):
     use_sn: bool = False
 
 
-class TextBody(BaseModel):
+class ReportText(BaseModel):
     text: str
+    month: str
+
+
+class TextBody(BaseModel):
+    text: str = ""
     month: str | None = None
     learn_history: bool = False
+    recategorize: bool = False
+    reports: list[ReportText] | None = None
+
+
+class ClosingsImportBody(BaseModel):
+    closings: list[dict] | None = None
+    csv: str | None = None
+    post: bool = False
 
 
 class ReverseBody(BaseModel):
@@ -633,17 +647,59 @@ def ingest_gusto(
 def ingest_sn(
     body: TextBody,
     session: Session = Depends(get_session),
-    _: None = Depends(require_token),
+    _: None = Depends(require_finance_token),
 ) -> dict:
-    if not body.month:
-        raise HTTPException(400, detail="month is required")
+    reports = [row.model_dump() for row in body.reports] if body.reports else []
+    if not reports:
+        if not body.month:
+            raise HTTPException(400, detail="month is required")
+        if not body.text.strip():
+            raise HTTPException(400, detail="text is required")
+        reports = [{"month": body.month, "text": body.text}]
     entity = _entity(session)
     try:
-        return import_sn_detail(
-            session, entity, body.text, body.month, learn_history=body.learn_history
+        return import_sn_reports(
+            session,
+            entity,
+            reports,
+            learn_history=body.learn_history,
+            recategorize=body.recategorize,
+            settings=load_settings(),
         )
+    except (BooksError, ValueError) as exc:
+        raise _error(exc) from exc
+
+
+@app.post("/api/ingest/closings")
+def ingest_closings(
+    body: ClosingsImportBody,
+    session: Session = Depends(get_session),
+    _: None = Depends(require_finance_token),
+) -> dict:
+    rows = list(body.closings or [])
+    if body.csv:
+        try:
+            rows.extend(parse_closings_csv(body.csv))
+        except BooksError as exc:
+            raise _error(exc) from exc
+    if not rows:
+        raise HTTPException(400, detail="pass closings or csv")
+    entity = _entity(session)
+    try:
+        return import_closings(session, entity, rows, post=body.post)
     except BooksError as exc:
         raise _error(exc) from exc
+
+
+@app.post("/api/categorize/rerun")
+def rerun_categorize(
+    session: Session = Depends(get_session),
+    _: None = Depends(require_finance_token),
+) -> dict:
+    from ledger.ingest.sn_detail import recategorize_open
+
+    entity = _entity(session)
+    return {"recategorized": recategorize_open(session, entity, load_settings())}
 
 
 @app.post("/api/reconcile")

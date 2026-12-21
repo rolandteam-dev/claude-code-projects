@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { api, money } from "@/lib/money";
+import { currentMonth } from "@/lib/month";
 
 type Line = { name: string; depth: number; cents: number; percent: number | null; kind: string };
 type Report = {
@@ -24,7 +25,7 @@ const keys = [
 ];
 
 export function ReportsBoard() {
-  const [month, setMonth] = useState("2026-10");
+  const [month, setMonth] = useState(currentMonth);
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [drive, setDrive] = useState("");

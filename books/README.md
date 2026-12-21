@@ -94,6 +94,45 @@ curl -X POST "$BOOKS_WEB_URL/api/ingest/finance" \
 
 The route bypasses Google sign-in and requires `Authorization: Bearer <BOOKS_API_TOKEN>`. A missing token is 401, an invalid token is 403, and an unset `BOOKS_API_TOKEN` is 403. Pending rows are skipped. Posted rows upsert on `(entity_id, plaid_txn_id)` with ids stored as `fin:<id>`. Amounts use the Plaid sign convention (positive = outflow). The response is `{inserted, updated, skipped_pending, skipped_unmatched, conflicts}`. Do not put real transactions or the token in git.
 
+## Historical Simple Numbers import and closing bulk load
+
+These routes use the same `BOOKS_API_TOKEN` as the daily finance sync. Call them on the public `books-web` URL after deploy. `pdftotext -layout report.pdf report.txt` is the expected text export. The importer accepts both Simple Numbers date formats (`MM/DD/YYYY` on 2024–early 2025 reports and `YYYY-MM-DD` on later month-end reports) and learns vendor history from Memo/Description, the bank or card text.
+
+Learn rules from one or more P&L Detail exports, then re-run categorization on unreviewed transactions:
+
+```bash
+# one report
+curl -X POST "$BOOKS_WEB_URL/api/ingest/sn-detail" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"month\":\"2026-10\",\"learn_history\":true,\"recategorize\":true,\"text\":$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' report.txt)}"
+
+# several months in one call
+curl -X POST "$BOOKS_WEB_URL/api/ingest/sn-detail" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"learn_history":true,"recategorize":true,"reports":[{"month":"2025-04","text":"..."},{"month":"2026-10","text":"..."}]}'
+```
+
+Re-running the same report is idempotent: `sn_line` rows upsert on month + account path, and history rules upsert on merchant key. `POST /api/categorize/rerun` repeats categorization without importing another report.
+
+Bulk-load closings from JSON or CSV. Dollar fields (`gross`, `net`, …) and cent fields (`gross_cents`, `net_cents`) are both accepted. Rows upsert on `file_no`. A closing that is already posted is skipped.
+
+```bash
+curl -X POST "$BOOKS_WEB_URL/api/ingest/closings" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"post":false,"closings":[{"file_no":"MSR-2026-10-01","property_address":"100 Synthetic Lane","close_date":"2026-10-06","side":"buyer","stream":"team","method":"journal","gross":"10000.00","lpt_fee":"195.00","agent_payout":"4000.00","referral_kind":"zillow","referral":"1500.00","tc_fee":"300.00","net":"4005.00"}]}'
+```
+
+Local CLI equivalents, against `DATABASE_URL`:
+
+```bash
+pdftotext -layout report.pdf report.txt
+python -m ledger.cli import-sn-detail report.txt --month 2026-10 --history --recategorize
+python -m ledger.cli import-closings closings.json --post
+```
+
 ## Acceptance check
 
 After the October activity and the twenty closings are in the live database (loaded from a private file, not from git):
@@ -133,7 +172,7 @@ Required names from the brief, plus two optional controls:
 | `AI_API_KEY` | Anthropic key. Suggestions only; never auto-posts. |
 | `AI_MODEL` | Optional. Default `claude-sonnet-4-5` |
 | `APP_BASE_URL` | Review UI origin, used as the OAuth redirect base |
-| `BOOKS_API_TOKEN` | When set, the review API requires `Authorization: Bearer`. Required for `POST /api/ingest/finance`; that route stays closed while the variable is unset. |
+| `BOOKS_API_TOKEN` | When set, the review API requires `Authorization: Bearer`. Required for `POST /api/ingest/finance`, `POST /api/ingest/sn-detail`, `POST /api/ingest/closings`, and `POST /api/categorize/rerun`; those routes stay closed while the variable is unset. |
 | `BOOKS_API_URL` | Review UI only. Where the Python API listens. |
 | `BOOKS_PNL_TARGET` | Optional path or JSON for `books reconcile`. |
 | `BOOKS_ALLOW_DEMO` | Set to `1` only on a local database to load synthetic rows. |
@@ -148,7 +187,7 @@ python -m ledger.cli seed
 python -m ledger.cli serve
 python -m ledger.cli sync-plaid
 python -m ledger.cli import-gusto payroll.csv
-python -m ledger.cli import-sn-detail report.txt --month 2026-10 --history
+python -m ledger.cli import-sn-detail report.txt --month 2026-10 --history --recategorize
 python -m ledger.cli import-closings closings.json --post
 python -m ledger.cli import-opening balances.json
 python -m ledger.cli report --month 2026-10 --out ./var --drive
