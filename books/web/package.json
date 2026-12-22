@@ -4,7 +4,9 @@
   "scripts": {
     "dev": "next dev --port 3210",
     "build": "next build",
-    "start": "next start --port 3210"
+    "start": "next start --port 3210",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --import ./lib/ts-ext.mjs lib/proxyAuth.selftest.mjs"
   },
   "dependencies": {
     "next": "16.2.12",
