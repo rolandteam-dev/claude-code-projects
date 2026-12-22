@@ -106,4 +106,4 @@ With no start date the cap stays at 50. Each person gets at most one message per
 
 Sending pauses on its own when bounces reach 2% (after at least 50 sends). Complaints pause sooner while volume is low: 3 complaints in total, or 2 in a single day, through the first 1,000 sends. After that, complaints pause when they exceed 0.1% of sends over the trailing 7 days. A rate that lands on 0.1% does not pause. `RUUSTER_SEND_PAUSED=true` pauses by hand.
 
-During the warm-up, watch the Resend dashboard and the DMARC reports. Do not raise the caps by hand while a pause is on. The v1 email sequence is a later change; turning the flag on before that sequence exists does not send it.
+During the warm-up, watch the Resend dashboard and the DMARC reports. Do not raise the caps by hand while a pause is on. The v1 listing email is in `docs/ruuster/v1.md`. Turning `RUUSTER_SEND_ENABLED` on is what allows that sequence to send.

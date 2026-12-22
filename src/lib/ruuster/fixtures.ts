@@ -1,0 +1,60 @@
+/**
+ * Sample listings for a Ruuster preview when the live IDX feed is empty.
+ * Addresses are examples, not real homes.
+ */
+import type { Listing } from "@/lib/idx/types";
+
+export const PREVIEW_LISTINGS: Listing[] = [
+  {
+    id: "preview-1",
+    mlsNumber: "1000001",
+    status: "Active",
+    listPrice: 525_000,
+    address: { line1: "1234 Example Desert View Dr", city: "Henderson", state: "NV", postalCode: "89014" },
+    beds: 3,
+    baths: 2.5,
+    sqft: 2140,
+    propertyType: "Single Family",
+    description: "",
+    photos: ["https://cdn.repliers.io/preview-1.jpg"],
+    listedDate: new Date().toISOString().slice(0, 10),
+    listingOffice: "Example Office",
+    subdivision: "Green Valley",
+    daysOnMarket: 2,
+  },
+  {
+    id: "preview-2",
+    mlsNumber: "1000002",
+    status: "Active",
+    listPrice: 589_900,
+    address: { line1: "5678 Example Paseo Ln", city: "Henderson", state: "NV", postalCode: "89044" },
+    beds: 4,
+    baths: 3,
+    sqft: 2480,
+    propertyType: "Single Family",
+    description: "",
+    photos: ["https://cdn.repliers.io/preview-2.jpg"],
+    listedDate: "2026-01-01",
+    listingOffice: "Example Office",
+    subdivision: "Inspirada",
+    daysOnMarket: 40,
+    history: [{ date: "2026-02-01", event: "Price Change", price: 604_900 }],
+  },
+  {
+    id: "preview-3",
+    mlsNumber: "1000003",
+    status: "Active",
+    listPrice: 479_000,
+    address: { line1: "9012 Example Canyon Ridge Way", city: "Henderson", state: "NV", postalCode: "89052" },
+    beds: 3,
+    baths: 2,
+    sqft: 1890,
+    propertyType: "Single Family",
+    description: "",
+    photos: ["https://cdn.repliers.io/preview-3.jpg"],
+    listedDate: new Date().toISOString().slice(0, 10),
+    listingOffice: "Example Office",
+    subdivision: "Anthem",
+    daysOnMarket: 1,
+  },
+];

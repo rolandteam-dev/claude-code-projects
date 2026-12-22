@@ -1,0 +1,379 @@
+#!/usr/bin/env node
+/**
+ * Ruuster v1: listing picks, email rendering, sender identity, cadence,
+ * signed clicks, bot filtering, and fail-closed send gates.
+ * No network, no Follow Up Boss writes, no email send.
+ *
+ *   npm run ruuster:v1:test
+ */
+import assert from "node:assert/strict";
+import { openBuyerAction, sealBuyerAction, sealBuyerLink } from "../../src/lib/buyer/link.ts";
+import { fallbackCriteria, resolveCriteria } from "../../src/lib/ruuster/criteria.ts";
+import { findListingsForCriteria, selectListings, subjectFor } from "../../src/lib/ruuster/listings.ts";
+import { resolveSender } from "../../src/lib/ruuster/sender.ts";
+import { cadenceDays, isDue } from "../../src/lib/ruuster/cadence.ts";
+import { renderRuusterEmail } from "../../src/lib/ruuster/template.ts";
+import { buildTemplateLinks, destinationFor } from "../../src/lib/ruuster/links.ts";
+import { isScannerUserAgent, shouldIgnoreEngagementClick } from "../../src/lib/ruuster/bots.ts";
+import { handleRuusterClick } from "../../src/lib/ruuster/click.ts";
+import { memoryRuusterStore, resetMemoryRuusterStore } from "../../src/lib/ruuster/store.ts";
+import { runRuusterSend } from "../../src/lib/ruuster/send.ts";
+import { renderPreview } from "../../src/lib/ruuster/preview.ts";
+import { PREVIEW_LISTINGS } from "../../src/lib/ruuster/fixtures.ts";
+import { evaluateSendGate } from "../../src/lib/engine/policy.ts";
+
+const SECRET = "buyer-link-test-secret";
+const NOW = new Date("2026-06-15T17:00:00Z");
+
+let passed = 0;
+const cases = [];
+function test(name, fn) {
+  cases.push([name, fn]);
+}
+
+async function run() {
+  for (const [name, fn] of cases) {
+    try {
+      await fn();
+      passed++;
+      console.log(`ok  ${name}`);
+    } catch (e) {
+      console.error(`FAIL ${name}\n`, e);
+      process.exitCode = 1;
+    }
+  }
+  console.log(`${passed}/${cases.length} passed${process.exitCode ? ", some FAILED" : ""}`);
+}
+
+async function withSecret(fn) {
+  const saved = process.env.BUYER_LINK_SECRET;
+  process.env.BUYER_LINK_SECRET = SECRET;
+  try {
+    return await fn();
+  } finally {
+    if (saved === undefined) delete process.env.BUYER_LINK_SECRET;
+    else process.env.BUYER_LINK_SECRET = saved;
+  }
+}
+
+function listing(overrides = {}) {
+  return {
+    id: overrides.id ?? "L1",
+    mlsNumber: overrides.mlsNumber ?? "1000001",
+    status: "Active",
+    listPrice: overrides.listPrice ?? 525_000,
+    address: {
+      line1: overrides.line1 ?? "1234 Example Desert View Dr",
+      city: overrides.city ?? "Henderson",
+      state: "NV",
+      postalCode: "89014",
+    },
+    beds: 3,
+    baths: 2.5,
+    sqft: 2140,
+    propertyType: overrides.propertyType ?? "Single Family",
+    description: "",
+    photos: overrides.photos ?? ["https://cdn.repliers.io/example.jpg"],
+    listedDate: overrides.listedDate ?? "2026-06-10",
+    listingOffice: "Example Office",
+    subdivision: overrides.subdivision ?? "Green Valley",
+    daysOnMarket: overrides.daysOnMarket ?? 5,
+    history: overrides.history,
+  };
+}
+
+const headers = (map = {}) => ({ get: (name) => map[name.toLowerCase()] ?? null });
+
+test("fallback search is Henderson and Las Vegas single-family $350k–$750k", async () => {
+  const criteria = fallbackCriteria();
+  assert.deepEqual(criteria.cities, ["Henderson", "Las Vegas"]);
+  assert.equal(criteria.minPrice, 350_000);
+  assert.equal(criteria.maxPrice, 750_000);
+  assert.equal(resolveCriteria({}).source, "fallback");
+  const seen = [];
+  await findListingsForCriteria(criteria, {
+    now: NOW,
+    getListings: async (filters) => {
+      seen.push(filters);
+      return { listings: [], total: 0, isSampleData: false };
+    },
+  });
+  assert.equal(seen.length, 2);
+  assert.deepEqual(
+    seen.map((item) => item.city).sort(),
+    ["Henderson", "Las Vegas"],
+  );
+  assert.equal(seen[0].minPrice, 350_000);
+  assert.equal(seen[0].maxPrice, 750_000);
+  assert.equal(seen[0].propertyType, "Single Family");
+});
+
+test("prior clicks and FUB price beat the fallback", () => {
+  const fromClicks = resolveCriteria({ clicks: [{ city: "Henderson", price: 525_000 }] });
+  assert.equal(fromClicks.source, "clicks");
+  assert.deepEqual(fromClicks.cities, ["Henderson"]);
+  const fromFub = resolveCriteria({ person: { price: 600_000, cities: ["Las Vegas"] } });
+  assert.equal(fromFub.source, "fub");
+  assert.deepEqual(fromFub.cities, ["Las Vegas"]);
+});
+
+test("listing pick prefers new listings and price drops, and needs a real price in the subject", () => {
+  const picked = selectListings(
+    [
+      listing({ id: "old", mlsNumber: "9", daysOnMarket: 80, listedDate: "2026-01-01", listPrice: 500_000 }),
+      listing({ id: "drop", mlsNumber: "8", daysOnMarket: 40, history: [{ date: "2026-06-01", event: "Price Change", price: 540_000 }] }),
+      listing({ id: "new", mlsNumber: "7", daysOnMarket: 2 }),
+      listing({ id: "condo", propertyType: "Condo", listPrice: 400_000 }),
+      listing({ id: "vegas", city: "Las Vegas", mlsNumber: "6", daysOnMarket: 3 }),
+    ],
+    fallbackCriteria(),
+    NOW,
+  );
+  assert.ok(picked.length >= 3);
+  assert.equal(picked[0].badge?.kind, "new");
+  assert.ok(picked.some((item) => item.badge?.kind === "drop"));
+  assert.ok(!picked.some((item) => item.listing.propertyType === "Condo"));
+  const subject = subjectFor(picked);
+  assert.match(subject, /\$525K|\$5\d\dK|\$\d/);
+  assert.match(subject, /Henderson|Las Vegas/);
+});
+
+test("From name is the assigned agent, with Mike Roland for pond or unassigned", () => {
+  const assigned = resolveSender({ name: "Alex Agent", email: "alex@therolandteam.com" });
+  assert.equal(assigned.from, "Alex Agent <alerts@mail.therolandteam.com>");
+  assert.equal(assigned.replyTo, "alex@therolandteam.com");
+  const pond = resolveSender({ name: "Pond Lead", email: "pond@therolandteam.com", inPond: true });
+  assert.equal(pond.from, "Mike Roland <alerts@mail.therolandteam.com>");
+  assert.equal(pond.replyTo, "mike@therolandteam.com");
+  const none = resolveSender(null);
+  assert.equal(none.fromName, "Mike Roland");
+});
+
+test("template matches the approved layout and stays clear of a street office address", async () => {
+  await withSecret(() => {
+    const criteria = { cities: ["Henderson"], minPrice: 350_000, maxPrice: 750_000, source: "fallback" };
+    const listings = selectListings(PREVIEW_LISTINGS, criteria, NOW);
+    const sender = resolveSender(null);
+    const links = buildTemplateLinks({ email: "alex@example.com", listings, criteria, now: NOW });
+    assert.ok(links);
+    const rendered = renderRuusterEmail({
+      firstName: "Alex",
+      listings,
+      criteria,
+      sender,
+      links,
+      env: { POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101" },
+    });
+    assert.match(rendered.html, /The Roland Team/);
+    assert.match(rendered.html, /Hi Alex/);
+    assert.match(rendered.html, /just hit reply/);
+    assert.match(rendered.html, /See all matching Henderson homes/);
+    assert.match(rendered.html, /Thinking about selling\? Check your home value/);
+    assert.match(rendered.html, /Not looking right now \(pause alerts\)/);
+    assert.match(rendered.html, /NV License #S\.0177048/);
+    assert.match(rendered.html, /The Roland Team \| LPT Realty/);
+    assert.match(rendered.html, /PO Box 1, Las Vegas, NV 89101/);
+    assert.match(rendered.html, /Unsubscribe/);
+    assert.match(rendered.text, /View photos|therolandteam.com|\$525,000/);
+    assert.doesNotMatch(rendered.html, /Pecos/i);
+    assert.doesNotMatch(rendered.html, /\bbroker\b/i);
+    assert.doesNotMatch(rendered.html, /\bowner\b/i);
+    assert.doesNotMatch(rendered.text, /Pecos/i);
+    assert.match(rendered.subject, /Henderson/);
+  });
+});
+
+test("cadence is biweekly until a listing click, then weekly", () => {
+  assert.equal(cadenceDays(false), 14);
+  assert.equal(cadenceDays(true), 7);
+  const last = new Date("2026-06-01T17:00:00Z");
+  assert.equal(isDue(last, false, new Date("2026-06-10T17:00:00Z")), false);
+  assert.equal(isDue(last, false, new Date("2026-06-15T17:00:00Z")), true);
+  assert.equal(isDue(last, true, new Date("2026-06-08T17:00:00Z")), true);
+});
+
+test("action tokens seal with BUYER_LINK_SECRET and identity tokens stay separate", async () => {
+  await withSecret(() => {
+    const token = sealBuyerAction("alex@example.com", { action: "listing", listingId: "1000001", city: "Henderson", price: 525000 }, { now: NOW });
+    assert.ok(token);
+    const opened = openBuyerAction(token, { now: NOW });
+    assert.equal(opened.email, "alex@example.com");
+    assert.equal(opened.action, "listing");
+    assert.equal(opened.listingId, "1000001");
+    const identity = sealBuyerLink("alex@example.com", { now: NOW });
+    assert.equal(openBuyerAction(identity, { now: NOW }), null);
+    assert.equal(destinationFor(opened), "https://therolandteam.com/home/1000001");
+  });
+  const saved = process.env.BUYER_LINK_SECRET;
+  delete process.env.BUYER_LINK_SECRET;
+  try {
+    assert.equal(sealBuyerAction("alex@example.com", { action: "pause" }), null);
+  } finally {
+    if (saved === undefined) delete process.env.BUYER_LINK_SECRET;
+    else process.env.BUYER_LINK_SECRET = saved;
+  }
+});
+
+test("scanner and prefetch clicks do not record engagement", async () => {
+  assert.equal(isScannerUserAgent("Mozilla/5.0"), false);
+  assert.equal(isScannerUserAgent("Proofpoint URL Defense"), true);
+  assert.equal(
+    shouldIgnoreEngagementClick({
+      userAgent: "Mozilla/5.0",
+      headers: headers({ purpose: "prefetch" }),
+      now: NOW,
+    }),
+    true,
+  );
+
+  await withSecret(async () => {
+    resetMemoryRuusterStore();
+    const token = sealBuyerAction("alex@example.com", { action: "listing", listingId: "1000001", city: "Henderson", price: 525000 }, { now: NOW });
+    await memoryRuusterStore.recordSend("alex@example.com", NOW);
+    const scanner = await handleRuusterClick({
+      token,
+      userAgent: "curl/8.0",
+      headers: headers(),
+      deps: { store: memoryRuusterStore, now: new Date(NOW.getTime() + 60_000), getListing: async () => null, logEvent: async () => ({ ok: true }), alert: async () => ({ sent: false }) },
+    });
+    assert.equal(scanner.ok, true);
+    assert.equal(scanner.recorded, false);
+    const landing = await handleRuusterClick({
+      token,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      deps: { store: memoryRuusterStore, now: new Date(NOW.getTime() + 60_000), getListing: async () => null, logEvent: async () => ({ ok: true }), alert: async () => ({ sent: false }) },
+    });
+    assert.equal(landing.landing, true);
+    assert.equal(landing.recorded, false);
+    let fubWrites = 0;
+    const confirmed = await handleRuusterClick({
+      token,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      confirm: true,
+      deps: {
+        store: memoryRuusterStore,
+        now: new Date(NOW.getTime() + 60_000),
+        env: {},
+        getListing: async () => null,
+        logEvent: async () => {
+          fubWrites += 1;
+          return { ok: false, reason: "writes-disabled" };
+        },
+        alert: async () => ({ sent: false }),
+      },
+    });
+    assert.equal(confirmed.recorded, true);
+    const contact = await memoryRuusterStore.get("alex@example.com");
+    assert.equal(contact.clickedListing, true);
+    assert.equal(fubWrites, 1);
+  });
+});
+
+test("pause and unsubscribe suppress immediately, and seller clicks stay gated", async () => {
+  await withSecret(async () => {
+    resetMemoryRuusterStore();
+    const pause = sealBuyerAction("alex@example.com", { action: "pause" }, { now: NOW });
+    const paused = await handleRuusterClick({
+      token: pause,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      deps: { store: memoryRuusterStore, now: NOW },
+    });
+    assert.equal(paused.recorded, true);
+    assert.equal(await memoryRuusterStore.suppressionReason("alex@example.com"), "pause");
+
+    resetMemoryRuusterStore();
+    const seller = sealBuyerAction("seller@example.com", { action: "seller" }, { now: NOW });
+    let alerts = 0;
+    const confirmed = await handleRuusterClick({
+      token: seller,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      confirm: true,
+      deps: {
+        store: memoryRuusterStore,
+        now: NOW,
+        env: {},
+        logEvent: async () => ({ ok: false, reason: "writes-disabled" }),
+        alert: async () => {
+          alerts += 1;
+          return { sent: false, reason: "disabled" };
+        },
+      },
+    });
+    assert.equal(confirmed.destination, "https://home.therolandteam.com");
+    assert.equal(alerts, 1);
+  });
+});
+
+test("send stays fail-closed and a dry run never calls the mailer", async () => {
+  resetMemoryRuusterStore();
+  assert.equal(evaluateSendGate({ env: {}, exclusionsPopulated: true }).code, "flag-off");
+  let mailed = 0;
+  const savedSecret = process.env.BUYER_LINK_SECRET;
+  process.env.BUYER_LINK_SECRET = SECRET;
+  const people = [
+    {
+      id: "1",
+      email: "buyer@example.com",
+      firstName: "Alex",
+      lastName: "Buyer",
+      tags: ["Buyer"],
+      cities: [],
+      custom: {},
+    },
+  ];
+  const dry = await runRuusterSend({
+    dryRun: true,
+    deps: {
+      env: { BUYER_LINK_SECRET: SECRET, POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101", RUUSTER_EXCLUSION_EMAILS: "keep@example.com" },
+      now: NOW,
+      store: memoryRuusterStore,
+      people,
+      getListings: async () => ({ listings: PREVIEW_LISTINGS, total: PREVIEW_LISTINGS.length, isSampleData: true }),
+      lookupAgent: async () => null,
+      sendMail: async () => {
+        mailed += 1;
+        return { ok: true };
+      },
+    },
+  });
+  assert.equal(dry.dryRun, true);
+  assert.ok(dry.wouldSend >= 1);
+  assert.equal(mailed, 0);
+
+  const blocked = await runRuusterSend({
+    dryRun: false,
+    deps: {
+      env: { BUYER_LINK_SECRET: SECRET, POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101", RUUSTER_EXCLUSION_EMAILS: "keep@example.com" },
+      now: NOW,
+      store: memoryRuusterStore,
+      people,
+      getListings: async () => ({ listings: PREVIEW_LISTINGS, total: 3, isSampleData: true }),
+      sendMail: async () => {
+        mailed += 1;
+        return { ok: true };
+      },
+    },
+  });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.gate, "flag-off");
+  assert.equal(mailed, 0);
+  if (savedSecret === undefined) delete process.env.BUYER_LINK_SECRET;
+  else process.env.BUYER_LINK_SECRET = savedSecret;
+
+  await withSecret(async () => {
+    const preview = await renderPreview({
+      listings: PREVIEW_LISTINGS,
+      criteria: { cities: ["Henderson"], minPrice: 350_000, maxPrice: 750_000, source: "fallback" },
+      now: NOW,
+      env: { BUYER_LINK_SECRET: SECRET, POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101" },
+    });
+    assert.ok(!("error" in preview));
+    assert.match(preview.rendered.html, /See all matching Henderson homes/);
+  });
+});
+
+await run();
