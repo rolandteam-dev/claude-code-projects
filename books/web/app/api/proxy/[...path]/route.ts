@@ -1,20 +1,32 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
+import { authorizationPresented, reviewBearerAuthorized } from "@/lib/proxyAuth";
 import { devOpen, readSession } from "@/lib/session";
 
-async function authorized(): Promise<boolean> {
-  if (devOpen()) return true;
+async function sessionEmail(): Promise<string | null> {
   const jar = await cookies();
-  return Boolean(
-    readSession(jar.get("books_session")?.value, process.env.GOOGLE_OAUTH_CLIENT_SECRET || null),
-  );
+  return readSession(jar.get("books_session")?.value, process.env.GOOGLE_OAUTH_CLIENT_SECRET || null);
+}
+
+async function authorize(request: NextRequest): Promise<NextResponse | null> {
+  if (devOpen()) return null;
+  if (await sessionEmail()) return null;
+
+  const authorization = request.headers.get("authorization");
+  if (!authorizationPresented(authorization)) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  const bearer = reviewBearerAuthorized(authorization);
+  if (!bearer.ok) {
+    return NextResponse.json({ error: bearer.error }, { status: bearer.status });
+  }
+  return null;
 }
 
 async function forward(request: NextRequest, path: string[], method: string) {
-  if (!(await authorized())) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
+  const denied = await authorize(request);
+  if (denied) return denied;
   const api = process.env.BOOKS_API_URL || "http://127.0.0.1:8000";
   const headers = new Headers();
   const contentType = request.headers.get("content-type");

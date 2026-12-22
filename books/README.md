@@ -94,6 +94,25 @@ curl -X POST "$BOOKS_WEB_URL/api/ingest/finance" \
 
 The route bypasses Google sign-in and requires `Authorization: Bearer <BOOKS_API_TOKEN>`. A missing token is 401, an invalid token is 403, and an unset `BOOKS_API_TOKEN` is 403. Pending rows are skipped. Posted rows upsert on `(entity_id, plaid_txn_id)` with ids stored as `fin:<id>`. Amounts use the Plaid sign convention (positive = outflow). The response is `{inserted, updated, skipped_pending, skipped_unmatched, conflicts}`. Do not put real transactions or the token in git.
 
+## Review API
+
+The Review UI still uses Google sign-in and the `books_session` cookie. Callers that send a valid `Authorization: Bearer <BOOKS_API_TOKEN>` header can use the same review proxy without that cookie:
+
+```bash
+curl "$BOOKS_WEB_URL/api/proxy/transactions?status=suggested&limit=50&offset=0" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN"
+
+curl "$BOOKS_WEB_URL/api/proxy/accounts" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN"
+
+curl -X POST "$BOOKS_WEB_URL/api/proxy/transactions/123/decide" \
+  -H "Authorization: Bearer $BOOKS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"account_code":"exp.oh.sup.supplies","create_rule":false,"bulk":false}'
+```
+
+The same bearer check covers the other `/api/proxy/...` read and decide routes. Query strings are forwarded unchanged. A missing or invalid bearer token on those API calls is 401. An unset `BOOKS_API_TOKEN` is 403. Browser requests with no session and no `Authorization` header still redirect to `/login`.
+
 ## Historical Simple Numbers import and closing bulk load
 
 These routes use the same `BOOKS_API_TOKEN` as the daily finance sync. Call them on the public `books-web` URL after deploy. `pdftotext -layout report.pdf report.txt` is the expected text export. The importer accepts both Simple Numbers date formats (`MM/DD/YYYY` on 2024–early 2025 reports and `YYYY-MM-DD` on later month-end reports) and learns vendor history from Memo/Description, the bank or card text. Account names, repeated QBO Name labels, and page numbers are stripped so they do not become vendor keys. Re-import the saved 2024–April 2025 reports after deploy so history is rebuilt from the cleaned memos.
@@ -197,7 +216,7 @@ Required names from the brief, plus two optional controls:
 | `AI_API_KEY` | Anthropic key. Suggestions only; never auto-posts. |
 | `AI_MODEL` | Optional. Default `claude-sonnet-4-5` |
 | `APP_BASE_URL` | Review UI origin, used as the OAuth redirect base |
-| `BOOKS_API_TOKEN` | When set, the review API requires `Authorization: Bearer`. Required for `POST /api/ingest/finance`, `POST /api/ingest/sn-detail`, `POST /api/ingest/closings`, `POST /api/ingest/gusto`, and `POST /api/categorize/rerun`; those routes stay closed while the variable is unset. |
+| `BOOKS_API_TOKEN` | When set, the review API requires `Authorization: Bearer`. Required for `POST /api/ingest/finance`, `POST /api/ingest/sn-detail`, `POST /api/ingest/closings`, `POST /api/ingest/gusto`, and `POST /api/categorize/rerun`; those routes stay closed while the variable is unset. The same token also authorizes `/api/proxy/...` review calls (transactions, accounts, decide, and the other proxied read/decide routes) without a Google `books_session` cookie. |
 | `BOOKS_API_URL` | Review UI only. Where the Python API listens. |
 | `BOOKS_PNL_TARGET` | Optional path or JSON for `books reconcile`. |
 | `BOOKS_ALLOW_DEMO` | Set to `1` only on a local database to load synthetic rows. |
