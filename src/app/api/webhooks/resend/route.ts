@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "crypto";
 import { sendHomeownerActivity } from "@/lib/homeowners/fubActivity";
 import { homeownerStore } from "@/lib/homeowners/store";
+import { ruusterStore } from "@/lib/ruuster/store";
 
 export const runtime = "nodejs";
 
@@ -134,6 +135,13 @@ export async function POST(req: Request) {
       await store.recordEmailSignal(complaint ? "complaint" : "bounce");
     } catch {
       // the pause window can miss one event; suppression above still stands
+    }
+    try {
+      const ruuster = ruusterStore();
+      await ruuster.suppress(email, complaint ? "complaint" : "bounce");
+      await ruuster.recordSignal(complaint ? "complaint" : "bounce");
+    } catch {
+      // Ruuster suppression is best-effort here; the homeowner path already ran.
     }
     // 2) Reflect onto the existing FUB person (tags + note, no event) so an
     //    agent sees it and the suppression sync has the tag to read. A miss

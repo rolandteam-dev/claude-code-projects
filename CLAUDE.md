@@ -89,7 +89,7 @@ organically for community/neighborhood and buyer/seller search terms.
 
 ## Ruuster
 
-Wake-up email layer for cold buyer contacts (`src/lib/engine/`). It sends no listing alerts, home values, or cash offers. **Off** until `RUUSTER_SEND_ENABLED` is exactly `"true"`. The v1 sequence is not built yet. DNS for `mail.therolandteam.com` is `docs/ruuster/deliverability.md`.
+Wake-up email layer for cold buyer contacts (`src/lib/engine/`, `src/lib/ruuster/`). v1 sends a visual listing email (3–4 homes, signed click links, biweekly then weekly after a click). **Off** until `RUUSTER_SEND_ENABLED` is exactly `"true"`. DNS for `mail.therolandteam.com` is `docs/ruuster/deliverability.md`. v1 notes are `docs/ruuster/v1.md`.
 
 - `RUUSTER_SEND_ENABLED` — exactly `"true"` or the send gate stays shut.
 - `RUUSTER_SEND_PAUSED` — exactly `"true"` pauses sends even when the flag is on.
@@ -102,7 +102,13 @@ Wake-up email layer for cold buyer contacts (`src/lib/engine/`). It sends no lis
 - `RUUSTER_WEEKLY_CONTACT_CAP` — emails per contact per rolling 7 days. Default **1**.
 - `RUUSTER_BOUNCE_PAUSE` / `RUUSTER_COMPLAINT_PAUSE` / `RUUSTER_PAUSE_MIN_SENT` — auto-pause at **2%** bounces (after 50 sends). Complaints: through 1,000 sends, pause at **3** total or **2** in one day; past 1,000 sends, pause when trailing-7-day complaints **exceed 0.1%** of trailing-7-day sends.
 - `RUUSTER_BUYER_TAGS` — default `Buyer,Buyer Lead`. `*` counts every contact who is not tagged Seller.
-- `npm run ruuster:test` — no network.
+- `RUUSTER_FROM_EMAIL` — mailbox on the warm-up domain. Default `alerts@mail.therolandteam.com`. The From name is the assigned Follow Up Boss agent; pond or unassigned contacts use Mike Roland.
+- `RUUSTER_BASE_URL` — origin for signed click and unsubscribe links. Defaults to the homeowner host.
+- `RUUSTER_IDX_DISCLAIMER` — optional override for the IDX footer. Unset uses the repo disclaimer; confirm the approved GLVAR wording before live sends.
+- `RUUSTER_FUB_CITY_FIELD` / `RUUSTER_FUB_MIN_PRICE_FIELD` / `RUUSTER_FUB_MAX_PRICE_FIELD` — optional Follow Up Boss custom-field keys for buyer criteria.
+- `RUUSTER_STORE=memory` — force the in-memory Ruuster store. Production sends still need Postgres.
+- Preview (sends nothing): `/api/admin/ruuster-preview?key=ADMIN_TOKEN`. Daily cron: `/api/cron/ruuster` (admin runs dry-run unless `send=1`).
+- `npm run ruuster:test` — no network. Includes the v1 checks.
 - `npm run ruuster:count` — read-only buyer census (`docs/ruuster/buyer-count.md`). Prints counts only. A live read also needs `RUUSTER_COUNT_ALLOW_LIVE` exactly `"true"` and `--live`. It cannot write to Follow Up Boss.
 
 ## Gotchas (Repliers / estimator)
