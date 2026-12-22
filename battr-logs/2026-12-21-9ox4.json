@@ -1,0 +1,236 @@
+{
+  "runId": "2026-12-21-9ox4",
+  "timestamp": "2026-12-22T03:10:13.525Z",
+  "dry": false,
+  "sweeps": [],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 68967,
+      "name": "Benito Cobos",
+      "owner": "Nik Sharapov",
+      "source": "Ylopo",
+      "noteId": 1514259,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 82744,
+      "name": "Gabe Drapel",
+      "owner": "Nik Sharapov",
+      "source": "zbuyer.com",
+      "noteId": 1514260,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 97306,
+      "name": "Stella Meyermowers",
+      "owner": "Nik Sharapov",
+      "source": "Ylopo",
+      "noteId": 1514261,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100740,
+      "name": "Ryan Stearns",
+      "owner": "Kenny Chung",
+      "source": "TheRolandTeam.com",
+      "noteId": 1514262,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101326,
+      "name": "Karen Conley",
+      "owner": "Nik Sharapov",
+      "source": "TheRolandTeam.com",
+      "noteId": 1514263,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101441,
+      "name": "John Mckay",
+      "owner": "Nik Sharapov",
+      "source": "zbuyer.com",
+      "noteId": 1514264,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 85545,
+      "name": "Melissa Murray",
+      "owner": "Anthony Ma",
+      "source": "Ylopo",
+      "noteId": 1514265,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 36325,
+      "name": "Africa Marquina",
+      "owner": "Karen Lakes",
+      "source": "TheRolandTeam.com",
+      "noteId": 1514266,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101661,
+      "name": "Mathew Barber",
+      "owner": "Anthony Ma",
+      "source": "Zillow Preferred",
+      "noteId": 1514267,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 52884,
+      "name": "Heather Garrett",
+      "owner": "Jason Shawver",
+      "source": "Zillow Preferred",
+      "noteId": 1514268,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 62591,
+      "name": "Hugo",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1514269,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 69549,
+      "name": "Amador V Pinera Jr.",
+      "owner": "Patty Cierley",
+      "source": "ISA Transfer",
+      "noteId": 1514270,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 102085,
+      "name": "Pat Bernstein",
+      "owner": "Patty Cierley",
+      "source": "zbuyer.com",
+      "noteId": 1514271,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 97384,
+      "name": "Donald McClain",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1514272,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 102075,
+      "name": "Jorge Loya",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1514273,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 72144,
+      "name": "Marsha A Goodwin",
+      "owner": "Martine Goldberg",
+      "source": "Zillow Preferred",
+      "noteId": 1514274,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 85071,
+      "name": "Patrick Cronin",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1514275,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 97265,
+      "name": "Getachew Woldekidan",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1514276,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 101522,
+      "name": "Nicholas Luu",
+      "owner": "Kenny Chung",
+      "source": "YouTube",
+      "noteId": 1514277,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 102063,
+      "name": "Antonio Glasper",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1514278,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    }
+  ]
+}
