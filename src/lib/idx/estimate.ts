@@ -18,7 +18,9 @@
  * loosened server filter can never leak the wrong comps into the math.
  */
 
-const API_BASE = "https://api.repliers.io";
+import { repliersRequest } from "./repliersClient";
+import { repliersAnyApiKey } from "./repliersTraffic";
+
 const DEFAULT_BOARD_ID = "193"; // GLVAR / Las Vegas REALTORS® (matches repliers.ts)
 
 const MIN_COMPS = 10; // fewer than this → not defensible, defer to a human CMA. Live ZIP
@@ -59,7 +61,8 @@ export type EstimateResponse =
   | { ok: true; estimate: EstimateResult }
   | {
       ok: false;
-      reason: "not_configured" | "insufficient_comps" | "invalid_input" | "upstream_error";
+      reason: "not_configured" | "insufficient_comps" | "invalid_input" | "upstream_error" | "throttled" | "blocked";
+      retryAfter?: string | null;
       /** Field-level upstream error text, surfaced rather than swallowed. */
       detail?: string;
     };
@@ -166,8 +169,7 @@ function cutoffISO(): string {
 }
 
 export async function estimateHomeValue(input: EstimateInput): Promise<EstimateResponse> {
-  const key = process.env.REPLIERS_API_KEY;
-  if (!key) return { ok: false, reason: "not_configured" };
+  if (!repliersAnyApiKey()) return { ok: false, reason: "not_configured" };
 
   const zip = (input.zip ?? "").trim();
   const beds = Math.round(num(input.beds));
@@ -200,15 +202,17 @@ export async function estimateHomeValue(input: EstimateInput): Promise<EstimateR
 
   let data: any;
   try {
-    const res = await fetch(`${API_BASE}/listings?${p.toString()}`, {
-      headers: { "REPLIERS-API-KEY": key, "Content-Type": "application/json" },
-      next: { revalidate: 3600 }, // comps move slowly; cache an hour
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      return { ok: false, reason: "upstream_error", detail: body.slice(0, 300) || `HTTP ${res.status}` };
+    const res = await repliersRequest(`/listings?${p.toString()}`);
+    if (res.status === 429) {
+      return { ok: false, reason: "throttled", detail: res.body.slice(0, 300), retryAfter: res.retryAfter };
     }
-    data = await res.json();
+    if (res.status === 403) {
+      return { ok: false, reason: "blocked", detail: res.body.slice(0, 300) };
+    }
+    if (!res.ok) {
+      return { ok: false, reason: "upstream_error", detail: res.body.slice(0, 300) || `HTTP ${res.status}` };
+    }
+    data = res.json;
   } catch (e) {
     return { ok: false, reason: "upstream_error", detail: String(e).slice(0, 300) };
   }

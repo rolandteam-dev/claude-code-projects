@@ -10,9 +10,11 @@
  *   IDX_PROVIDER=mock      -> empty local provider (dev only, no live feed)
  */
 import type { Listing, ListingFilters, ListingResult } from "./types";
+import type { ListingLookup } from "./listingLookup";
 import { mockProvider } from "./mock";
 import { resoProvider } from "./reso";
-import { repliersProvider } from "./repliers";
+import { lookupRepliersListing, repliersProvider } from "./repliers";
+import { isRepliersBlocked, isRepliersThrottle } from "./repliersErrors";
 
 export interface ListingProvider {
   getListings(filters?: ListingFilters): Promise<ListingResult>;
@@ -21,7 +23,8 @@ export interface ListingProvider {
 
 function selectProvider(): ListingProvider {
   const explicit = process.env.IDX_PROVIDER?.toLowerCase();
-  const choice = explicit || (process.env.REPLIERS_API_KEY ? "repliers" : "mock");
+  const keyed = Boolean(process.env.REPLIERS_API_KEY || process.env.REPLIERS_BACKGROUND_API_KEY);
+  const choice = explicit || (keyed ? "repliers" : "mock");
   switch (choice) {
     case "repliers":
       return repliersProvider;
@@ -37,25 +40,39 @@ const provider = selectProvider();
 
 const EMPTY: ListingResult = { listings: [], total: 0, isSampleData: false, error: true };
 
+function rethrowFirewall(err: unknown): void {
+  if (isRepliersThrottle(err) || isRepliersBlocked(err)) throw err;
+}
+
 /**
  * Never let an upstream feed hiccup crash a page. On error we log server-side
  * and return a safe empty result so the UI can show a clean "no results / try
- * again" state instead of a 500.
+ * again" state instead of a 500. 429/403 are rethrown so routes can pass the
+ * firewall status through instead of serving an empty 200.
  */
 export async function getListings(filters?: ListingFilters): Promise<ListingResult> {
   try {
     return await provider.getListings(filters);
   } catch (err) {
+    rethrowFirewall(err);
     console.error("[idx] getListings failed:", err instanceof Error ? err.message : err);
     return EMPTY;
   }
 }
 
 export async function getListing(id: string): Promise<Listing | null> {
+  const lookup = await lookupListing(id);
+  return lookup.status === "ok" ? lookup.listing : null;
+}
+
+export async function lookupListing(id: string): Promise<ListingLookup> {
   try {
-    return await provider.getListing(id);
+    if (provider === repliersProvider) return await lookupRepliersListing(id);
+    const listing = await provider.getListing(id);
+    return listing ? { status: "ok", listing } : { status: "missing" };
   } catch (err) {
+    rethrowFirewall(err);
     console.error("[idx] getListing failed:", err instanceof Error ? err.message : err);
-    return null;
+    return { status: "missing" };
   }
 }

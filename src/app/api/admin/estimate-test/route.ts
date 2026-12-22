@@ -3,6 +3,8 @@ import { homeownerStore } from "@/lib/homeowners/store";
 import { styleWantFor, styleTextOf, matchesStyle } from "@/lib/idx/estimate";
 import { resolveProperty } from "@/lib/homeowners/nvValue";
 import { resolvePropertyFromPublicRecords, publicRecordsProvider } from "@/lib/idx/publicRecords";
+import { repliersRequest } from "@/lib/idx/repliersClient";
+import { repliersAnyApiKey } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
 
@@ -34,7 +36,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   const params = new URL(req.url).searchParams;
-  const key = process.env.REPLIERS_API_KEY;
+  const key = repliersAnyApiKey();
   if (!key) return NextResponse.json({ ok: false, error: "REPLIERS_API_KEY not set" });
 
   let address = params.get("address") ?? "";
@@ -52,7 +54,6 @@ export async function GET(req: Request) {
   }
 
   const boardId = Number(process.env.REPLIERS_BOARD_ID ?? 193);
-  const headers = { "content-type": "application/json", "REPLIERS-API-KEY": key };
   const trunc = (s: string) => s.slice(0, 1500);
 
   // ---- &comps=1: classify the sold-comp pool by style (band is a diagnostic,
@@ -79,9 +80,9 @@ export async function GET(req: Request) {
 
     let data: any;
     try {
-      const r = await fetch(`https://api.repliers.io/listings?${p.toString()}`, { headers });
-      if (!r.ok) return NextResponse.json({ ok: false, error: `listings ${r.status}`, body: trunc(await r.text()) });
-      data = await r.json();
+      const r = await repliersRequest(`/listings?${p.toString()}`);
+      if (!r.ok) return NextResponse.json({ ok: false, error: `listings ${r.status}`, body: trunc(r.body) }, { status: r.status === 429 || r.status === 403 ? r.status : 200 });
+      data = r.json;
     } catch (e) {
       return NextResponse.json({ ok: false, error: String(e) });
     }
@@ -138,9 +139,8 @@ export async function GET(req: Request) {
     estimate = { status: "skipped", reason: "missing required fields", missing: missing.concat(streetNumber ? [] : ["streetNumber"]) };
   } else {
     try {
-      const r = await fetch("https://api.repliers.io/estimates", {
+      const r = await repliersRequest("/estimates", {
         method: "POST",
-        headers,
         body: JSON.stringify({
           boardId,
           address: { streetNumber, streetName, city, state, zip },
@@ -153,7 +153,7 @@ export async function GET(req: Request) {
           },
         }),
       });
-      estimate = { status: r.status, body: trunc(await r.text()) }; // surfaces 400 field errors verbatim
+      estimate = { status: r.status, body: trunc(r.body) }; // surfaces 400 field errors verbatim
     } catch (e) {
       estimate = { error: String(e) };
     }
@@ -172,8 +172,8 @@ export async function GET(req: Request) {
     p.set("minSoldDate", "2005-01-01");
     p.set("resultsPerPage", "5");
     p.set("fields", "mlsNumber,status,lastStatus,soldPrice,listPrice,soldDate,class,address,details");
-    const r = await fetch(`https://api.repliers.io/listings?${p.toString()}`, { headers });
-    listings = { status: r.status, body: trunc(await r.text()) };
+    const r = await repliersRequest(`/listings?${p.toString()}`);
+    listings = { status: r.status, body: trunc(r.body) };
   } catch (e) {
     listings = { error: String(e) };
   }

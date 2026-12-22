@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { homeownerStore, type Homeowner } from "@/lib/homeowners/store";
 import { FUB_BASE, fubHeaders, personForStore } from "@/lib/homeowners/fubMap";
 import { isSellerCandidate, maxPerRun, maybeSendSellerReport } from "@/lib/homeowners/sellerAuto";
+import { runAsBackgroundRepliers } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -40,6 +41,10 @@ function safeFubUrl(u: string | null): string | null {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function GET(req: Request) {
+  return runAsBackgroundRepliers(() => runFubRecent(req));
+}
+
+async function runFubRecent(req: Request) {
   if (!authorized(req)) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   const key = process.env.FUB_API_KEY;
   if (!key) return NextResponse.json({ ok: false, error: "FUB_API_KEY not set" }, { status: 200 });

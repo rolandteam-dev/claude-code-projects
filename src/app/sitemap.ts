@@ -7,6 +7,11 @@ import { blogPosts } from "@/content/blog";
 import { calculators } from "@/content/calculators";
 
 export default function sitemap(): MetadataRoute.Sitemap {
+  // Listing detail URLs are intentionally omitted. A sitemap built by paging
+  // the full MLS inventory would be a bulk download Repliers does not allow
+  // without replication authorization, and a stale listing URL would send
+  // crawlers at homes the API no longer has. Removed listings return 410 on
+  // /listings/[id] so crawlers drop them. This sitemap only lists pages we own.
   const now = new Date();
 
   const staticRoutes = [

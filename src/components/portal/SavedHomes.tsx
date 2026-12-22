@@ -33,9 +33,11 @@ export function SavedHomes() {
       try {
         const res = await fetch(`/api/listings?ids=${encodeURIComponent(idKey)}`);
         if (!res.ok) throw new Error("request failed");
-        const data = (await res.json()) as { listings?: Listing[] };
+        const data = (await res.json()) as { listings?: Listing[]; gone?: string[] };
         if (cancelled) return;
         setResult({ key: idKey, listings: data.listings ?? [] });
+        // Drop ids the MLS no longer has so we stop asking for them.
+        for (const goneId of data.gone ?? []) toggleSaved(goneId);
       } catch {
         if (cancelled) return;
         setFailedKey(idKey);
@@ -45,7 +47,7 @@ export function SavedHomes() {
     return () => {
       cancelled = true;
     };
-  }, [idKey]);
+  }, [idKey, toggleSaved]);
 
   // No saved ids means an empty list with nothing to fetch; a mismatched key
   // means the request for the current set is still in flight.

@@ -4,6 +4,8 @@ import { markSeen, offersDbConfigured } from "@/lib/offers/db";
 import { say } from "@/lib/offers/convoMessages";
 import { verifySlackSignature } from "@/lib/offers/slack";
 import { handleTurn } from "@/lib/offers/turn";
+import { extractClientIp } from "@/lib/idx/repliersHeaders";
+import { runAsUserRepliers } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
@@ -66,6 +68,7 @@ export async function POST(req: Request) {
   const startNew = isMention || (isMessage && !inThread && autoStartChannel(e.channel));
   if (isMessage && inThread && !text) return new Response(null, { status: 200 });
 
+  const visitorIp = extractClientIp(req.headers);
   after(async () => {
     try {
       if (!isAllowedUser(e.user)) {
@@ -77,7 +80,9 @@ export async function POST(req: Request) {
         return;
       }
       if (!(await markSeen(`${e.channel}:${e.ts}`))) return;
-      await handleTurn({ channelId: e.channel, threadTs, userId: e.user, text, isMention, startNew });
+      await runAsUserRepliers(visitorIp, () =>
+        handleTurn({ channelId: e.channel, threadTs, userId: e.user, text, isMention, startNew }),
+      );
     } catch (err) {
       console.error("[offers] events turn failed", err);
       try {

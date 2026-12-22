@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { getListings } from "@/lib/idx/provider";
+import { repliersFirewallResponse } from "@/lib/idx/repliersHttpResponse";
+
+export const dynamic = "force-dynamic";
 
 export const runtime = "nodejs";
 
@@ -32,7 +35,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ listings: [], total: 0, city: cityParam, error: true, reason: "unknown_city" }, { status: 400 });
   }
 
-  const result = await getListings({ city, newConstruction: true, status: "Active", limit: 9 });
+  let result;
+  try {
+    result = await getListings({ city, newConstruction: true, status: "Active", limit: 9 });
+  } catch (err) {
+    const firewall = repliersFirewallResponse(err);
+    if (firewall) return firewall;
+    throw err;
+  }
 
   return NextResponse.json({
     listings: result.listings,

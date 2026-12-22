@@ -11,6 +11,7 @@ import {
   backlogTickLimit,
   readBacklogConfig,
 } from "@/lib/homeowners/sellerBacklog";
+import { runAsBackgroundRepliers } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -56,6 +57,10 @@ function bump(skips: Record<string, number>, reason: string) {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function GET(req: Request) {
+  return runAsBackgroundRepliers(() => runSellerBacklog(req));
+}
+
+async function runSellerBacklog(req: Request) {
   const auth = authorized(req);
   if (!auth.ok) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
 
