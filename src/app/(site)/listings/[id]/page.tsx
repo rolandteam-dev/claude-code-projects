@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Container } from "@/components/Container";
 import { JsonLd } from "@/components/JsonLd";
@@ -13,10 +12,13 @@ import { SaveHomeButton } from "@/components/portal/SaveHomeButton";
 import { WhatsNearby } from "@/components/WhatsNearby";
 import { RelocationTaxSavings } from "@/components/RelocationTaxSavings";
 import { breadcrumbSchema } from "@/lib/schema";
-import { getListing } from "@/lib/idx/provider";
+import { lookupListing } from "@/lib/idx/provider";
+import { isRepliersBlocked, isRepliersThrottle } from "@/lib/idx/repliersErrors";
 import { formatPrice } from "@/components/ListingCard";
 import { getCommunity } from "@/content/communities";
 import { absoluteUrl, site } from "@/lib/site";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -24,8 +26,15 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const l = await getListing(id);
-  if (!l) return {};
+  let lookup;
+  try {
+    lookup = await lookupListing(id);
+  } catch (err) {
+    if (isRepliersThrottle(err) || isRepliersBlocked(err)) return {};
+    throw err;
+  }
+  const l = lookup.status === "ok" ? lookup.listing : null;
+  if (!l) return { robots: { index: false, follow: false }, title: "Listing no longer available" };
   const title = `${l.address.line1}, ${l.address.city} — ${formatPrice(l.listPrice)}`;
   return {
     title,
@@ -43,8 +52,40 @@ function rows(...items: MaybeRow[]): Row[] {
 
 export default async function ListingDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const l = await getListing(id);
-  if (!l) notFound();
+  let lookup;
+  try {
+    lookup = await lookupListing(id);
+  } catch (err) {
+    if (isRepliersThrottle(err) || isRepliersBlocked(err)) {
+      return (
+        <Container size="wide" className="py-20 text-center">
+          <h1 className="text-[2rem]">Listing search is paused</h1>
+          <p className="mx-auto mt-3 max-w-[520px] text-[var(--color-ink-soft)]">
+            Please wait a moment, then continue. We will not retry automatically.
+          </p>
+          <p className="mt-6">
+            <Link href="/" className="font-semibold text-[var(--color-gold)]">Back to the homepage</Link>
+          </p>
+        </Container>
+      );
+    }
+    throw err;
+  }
+  if (lookup.status !== "ok") {
+    return (
+      <Container size="wide" className="py-20 text-center">
+        <h1 className="text-[2rem]">This listing is no longer available</h1>
+        <p className="mx-auto mt-3 max-w-[520px] text-[var(--color-ink-soft)]">
+          The home you were looking at is no longer in the active MLS feed — it may have sold or been withdrawn.
+        </p>
+        <p className="mt-6 flex justify-center gap-4">
+          <Link href="/" className="btn">Back to the homepage</Link>
+          <Link href="/listings" className="btn btn-ghost">Search homes</Link>
+        </p>
+      </Container>
+    );
+  }
+  const l = lookup.listing;
 
   const community = l.address.communitySlug ? getCommunity(l.address.communitySlug) : undefined;
 

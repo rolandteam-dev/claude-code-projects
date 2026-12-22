@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { markAlertsEmailed } from "@/lib/referralWatch/store";
+import { runAsBackgroundRepliers } from "@/lib/idx/repliersTraffic";
 import {
   gatherDailyData,
   dailyCounts,
@@ -40,6 +41,10 @@ function auth(req: Request): { ok: boolean; admin: boolean } {
 }
 
 export async function GET(req: Request) {
+  return runAsBackgroundRepliers(() => runDailyReports(req));
+}
+
+async function runDailyReports(req: Request) {
   const a = auth(req);
   if (!a.ok) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
 

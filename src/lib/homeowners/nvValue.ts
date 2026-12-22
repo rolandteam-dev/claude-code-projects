@@ -12,9 +12,11 @@
 import type { EstimatePoint, Homeowner } from "./store";
 import { estimateHomeValue } from "@/lib/idx/estimate";
 import { resolvePropertyFromPublicRecords, publicRecordsAvm } from "@/lib/idx/publicRecords";
+import { repliersRequest } from "@/lib/idx/repliersClient";
+import { isRepliersBlocked, isRepliersThrottle } from "@/lib/idx/repliersErrors";
+import { repliersAnyApiKey } from "@/lib/idx/repliersTraffic";
 import { normalizeZip, storedZip } from "./zip";
 
-const API_BASE = "https://api.repliers.io";
 const DEFAULT_BOARD_ID = "193";
 
 // The subject home's own MLS record can be a sale from years ago, so unlike the
@@ -68,8 +70,7 @@ export type ResolvedProperty = {
 export async function resolveProperty(
   input: { address?: string; zip?: string },
 ): Promise<ResolvedProperty | null> {
-  const key = process.env.REPLIERS_API_KEY;
-  if (!key) return null;
+  if (!repliersAnyApiKey()) return null;
   const m = (input.address || "").trim().match(/^(\d+[A-Za-z]?)\s+(.+)$/);
   const streetNumber = m?.[1];
   const streetName = m?.[2] ?? "";
@@ -77,8 +78,6 @@ export async function resolveProperty(
   if (!streetNumber || !zip) return null;
   const want = normStreet(streetName);
   const boardId = (process.env.REPLIERS_BOARD_ID ?? DEFAULT_BOARD_ID).trim();
-  const headers = { "content-type": "application/json", "REPLIERS-API-KEY": key };
-
   const passes: { label: string; params: Record<string, string> }[] = [
     { label: "sold", params: { type: "sale", status: "U", lastStatus: "Sld", minSoldDate: WIDE_SOLD_SINCE } },
     { label: "active", params: { type: "sale", status: "A" } },
@@ -93,9 +92,13 @@ export async function resolveProperty(
     p.set("fields", "address,details,lastStatus,soldDate,listDate");
     for (const [k, v] of Object.entries(pass.params)) p.set(k, v);
     try {
-      const res = await fetch(`${API_BASE}/listings?${p.toString()}`, { headers });
+      const res = await repliersRequest(`/listings?${p.toString()}`);
+      if (res.status === 429 || res.status === 403) {
+        throw Object.assign(new Error(`Repliers ${res.status}`), { status: res.status, retryAfter: res.retryAfter });
+      }
+      if (res.status === 404) continue; // missing resource: do not retry
       if (!res.ok) continue;
-      const data: any = await res.json();
+      const data: any = res.json;
       const rows: any[] = Array.isArray(data?.listings) ? data.listings : [];
       const match =
         rows.find((r) => want && normStreet(r?.address?.streetName ?? "").includes(want)) ??
@@ -114,7 +117,11 @@ export async function resolveProperty(
           };
         }
       }
-    } catch {
+    } catch (err) {
+      if (isRepliersThrottle(err) || isRepliersBlocked(err)) throw err;
+      if (err && typeof err === "object" && "status" in err && ((err as { status: number }).status === 429 || (err as { status: number }).status === 403)) {
+        throw err;
+      }
       // try next pass
     }
   }

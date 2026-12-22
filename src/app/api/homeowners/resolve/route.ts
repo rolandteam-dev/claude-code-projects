@@ -29,7 +29,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false }, { status: 400 });
   }
 
-  const prop = await resolveProperty({ address: body.address, zip: body.zip });
+  let prop;
+  try {
+    prop = await resolveProperty({ address: body.address, zip: body.zip });
+  } catch (err) {
+    const status = err && typeof err === "object" && "status" in err ? Number((err as { status: number }).status) : 0;
+    if (status === 429) {
+      const retryAfter = (err as { retryAfter?: string | null }).retryAfter;
+      return NextResponse.json(
+        { ok: false, error: "rate_limited" },
+        { status: 429, headers: retryAfter ? { "Retry-After": retryAfter } : undefined },
+      );
+    }
+    if (status === 403) return NextResponse.json({ ok: false, error: "blocked" }, { status: 403 });
+    throw err;
+  }
   if (!prop) return NextResponse.json({ ok: true, found: false });
 
   return NextResponse.json({

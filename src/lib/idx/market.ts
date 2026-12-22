@@ -8,7 +8,10 @@
  * Both are env-gated (REPLIERS_API_KEY) and return empty/null gracefully so the
  * dashboard simply omits these sections when the feed isn't configured.
  */
-const API_BASE = "https://api.repliers.io";
+import { repliersRequest } from "./repliersClient";
+import { isRepliersBlocked, isRepliersThrottle, RepliersHttpError } from "./repliersErrors";
+import { repliersAnyApiKey } from "./repliersTraffic";
+
 const DEFAULT_BOARD_ID = "193";
 const SQFT_TOLERANCE = 0.2;
 const MONTHS_BACK = 6;
@@ -39,17 +42,22 @@ function mapClassParam(t?: string): string | undefined {
 }
 
 async function fetchListings(params: URLSearchParams): Promise<any[]> {
-  const key = process.env.REPLIERS_API_KEY;
-  if (!key) return [];
+  if (!repliersAnyApiKey()) return [];
   try {
-    const res = await fetch(`${API_BASE}/listings?${params.toString()}`, {
-      headers: { "REPLIERS-API-KEY": key, "Content-Type": "application/json" },
-      next: { revalidate: 3600 },
-    });
+    const res = await repliersRequest(`/listings?${params.toString()}`);
+    if (res.status === 429 || res.status === 403) {
+      throw new RepliersHttpError({
+        status: res.status,
+        body: res.body,
+        retryAfter: res.retryAfter,
+        path: `/listings?${params.toString()}`,
+      });
+    }
     if (!res.ok) return [];
-    const data = await res.json();
+    const data = res.json as { listings?: unknown };
     return Array.isArray(data?.listings) ? data.listings : [];
-  } catch {
+  } catch (err) {
+    if (isRepliersThrottle(err) || isRepliersBlocked(err)) throw err;
     return [];
   }
 }

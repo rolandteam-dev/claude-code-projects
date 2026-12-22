@@ -15,7 +15,7 @@
  */
 import { formatStreetLine, lookupMatch, type MatchContact, type MatchIndex } from "./addressMatch";
 import { loadHomeownerMatchIndex } from "./homeownerMatch";
-import { fetchMlsPage, MLS_MAX_PAGES, MLS_PAGE_SIZE } from "./mlsHttp";
+import { fetchMlsPage, mlsApiKey, MLS_MAX_PAGES, MLS_PAGE_SIZE } from "./mlsHttp";
 
 const DEFAULT_BOARD_ID = "193";
 
@@ -142,7 +142,8 @@ async function fetchListings(
   // closest allowed value and, with status=A, orders active rows by list date.
   const sortBy = mode === "sold" ? "soldDateDesc" : "statusAscListDateDesc";
 
-  for (let page = 1; page <= MLS_MAX_PAGES; page++) {
+  let lastPage = MLS_MAX_PAGES;
+  for (let page = 1; page <= MLS_MAX_PAGES && page <= lastPage; page++) {
     const p = new URLSearchParams();
     p.set("boardId", boardId);
     p.set("type", "sale");
@@ -168,6 +169,7 @@ async function fetchListings(
       warnings.push(res.warning);
       break;
     }
+    lastPage = Math.min(MLS_MAX_PAGES, res.lastPage);
     if (res.rows.length === 0) break;
 
     let newest = 0;
@@ -209,7 +211,7 @@ async function intel(
   sinceDays: number,
   index?: MatchIndex,
 ): Promise<IntelResult<IntelMatch>> {
-  const key = process.env.REPLIERS_API_KEY;
+  const key = mlsApiKey();
   if (!key) return { ok: false, reason: "not_configured" };
   const sinceTs = Date.now() - Math.max(1, sinceDays) * 86_400_000;
   let matchIndex: MatchIndex;

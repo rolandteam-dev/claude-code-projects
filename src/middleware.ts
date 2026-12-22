@@ -1,4 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  gateListingRequest,
+  listingBlockedResponse,
+  listingGoneResponse,
+  listingThrottleResponse,
+} from "@/lib/idx/listingGate";
 
 /**
  * Host-based product routing.
@@ -105,7 +111,15 @@ function notFound(req: NextRequest): NextResponse {
   return NextResponse.rewrite(new URL("/_not-found", req.url), { status: 404 });
 }
 
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
+  const listingMatch = req.nextUrl.pathname.match(/^\/listings\/([^/]+)\/?$/);
+  if (listingMatch) {
+    const gate = await gateListingRequest(decodeURIComponent(listingMatch[1]), req.headers);
+    if (gate.kind === "gone") return listingGoneResponse();
+    if (gate.kind === "throttled") return listingThrottleResponse(gate.retryAfter);
+    if (gate.kind === "blocked") return listingBlockedResponse();
+  }
+
   const appHost = (process.env.APP_HOST ?? "").trim().toLowerCase();
   const marketingHosts = hostsFrom(process.env.MARKETING_HOSTS);
   const homeownerHost = (process.env.HOMEOWNER_HOST ?? "").trim().toLowerCase();

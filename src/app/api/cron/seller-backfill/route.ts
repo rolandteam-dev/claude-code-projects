@@ -7,6 +7,7 @@ import {
   sellerTag,
   dailyCap,
 } from "@/lib/homeowners/sellerAuto";
+import { runAsBackgroundRepliers } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -59,6 +60,10 @@ function safeFubUrl(u: string | null): string | null {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function GET(req: Request) {
+  return runAsBackgroundRepliers(() => runSellerBackfill(req));
+}
+
+async function runSellerBackfill(req: Request) {
   const auth = authorized(req);
   if (!auth.ok) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
 

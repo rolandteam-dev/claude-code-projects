@@ -8,8 +8,11 @@ import { IdxDisclaimer } from "@/components/IdxDisclaimer";
 import { JsonLd } from "@/components/JsonLd";
 import { breadcrumbSchema } from "@/lib/schema";
 import { getListings, getListing } from "@/lib/idx/provider";
+import { isRepliersBlocked, isRepliersThrottle } from "@/lib/idx/repliersErrors";
 import { getCommunity } from "@/content/communities";
 import type { ListingFilters, PropertyType } from "@/lib/idx/types";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Homes for Sale in Las Vegas & Henderson",
@@ -109,8 +112,25 @@ export default async function ListingsPage({
     limit: PAGE_SIZE,
     offset: (page - 1) * PAGE_SIZE,
   };
-  const { listings, total, lastUpdated, error } = await getListings(filters);
+  let listings: Awaited<ReturnType<typeof getListings>>["listings"] = [];
+  let total = 0;
+  let lastUpdated: string | undefined;
+  let error = false;
+  let throttled = false;
+  try {
+    const result = await getListings(filters);
+    listings = result.listings;
+    total = result.total;
+    lastUpdated = result.lastUpdated;
+    error = Boolean(result.error);
+  } catch (err) {
+    if (isRepliersThrottle(err) || isRepliersBlocked(err)) throttled = true;
+    else throw err;
+  }
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (!throttled && !error && page > totalPages && totalPages >= 1 && total > 0) {
+    redirect(pageHref(sp, totalPages));
+  }
 
   const field =
     "font-sans text-[0.85rem] rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-[var(--color-ink)]";
@@ -234,7 +254,15 @@ export default async function ListingsPage({
           <SaveSearchButton />
         </div>
 
-        {error ? (
+        {throttled ? (
+          <div className="rounded-[12px] border border-[var(--color-line)] bg-[var(--color-sand)] p-8 text-center">
+            <p className="text-[var(--color-ink-soft)]">
+              Listing search is paused for this connection. Please wait a moment, then continue — we won&apos;t retry
+              automatically.{" "}
+              <Link href="/listings" className="font-semibold text-[var(--color-gold)]">Back to search</Link>
+            </p>
+          </div>
+        ) : error ? (
           <div className="rounded-[12px] border border-[var(--color-line)] bg-[var(--color-sand)] p-8 text-center">
             <p className="text-[var(--color-ink-soft)]">
               We&apos;re having trouble loading live listings right now. Please try again in a moment, or{" "}

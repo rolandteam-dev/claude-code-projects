@@ -37,7 +37,16 @@ export async function POST(req: Request) {
     lng: Number.isFinite(lng) ? lng : undefined,
   });
 
-  // Always 200 — the UI branches on `ok`/`reason` to show either the range or a
-  // graceful "request a CMA" fallback. Never a 500 for a normal "no comps" case.
+  if (!result.ok && result.reason === "throttled") {
+    const headers = new Headers();
+    if (result.retryAfter) headers.set("Retry-After", result.retryAfter);
+    return NextResponse.json(result, { status: 429, headers });
+  }
+  if (!result.ok && result.reason === "blocked") {
+    return NextResponse.json(result, { status: 403 });
+  }
+
+  // Other outcomes stay 200 — the UI branches on `ok`/`reason` to show either
+  // the range or a graceful "request a CMA" fallback.
   return NextResponse.json(result);
 }

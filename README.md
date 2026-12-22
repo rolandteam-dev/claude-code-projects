@@ -43,12 +43,12 @@ secrets — never commit them):
 | Variable | Value |
 | --- | --- |
 | `IDX_PROVIDER` | `repliers` |
-| `REPLIERS_API_KEY` | your Repliers API key (start with the sandbox key, then the production key) |
+| `REPLIERS_API_KEY` | your Repliers API key (start with the sandbox key, then the production key). Used for visitor/staff traffic; the real client IP is forwarded to the Repliers firewall. |
+| `REPLIERS_BACKGROUND_API_KEY` | optional. Separate Repliers key for cron/webhook jobs. Mark it as a background key in the Repliers dashboard. Falls back to `REPLIERS_API_KEY` if unset. |
 
 Then redeploy. That's the whole switch — no code change. Listing pages
-(`/listings`, `/listings/[id]`) render on demand and cache each Repliers
-response for 15 minutes (`revalidate: 900`), so new/updated MLS listings appear
-within ~15 minutes without a rebuild.
+(`/listings`, `/listings/[id]`) render on demand and call Repliers live on
+every request (no response cache), so the firewall can see each visitor.
 
 Before go-live, confirm two things against a **real Repliers sandbox response**:
 

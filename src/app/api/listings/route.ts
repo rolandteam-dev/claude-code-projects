@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
-import { getListing } from "@/lib/idx/provider";
+import { lookupListing } from "@/lib/idx/provider";
+import { repliersFirewallResponse } from "@/lib/idx/repliersHttpResponse";
+import type { Listing } from "@/lib/idx/types";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 /**
  * Listings by id — used by the portal's Saved Homes page, which only knows the
@@ -10,8 +13,8 @@ export const runtime = "nodejs";
  *
  *   GET /api/listings?ids=123,456
  *
- * Ids that no longer resolve (sold and dropped from the feed) are simply
- * omitted; the caller shows them as no longer available.
+ * Ids that 404 at Repliers are returned in `gone` so the browser can drop them.
+ * 429/403 are passed through and never retried.
  */
 
 const MAX_IDS = 30;
@@ -25,15 +28,25 @@ export async function GET(req: Request) {
     .slice(0, MAX_IDS);
 
   if (ids.length === 0) {
-    return NextResponse.json({ listings: [] });
+    return NextResponse.json({ listings: [], gone: [] });
   }
 
-  const results = await Promise.all(ids.map((id) => getListing(id).catch(() => null)));
-  const listings = results.filter((l) => l !== null);
+  try {
+    const results = await Promise.all(ids.map((id) => lookupListing(id)));
+    const listings: Listing[] = [];
+    const gone: string[] = [];
+    results.forEach((lookup, i) => {
+      if (lookup.status === "ok") listings.push(lookup.listing);
+      else gone.push(ids[i]);
+    });
 
-  return NextResponse.json(
-    { listings, missing: ids.length - listings.length },
-    // Prices move; keep it fresh but allow a short shared cache.
-    { headers: { "Cache-Control": "public, max-age=0, s-maxage=120, stale-while-revalidate=600" } },
-  );
+    return NextResponse.json(
+      { listings, gone, missing: gone.length },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (err) {
+    const firewall = repliersFirewallResponse(err);
+    if (firewall) return firewall;
+    throw err;
+  }
 }

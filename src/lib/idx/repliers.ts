@@ -15,10 +15,13 @@
  */
 import type { Listing, ListingFilters, ListingResult, PropertyType, ListingStatus } from "./types";
 import type { ListingProvider } from "./provider";
+import type { ListingLookup } from "./listingLookup";
 import { matchCommunitySlug, getCommunity } from "@/content/communities";
 import { formatStreetLine } from "./addressMatch";
+import { lastPageCount, pageNumFor, repliersRequest } from "./repliersClient";
+import { RepliersHttpError, isFieldsError, isPageNumError } from "./repliersErrors";
+import { repliersUserApiKey } from "./repliersTraffic";
 
-const API_BASE = "https://api.repliers.io";
 const CDN_BASE = "https://cdn.repliers.io";
 
 /**
@@ -33,7 +36,7 @@ function boardId(): string {
 }
 
 function apiKey(): string {
-  const key = process.env.REPLIERS_API_KEY;
+  const key = repliersUserApiKey();
   if (!key) {
     throw new Error(
       "Repliers provider selected (IDX_PROVIDER=repliers) but REPLIERS_API_KEY is not set. " +
@@ -317,15 +320,21 @@ function mapRecord(r: any): Listing {
 const LIST_FIELDS =
   "mlsNumber,status,lastStatus,listPrice,listDate,updatedOn,class,type,address,map,details,office,images[1]";
 
-function buildQuery(f: ListingFilters, opts: { fields?: string } = {}): string {
+function buildQuery(
+  f: ListingFilters,
+  opts: { fields?: string; lastPage?: number } = {},
+): string | null {
   const limit = f.limit ?? 24;
+  const pageNum = pageNumFor(f.offset ?? 0, limit);
+  // Refuse to assemble a request past the last page the current run reported.
+  if (opts.lastPage != null && pageNum > opts.lastPage) return null;
   const p = new URLSearchParams();
   // Always scope to the licensed GLVAR board and for-sale inventory.
   p.set("boardId", boardId());
   p.set("type", "sale");
   p.set("status", f.status && f.status !== "Active" ? "U" : "A");
   p.set("resultsPerPage", String(limit));
-  p.set("pageNum", String(Math.floor((f.offset ?? 0) / limit) + 1));
+  p.set("pageNum", String(pageNum));
   p.set("sortBy", "listPriceDesc");
   // Free-text keyword search (address, street, subdivision). Repliers matches
   // this across address + listing text; harmless if the visitor leaves it blank.
@@ -342,12 +351,17 @@ function buildQuery(f: ListingFilters, opts: { fields?: string } = {}): string {
 }
 
 async function query(path: string): Promise<unknown> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { "REPLIERS-API-KEY": apiKey(), "Content-Type": "application/json" },
-    next: { revalidate: 900 }, // refresh listings every 15 min without a rebuild
-  });
-  if (!res.ok) throw new Error(`Repliers request failed: ${res.status} ${res.statusText}`);
-  return res.json();
+  apiKey();
+  const res = await repliersRequest(path);
+  if (!res.ok) {
+    throw new RepliersHttpError({
+      status: res.status,
+      body: res.body,
+      retryAfter: res.retryAfter,
+      path,
+    });
+  }
+  return res.json;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -392,17 +406,58 @@ function buildPostFilters(f: ListingFilters): Array<(l: Listing) => boolean> {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+type RowsPage = {
+  rows: any[];
+  count: number;
+  numPages: number;
+  lastPage: number;
+  pageNumRejected: boolean;
+};
+
+function emptyPage(count = 0, lastPage = 1): RowsPage {
+  return { rows: [], count, numPages: lastPage, lastPage, pageNumRejected: false };
+}
+
 /** Fetch one page of raw listing rows, requesting card image fields with a
- *  safe fallback if the board rejects the fields whitelist. */
-async function fetchRows(filters: ListingFilters): Promise<{ rows: any[]; count: number }> {
-  let data: any;
+ *  fallback ONLY when the board rejects the fields whitelist. A pageNum 400
+ *  is treated as end-of-results and is never retried without fields. */
+async function fetchRows(filters: ListingFilters, lastPage?: number): Promise<RowsPage> {
+  const limit = filters.limit ?? 24;
+  const withFields = buildQuery(filters, { fields: LIST_FIELDS, lastPage });
+  if (!withFields) return emptyPage(0, lastPage ?? 1);
+
+  const read = (data: any): RowsPage => {
+    const rows: any[] = data?.listings ?? [];
+    const count = Number(data?.count ?? data?.total ?? rows.length);
+    const numPages = Number(data?.numPages);
+    const last = lastPageCount(count, limit, Number.isFinite(numPages) ? numPages : undefined);
+    return { rows, count: Number.isFinite(count) ? count : rows.length, numPages: last, lastPage: last, pageNumRejected: false };
+  };
+
   try {
-    data = await query(`/listings?${buildQuery(filters, { fields: LIST_FIELDS })}`);
-  } catch {
-    data = await query(`/listings?${buildQuery(filters)}`);
+    return read(await query(`/listings?${withFields}`));
+  } catch (err) {
+    if (err instanceof RepliersHttpError && isPageNumError(err.status, err.body)) {
+      return { ...emptyPage(0, lastPage ?? 1), pageNumRejected: true };
+    }
+    // 403 / 429 / 404 are final — never retry, never drop the firewall header.
+    if (err instanceof RepliersHttpError && (err.status === 403 || err.status === 429 || err.status === 404)) {
+      throw err;
+    }
+    if (err instanceof RepliersHttpError && isFieldsError(err.status, err.body)) {
+      const bare = buildQuery(filters, { lastPage });
+      if (!bare) return emptyPage(0, lastPage ?? 1);
+      try {
+        return read(await query(`/listings?${bare}`));
+      } catch (retryErr) {
+        if (retryErr instanceof RepliersHttpError && isPageNumError(retryErr.status, retryErr.body)) {
+          return { ...emptyPage(0, lastPage ?? 1), pageNumRejected: true };
+        }
+        throw retryErr;
+      }
+    }
+    throw err;
   }
-  const rows: any[] = data.listings ?? [];
-  return { rows, count: Number(data.count ?? data.total ?? rows.length) };
 }
 
 /**
@@ -429,25 +484,31 @@ async function scanAndFilter(
   const matchedRaw: any[] = [];
   let scanned = 0;
   let cityCount = Number.POSITIVE_INFINITY;
+  let lastPage = MAX_PAGES;
 
-  for (let pageNum = 1; pageNum <= MAX_PAGES && scanned < cityCount; pageNum++) {
-    const { rows, count } = await fetchRows({
-      ...filters,
-      communitySlug: undefined, // Repliers doesn't know our communities; match below
-      limit: PER,
-      offset: (pageNum - 1) * PER,
-    });
-    cityCount = count;
-    if (rows.length === 0) break;
-    for (const r of rows) {
+  for (let pageNum = 1; pageNum <= MAX_PAGES && pageNum <= lastPage && scanned < cityCount; pageNum++) {
+    const page = await fetchRows(
+      {
+        ...filters,
+        communitySlug: undefined, // Repliers doesn't know our communities; match below
+        limit: PER,
+        offset: (pageNum - 1) * PER,
+      },
+      lastPage === MAX_PAGES && pageNum === 1 ? undefined : lastPage,
+    );
+    if (page.pageNumRejected) break;
+    cityCount = page.count;
+    lastPage = Math.min(MAX_PAGES, page.lastPage);
+    if (page.rows.length === 0) break;
+    for (const r of page.rows) {
       const l = mapRecord(r);
       if (slug && l.address.communitySlug !== slug) continue;
       if (!preds.every((p) => p(l))) continue;
       matched.push(l);
       matchedRaw.push(r);
     }
-    scanned += rows.length;
-    if (rows.length < PER) break;
+    scanned += page.rows.length;
+    if (page.rows.length < PER) break;
   }
 
   return {
@@ -463,12 +524,34 @@ async function scanAndFilter(
 async function cityListings(filters: ListingFilters): Promise<ListingResult> {
   const preds = buildPostFilters(filters);
   if (preds.length === 0) {
-    const { rows, count } = await fetchRows(filters);
+    const limit = filters.limit ?? 24;
+    const requestedPage = pageNumFor(filters.offset ?? 0, limit);
+    // Learn the live last page from page 1 before asking for a later page, so a
+    // crawler walking ?page=239 never produces an out-of-range pageNum.
+    let lastPage: number | undefined;
+    let totalHint = 0;
+    if (requestedPage > 1) {
+      const first = await fetchRows({ ...filters, offset: 0, limit });
+      lastPage = first.lastPage;
+      totalHint = first.count;
+      if (requestedPage > lastPage) {
+        return {
+          listings: [],
+          total: totalHint,
+          isSampleData: false,
+          lastUpdated: latestUpdate(first.rows),
+        };
+      }
+    }
+    const page = await fetchRows(filters, lastPage);
+    if (page.pageNumRejected) {
+      return { listings: [], total: lastPage ? totalHint : page.count, isSampleData: false };
+    }
     return {
-      listings: rows.map(mapRecord),
-      total: count,
+      listings: page.rows.map(mapRecord),
+      total: page.count,
       isSampleData: false,
-      lastUpdated: latestUpdate(rows),
+      lastUpdated: latestUpdate(page.rows),
     };
   }
   return scanAndFilter(filters, undefined, preds);
@@ -496,11 +579,28 @@ export const repliersProvider: ListingProvider = {
   },
 
   async getListing(id) {
-    // boardId is required to resolve a single MLS number to the right dataset.
-    const p = new URLSearchParams({ boardId: boardId() });
-    /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-    const data: any = await query(`/listings/${encodeURIComponent(id)}?${p.toString()}`);
-    if (!data || (!data.mlsNumber && !data.id)) return null;
-    return mapRecord(data);
+    const lookup = await lookupRepliersListing(id);
+    return lookup.status === "ok" ? lookup.listing : null;
   },
 };
+
+/** Single-listing lookup that distinguishes a dropped MLS number (404) from other misses. */
+export async function lookupRepliersListing(id: string): Promise<ListingLookup> {
+  apiKey();
+  const p = new URLSearchParams({ boardId: boardId() });
+  const path = `/listings/${encodeURIComponent(id)}?${p.toString()}`;
+  const res = await repliersRequest(path);
+  if (res.status === 404) return { status: "gone" };
+  if (!res.ok) {
+    throw new RepliersHttpError({
+      status: res.status,
+      body: res.body,
+      retryAfter: res.retryAfter,
+      path,
+    });
+  }
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+  const data: any = res.json;
+  if (!data || (!data.mlsNumber && !data.id)) return { status: "missing" };
+  return { status: "ok", listing: mapRecord(data) };
+}

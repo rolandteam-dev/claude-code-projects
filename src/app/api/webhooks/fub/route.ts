@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { homeownerStore, type Homeowner } from "@/lib/homeowners/store";
 import { FUB_BASE, fubHeaders, personForStore } from "@/lib/homeowners/fubMap";
 import { isSellerCandidate, maxPerRun, maybeSendSellerReport } from "@/lib/homeowners/sellerAuto";
+import { runAsBackgroundRepliers } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -121,7 +122,7 @@ async function handle(req: Request) {
 }
 
 export async function POST(req: Request) {
-  return handle(req);
+  return runAsBackgroundRepliers(() => handle(req));
 }
 // FUB "verifies" a webhook URL with a GET when you register it — answer 200.
 export async function GET(req: Request) {

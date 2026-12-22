@@ -4,6 +4,7 @@ import { guides } from "@/content/guides";
 import { areas } from "@/content/areas";
 import { site } from "@/lib/site";
 import { getListings } from "@/lib/idx/provider";
+import { repliersFirewallResponse } from "@/lib/idx/repliersHttpResponse";
 import type { ListingFilters, PropertyType } from "@/lib/idx/types";
 
 export const runtime = "nodejs";
@@ -281,7 +282,13 @@ export async function POST(req: Request) {
       { ok: true, reply: reply || FALLBACK, listings: cards, searchUrl, configured: true },
       { headers: CORS },
     );
-  } catch {
+  } catch (err) {
+    const firewall = repliersFirewallResponse(err);
+    if (firewall) {
+      const headers = new Headers(firewall.headers);
+      for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
+      return new NextResponse(firewall.body, { status: firewall.status, headers });
+    }
     return NextResponse.json({ ok: true, reply: FALLBACK, configured: true, degraded: true }, { headers: CORS });
   }
 }

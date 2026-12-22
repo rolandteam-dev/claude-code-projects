@@ -3,6 +3,7 @@ import { homeownerStore, hasEngaged } from "@/lib/homeowners/store";
 import { valueHome } from "@/lib/homeowners/nvValue";
 import { sendValueEmail } from "@/lib/homeowners/email";
 import { isEligible } from "@/lib/homeowners/eligibility";
+import { runAsBackgroundRepliers } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -152,8 +153,8 @@ async function run(req: Request) {
 }
 
 export async function GET(req: Request) {
-  return run(req);
+  return runAsBackgroundRepliers(() => run(req));
 }
 export async function POST(req: Request) {
-  return run(req);
+  return runAsBackgroundRepliers(() => run(req));
 }
