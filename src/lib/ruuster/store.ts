@@ -39,6 +39,11 @@ export type RuusterStore = {
   suppress(email: string, reason: SuppressReason | "pause"): Promise<void>;
   suppressionReason(email: string): Promise<SuppressReason | "pause" | null>;
   listSuppressed(): Promise<Array<{ email: string; reason: SuppressReason | "pause" }>>;
+  listExclusionEmails(): Promise<string[]>;
+  upsertExclusions(
+    emails: readonly string[],
+    source: string,
+  ): Promise<{ inserted: number; alreadyPresent: number; total: number }>;
   recordSignal(kind: "bounce" | "complaint", at?: Date): Promise<void>;
   stats(now?: Date): Promise<{
     sent: number;
@@ -54,6 +59,7 @@ export type RuusterStore = {
 const memoryContacts = new Map<string, RuusterContact>();
 const memorySuppress = new Map<string, SuppressReason | "pause">();
 const memoryDays = new Map<string, DailyStats>();
+const memoryExclusions = new Map<string, { source: string; importedAt: string }>();
 
 function emptyContact(email: string): RuusterContact {
   return { email, firstName: "", clickedListing: false, paused: false, clicks: [] };
@@ -112,6 +118,23 @@ export const memoryRuusterStore: RuusterStore = {
   async listSuppressed() {
     return [...memorySuppress.entries()].map(([email, reason]) => ({ email, reason }));
   },
+  async listExclusionEmails() {
+    return [...memoryExclusions.keys()];
+  },
+  async upsertExclusions(emails, source) {
+    let inserted = 0;
+    let alreadyPresent = 0;
+    const importedAt = new Date().toISOString();
+    const label = source.trim() || "import";
+    for (const raw of emails) {
+      const email = normalizeEmail(raw);
+      if (!email.includes("@")) continue;
+      if (memoryExclusions.has(email)) alreadyPresent += 1;
+      else inserted += 1;
+      memoryExclusions.set(email, { source: label, importedAt });
+    }
+    return { inserted, alreadyPresent, total: memoryExclusions.size };
+  },
   async recordSignal(kind, at = new Date()) {
     bumpDay(dayKey(at), kind === "bounce" ? "bounces" : "complaints");
   },
@@ -149,6 +172,7 @@ export function resetMemoryRuusterStore(): void {
   memoryContacts.clear();
   memorySuppress.clear();
   memoryDays.clear();
+  memoryExclusions.clear();
 }
 
 function databaseUrl(): string {

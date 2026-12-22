@@ -96,7 +96,9 @@ Wake-up email layer for cold buyer contacts (`src/lib/engine/`, `src/lib/ruuster
 - `RUUSTER_SEND_PAUSED` — exactly `"true"` pauses sends even when the flag is on.
 - `POSTAL_ADDRESS` or `HOMEOWNER_POSTAL_ADDRESS` — required on the gate. No street-address fallback.
 - `ENGINE_FUB_WRITES_ENABLED` — the shared Follow Up Boss client refuses POST/PUT/PATCH/DELETE unless this is exactly `"true"`. Existing homeowner writes do not use this client.
-- `RUUSTER_EXCLUSION_EMAILS` or `RUUSTER_EXCLUSION_FILE` — people already on AgentLoft alerts or Ylopo, one address per line or comma. The file stays out of git (`/data/ruuster-exclusions*`). A missing file fails closed. The gate also stays shut until the list has at least one address. A Follow Up Boss tag `AgentLoft Alerts` is always excluded.
+- `RUUSTER_EXCLUSION_EMAILS` or `RUUSTER_EXCLUSION_FILE` — optional short lists of people already on AgentLoft alerts or Ylopo, one address per line or comma. The file stays out of git (`/data/ruuster-exclusions*`). A missing file fails closed. The full list lives in Postgres (`ruuster_exclusions`); the send gate and eligibility check union Postgres with any env/file list and stay shut until the combined set has at least one address. Import with `npm run ruuster:import-exclusions -- /path/to/emails.txt` (`docs/ruuster/exclusions.md`). Prints counts only.
+- `RUUSTER_EXCLUSION_TAGS` — Follow Up Boss tags that mean "already on alerts." Default `AgentLoft Alerts,AgentLoft`.
+- `RUUSTER_EXCLUDED_STAGES` — comma-separated Follow Up Boss stages Ruuster will not email. Default `Closed, Under Contract, Submitting Offers, Showing Homes, Appointment Set, Met with Customer, Sphere, Recruiting, Referred Out, Vendor, Listing Agreement`. Unset keeps that default. Match is case-insensitive.
 - `RUUSTER_WARMUP_START_DATE` — Pacific `YYYY-MM-DD`. Unset keeps the daily cap at the week-1 number.
 - `RUUSTER_WARMUP_CAPS` — five daily caps. Default `50,100,250,500,1000`.
 - `RUUSTER_STEADY_DAILY_CAP` — cap after week 5. Default is the last warm-up cap.
@@ -111,6 +113,7 @@ Wake-up email layer for cold buyer contacts (`src/lib/engine/`, `src/lib/ruuster
 - Preview (sends nothing): `/api/admin/ruuster-preview?key=ADMIN_TOKEN`. Daily cron: `/api/cron/ruuster` (admin runs dry-run unless `send=1`).
 - `npm run ruuster:test` — no network. Includes the v1 checks.
 - `npm run ruuster:count` — read-only buyer census (`docs/ruuster/buyer-count.md`). Prints counts only. A live read also needs `RUUSTER_COUNT_ALLOW_LIVE` exactly `"true"` and `--live`. It cannot write to Follow Up Boss.
+- `npm run ruuster:import-exclusions -- /path/to/emails.txt` — idempotent Postgres import of the AgentLoft / Ylopo exclusion list. `--dry-run` parses and prints counts only. Needs `DATABASE_URL` to write.
 
 ## Gotchas (Repliers / estimator)
 - **`class` is NOT detached-vs-attached on GLVAR.** Detached homes in an HOA/PUD are filed under `CondoProperty`, so filtering the comp query by `class=ResidentialProperty` (for "Single Family") returned an empty bucket across ~half the valley (Summerlin, Anthem, Green Valley, Southern Highlands, Mountain's Edge). `src/lib/idx/estimate.ts` no longer sends `class`; it pulls all comps and classifies each in-app (`styleWantFor` / `styleTextOf` / `matchesStyle`), **failing open** — a comp is dropped only when its own style text positively reads as attached. The style field names vary by MLS; `/api/admin/estimate-test?...&comps=1` dumps the `byStyle` map + sample `details` to find the real ones.

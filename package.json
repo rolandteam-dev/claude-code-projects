@@ -35,6 +35,7 @@
     "ruuster:v1:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/ruuster/v1.selftest.mjs",
     "ruuster:count": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/ruuster/count-buyers.mjs",
     "ruuster:count:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/ruuster/count.selftest.mjs",
+    "ruuster:import-exclusions": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/ruuster/import-exclusions.mjs",
     "battr:dry": "node scripts/battr-audit.mjs --dry",
     "battr:sources": "node scripts/battr/sources.mjs --discover",
     "battr:census": "node scripts/battr/census.mjs",

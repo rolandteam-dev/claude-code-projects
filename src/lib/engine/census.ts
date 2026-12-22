@@ -89,7 +89,7 @@ export function summarizeBuyerCensus(
   for (const person of people) {
     report.scanned += 1;
     const decision = evaluateBuyer(
-      { email: person.email, tags: person.tags },
+      { email: person.email, tags: person.tags, stage: person.stage },
       {
         rule,
         sellerTag,

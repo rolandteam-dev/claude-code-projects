@@ -45,6 +45,13 @@ function ensureSchema(): Promise<void> {
           complaints int NOT NULL DEFAULT 0
         )`,
       )
+      .then(
+        () => s`CREATE TABLE IF NOT EXISTS ruuster_exclusions (
+          email text PRIMARY KEY,
+          source text NOT NULL DEFAULT 'import',
+          imported_at timestamptz NOT NULL DEFAULT now()
+        )`,
+      )
       .then(() => undefined);
   }
   return ready;
@@ -169,6 +176,34 @@ export const postgresRuusterStore: RuusterStore = {
     const rows = await sql()`SELECT email, reason FROM ruuster_suppression`;
     return rows.map((row) => ({ email: String(row.email), reason: row.reason as SuppressReason | "pause" }));
   },
+  async listExclusionEmails() {
+    await ensureSchema();
+    const rows = await sql()`SELECT email FROM ruuster_exclusions`;
+    return rows.map((row) => normalizeEmail(String(row.email))).filter((email) => email.includes("@"));
+  },
+  async upsertExclusions(emails, source) {
+    await ensureSchema();
+    const unique = [...new Set(emails.map((email) => normalizeEmail(email)).filter((email) => email.includes("@")))];
+    const label = source.trim() || "import";
+    let alreadyPresent = 0;
+    if (unique.length) {
+      const existing = await sql()`SELECT email FROM ruuster_exclusions WHERE email = ANY(${unique})`;
+      alreadyPresent = existing.length;
+    }
+    const chunkSize = 500;
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      const chunk = unique.slice(i, i + chunkSize).map((email) => ({ email, source: label }));
+      await sql()`
+        INSERT INTO ruuster_exclusions ${sql()(chunk, "email", "source")}
+        ON CONFLICT (email) DO UPDATE SET
+          source = EXCLUDED.source,
+          imported_at = now()
+      `;
+    }
+    const totalRows = await sql()`SELECT count(*)::int AS n FROM ruuster_exclusions`;
+    const total = Number(totalRows[0]?.n) || 0;
+    return { inserted: unique.length - alreadyPresent, alreadyPresent, total };
+  },
   async recordSignal(kind, at = new Date()) {
     await bump(at.toISOString().slice(0, 10), kind === "bounce" ? "bounces" : "complaints");
   },
@@ -200,3 +235,11 @@ export const postgresRuusterStore: RuusterStore = {
     return { sent, bounces, complaints, complaintsToday, trailingSends, trailingComplaints, sentToday };
   },
 };
+
+export async function closePostgresRuusterStore(): Promise<void> {
+  if (!sqlClient) return;
+  const client = sqlClient;
+  sqlClient = null;
+  ready = null;
+  await client.end({ timeout: 5 });
+}

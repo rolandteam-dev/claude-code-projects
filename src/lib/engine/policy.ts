@@ -192,7 +192,8 @@ export function evaluateSendGate(args: {
     return {
       ok: false,
       code: "exclusions-not-configured",
-      reason: "exclusion list is empty or unset — set RUUSTER_EXCLUSION_EMAILS or RUUSTER_EXCLUSION_FILE",
+      reason:
+        "exclusion list is empty or unset — import emails into Postgres or set RUUSTER_EXCLUSION_EMAILS or RUUSTER_EXCLUSION_FILE",
     };
   }
   return { ok: true };

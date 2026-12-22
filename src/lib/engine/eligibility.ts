@@ -1,12 +1,12 @@
 /**
  * Who may receive a Ruuster wake-up. Sellers stay with the Homeowner Engine.
  * Everyone else still has to clear email shape, suppression, the AgentLoft
- * tag, and the AgentLoft/Ylopo exclusion list.
+ * tags, excluded pipeline stages, and the AgentLoft/Ylopo exclusion list.
  */
 import { backlogEmailBlockReason } from "@/lib/homeowners/sellerBacklog";
 import {
   fubTagSuppressReason,
-  hasAgentLoftAlertsTag,
+  hasExclusionTag,
   hasTag,
   type SuppressionList,
 } from "./suppression";
@@ -23,7 +23,43 @@ export type IneligibleReason =
   | "fub-suppressed"
   | "agentloft-alerts"
   | "excluded"
+  | "excluded-stage"
   | "exclusions-unavailable";
+
+/**
+ * Active deals, closed clients, and non-buyer pipeline stages. A cold
+ * wake-up must not land on these contacts. Match is case-insensitive.
+ */
+export const DEFAULT_EXCLUDED_STAGES = [
+  "Closed",
+  "Under Contract",
+  "Submitting Offers",
+  "Showing Homes",
+  "Appointment Set",
+  "Met with Customer",
+  "Sphere",
+  "Recruiting",
+  "Referred Out",
+  "Vendor",
+  "Listing Agreement",
+] as const;
+
+/** Comma-separated override. Unset or blank keeps the safe default list. */
+export function excludedStages(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = (env.RUUSTER_EXCLUDED_STAGES ?? "").trim();
+  if (!raw) return [...DEFAULT_EXCLUDED_STAGES];
+  const stages = raw
+    .split(",")
+    .map((stage) => stage.trim())
+    .filter(Boolean);
+  return stages.length ? stages : [...DEFAULT_EXCLUDED_STAGES];
+}
+
+export function isExcludedStage(stage: string | null | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  const name = (stage ?? "").trim().toLowerCase();
+  if (!name) return false;
+  return excludedStages(env).some((item) => item.trim().toLowerCase() === name);
+}
 
 export type BuyerDecision = { eligible: true } | { eligible: false; reason: IneligibleReason };
 
@@ -53,7 +89,7 @@ export function isBuyerContact(tags: readonly string[], rule: BuyerRule, sellerT
 }
 
 export function evaluateBuyer(
-  person: { email?: string; tags?: readonly string[] },
+  person: { email?: string; tags?: readonly string[]; stage?: string },
   ctx: {
     rule: BuyerRule;
     sellerTag: string;
@@ -78,9 +114,11 @@ export function evaluateBuyer(
   const fromFub = fubTagSuppressReason(tags, ctx.env);
   if (fromFub) return { eligible: false, reason: fromFub };
 
-  if (hasAgentLoftAlertsTag(tags)) return { eligible: false, reason: "agentloft-alerts" };
+  if (hasExclusionTag(tags, ctx.env)) return { eligible: false, reason: "agentloft-alerts" };
 
   if (ctx.excluded.has(email.trim().toLowerCase())) return { eligible: false, reason: "excluded" };
+
+  if (isExcludedStage(person.stage, ctx.env)) return { eligible: false, reason: "excluded-stage" };
 
   return { eligible: true };
 }
