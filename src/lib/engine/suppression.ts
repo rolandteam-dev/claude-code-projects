@@ -4,8 +4,8 @@
  * Bounces, complaints, and unsubscribes are recorded here (and also honored
  * when Follow Up Boss already carries the matching tag). A separate exclusion
  * set is people already on AgentLoft alerts or Ylopo: matched by email, loaded
- * from RUUSTER_EXCLUSION_EMAILS or RUUSTER_EXCLUSION_FILE. The file is never
- * committed.
+ * from Postgres, RUUSTER_EXCLUSION_EMAILS, or RUUSTER_EXCLUSION_FILE. The file
+ * is never committed.
  */
 import { readFileSync } from "fs";
 
@@ -15,6 +15,9 @@ const RANK: Record<SuppressReason, number> = { unsubscribe: 1, bounce: 2, compla
 
 /** The tag Follow Up Boss uses when someone is already on AgentLoft alerts. */
 export const AGENTLOFT_ALERTS_TAG = "AgentLoft Alerts";
+/** Older AgentLoft tag still present on the live Follow Up Boss account. */
+export const AGENTLOFT_TAG = "AgentLoft";
+export const DEFAULT_EXCLUSION_TAGS = [AGENTLOFT_ALERTS_TAG, AGENTLOFT_TAG] as const;
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -68,8 +71,23 @@ export function fubTagSuppressReason(tags: readonly string[], env: NodeJS.Proces
   return "fub-suppressed";
 }
 
-export function hasAgentLoftAlertsTag(tags: readonly string[]): boolean {
-  return hasTag(tags, AGENTLOFT_ALERTS_TAG);
+/** Comma-separated override. Unset or blank keeps AgentLoft Alerts and AgentLoft. */
+export function exclusionTags(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = (env.RUUSTER_EXCLUSION_TAGS ?? "").trim();
+  if (!raw) return [...DEFAULT_EXCLUSION_TAGS];
+  const tags = raw
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  return tags.length ? tags : [...DEFAULT_EXCLUSION_TAGS];
+}
+
+export function hasExclusionTag(tags: readonly string[], env: NodeJS.ProcessEnv = process.env): boolean {
+  return exclusionTags(env).some((tag) => hasTag(tags, tag));
+}
+
+export function hasAgentLoftAlertsTag(tags: readonly string[], env: NodeJS.ProcessEnv = process.env): boolean {
+  return hasExclusionTag(tags, env);
 }
 
 /** Pull email addresses out of a comma- or line-separated list. Comments (#) are skipped. */
@@ -97,8 +115,9 @@ export type ExclusionLoad = {
 };
 
 /**
- * Load the AgentLoft / Ylopo exclusion list. A missing file, or no source at
- * all, is not configured — callers must fail closed rather than mail everyone.
+ * Load the AgentLoft / Ylopo exclusion list from env or a local file. A missing
+ * file, or no source at all, is not configured — callers must fail closed
+ * rather than mail everyone.
  */
 export function loadExclusions(
   opts: { env?: NodeJS.ProcessEnv; readFile?: (path: string) => string } = {},
@@ -128,4 +147,42 @@ export function loadExclusions(
     }
   }
   return { configured: true, populated: emails.size > 0, emails, error: null };
+}
+
+/**
+ * Union env/file exclusions with the store. A missing file, a store read
+ * failure, or no source at all fails closed. An empty combined set is
+ * configured only when a source was actually read.
+ */
+export async function loadCombinedExclusions(
+  opts: {
+    env?: NodeJS.ProcessEnv;
+    readFile?: (path: string) => string;
+    listStoreEmails?: () => Promise<readonly string[]>;
+  } = {},
+): Promise<ExclusionLoad> {
+  const fromEnv = loadExclusions({ env: opts.env, readFile: opts.readFile });
+  if (fromEnv.error) return fromEnv;
+
+  const emails = new Set(fromEnv.emails);
+  let storeConfigured = false;
+  if (opts.listStoreEmails) {
+    try {
+      for (const item of await opts.listStoreEmails()) {
+        const email = normalizeEmail(item);
+        if (email.includes("@")) emails.add(email);
+      }
+      storeConfigured = true;
+    } catch {
+      return {
+        configured: false,
+        populated: false,
+        emails: new Set(),
+        error: "exclusion store could not be read",
+      };
+    }
+  }
+
+  const configured = fromEnv.configured || storeConfigured;
+  return { configured, populated: emails.size > 0, emails, error: null };
 }

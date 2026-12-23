@@ -321,6 +321,27 @@ test("send stays fail-closed and a dry run never calls the mailer", async () => 
       firstName: "Alex",
       lastName: "Buyer",
       tags: ["Buyer"],
+      stage: "Lead",
+      cities: [],
+      custom: {},
+    },
+    {
+      id: "2",
+      email: "closed@example.com",
+      firstName: "Casey",
+      lastName: "Closed",
+      tags: ["Buyer"],
+      stage: "Closed",
+      cities: [],
+      custom: {},
+    },
+    {
+      id: "3",
+      email: "agentloft@example.com",
+      firstName: "Avery",
+      lastName: "Alerts",
+      tags: ["Buyer", "AgentLoft"],
+      stage: "Lead",
       cities: [],
       custom: {},
     },
@@ -341,7 +362,51 @@ test("send stays fail-closed and a dry run never calls the mailer", async () => 
     },
   });
   assert.equal(dry.dryRun, true);
-  assert.ok(dry.wouldSend >= 1);
+  assert.equal(dry.wouldSend, 1);
+  assert.equal(dry.skipped["excluded-stage"], 1);
+  assert.equal(dry.skipped["agentloft-alerts"], 1);
+  assert.equal(mailed, 0);
+
+  resetMemoryRuusterStore();
+  await memoryRuusterStore.upsertExclusions(["store-blocked@example.com"], "import");
+  const fromStore = await runRuusterSend({
+    dryRun: true,
+    deps: {
+      env: { BUYER_LINK_SECRET: SECRET, POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101" },
+      now: NOW,
+      store: memoryRuusterStore,
+      people: [
+        {
+          id: "4",
+          email: "store-blocked@example.com",
+          firstName: "Sam",
+          lastName: "Store",
+          tags: ["Buyer"],
+          stage: "Lead",
+          cities: [],
+          custom: {},
+        },
+        {
+          id: "5",
+          email: "open-buyer@example.com",
+          firstName: "Omar",
+          lastName: "Open",
+          tags: ["Buyer"],
+          stage: "Lead",
+          cities: [],
+          custom: {},
+        },
+      ],
+      getListings: async () => ({ listings: PREVIEW_LISTINGS, total: PREVIEW_LISTINGS.length, isSampleData: true }),
+      lookupAgent: async () => null,
+      sendMail: async () => {
+        mailed += 1;
+        return { ok: true };
+      },
+    },
+  });
+  assert.equal(fromStore.wouldSend, 1);
+  assert.equal(fromStore.skipped.excluded, 1);
   assert.equal(mailed, 0);
 
   const blocked = await runRuusterSend({

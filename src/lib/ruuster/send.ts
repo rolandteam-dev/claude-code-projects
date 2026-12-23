@@ -5,7 +5,7 @@
 import { Resend } from "resend";
 import { evaluateBuyer, buyerTagRule, sellerTagName } from "@/lib/engine/eligibility";
 import { evaluateSendGate, warmupDailyCap, weeklyContactCap, withinWeeklyContactCap } from "@/lib/engine/policy";
-import { loadExclusions, SuppressionList } from "@/lib/engine/suppression";
+import { loadCombinedExclusions, SuppressionList } from "@/lib/engine/suppression";
 import { buyerLinkConfigured } from "@/lib/buyer/link";
 import { isDue } from "./cadence";
 import { resolveCriteria } from "./criteria";
@@ -86,7 +86,10 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
   const store = deps.store ?? ruusterStore();
   const skipped: Record<string, number> = {};
   const stats = await store.stats(now);
-  const exclusions = loadExclusions({ env });
+  const exclusions = await loadCombinedExclusions({
+    env,
+    listStoreEmails: () => store.listExclusionEmails(),
+  });
   const gate = evaluateSendGate({
     env,
     stats: {
@@ -133,13 +136,13 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
   for (const person of people) {
     if (sent + wouldSend >= limit) break;
     const decision = evaluateBuyer(
-      { email: person.email, tags: person.tags },
+      { email: person.email, tags: person.tags, stage: person.stage },
       {
         rule,
         sellerTag,
         suppression,
         excluded: exclusions.emails,
-        exclusionsUnavailable: !exclusions.configured,
+        exclusionsUnavailable: Boolean(exclusions.error) || !exclusions.configured || !exclusions.populated,
         env,
       },
     );

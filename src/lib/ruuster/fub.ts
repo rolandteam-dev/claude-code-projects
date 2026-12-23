@@ -18,12 +18,21 @@ export type RuusterPerson = {
   firstName: string;
   lastName: string;
   tags: string[];
+  stage: string;
   assignedUserId?: number;
   assignedPondId?: number;
   price?: number;
   cities: string[];
   custom: Record<string, unknown>;
 };
+
+function stageOf(raw: Record<string, unknown>): string {
+  if (typeof raw.stage === "string") return raw.stage;
+  if (raw.stage && typeof raw.stage === "object" && typeof (raw.stage as { name?: unknown }).name === "string") {
+    return (raw.stage as { name: string }).name;
+  }
+  return "";
+}
 
 function positiveId(value: unknown): number | undefined {
   const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
@@ -70,6 +79,7 @@ export function personFromFub(raw: unknown): RuusterPerson | null {
     firstName: typeof record.firstName === "string" ? record.firstName : "",
     lastName: typeof record.lastName === "string" ? record.lastName : "",
     tags: Array.isArray(record.tags) ? record.tags.map((tag) => String(tag)) : [],
+    stage: stageOf(record),
     assignedUserId: positiveId(record.assignedUserId),
     assignedPondId: positiveId(record.assignedPondId) ?? positiveId(record.pondId),
     price: typeof record.price === "number" ? record.price : undefined,
@@ -84,7 +94,7 @@ export async function readBuyerPeople(
 ): Promise<RuusterPerson[]> {
   const people: RuusterPerson[] = [];
   let path =
-    "/v1/people?limit=100&fields=id,firstName,lastName,emails,tags,assignedUserId,assignedPondId,price,addresses,customFields";
+    "/v1/people?limit=100&fields=id,firstName,lastName,emails,tags,stage,assignedUserId,assignedPondId,price,addresses,customFields";
   const seen = new Set<string>();
   const maxPages = opts.maxPages ?? 50;
   for (let page = 0; page < maxPages; page++) {

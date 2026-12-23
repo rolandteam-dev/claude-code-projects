@@ -92,6 +92,18 @@ test("a fixture count is counts only", async () => {
         stage: "Lead",
         source: "Website",
       },
+      {
+        emails: [{ value: "closed-buyer@example.com" }],
+        tags: ["Buyer"],
+        stage: "closed",
+        source: "Website",
+      },
+      {
+        emails: [{ value: "agentloft-tag@example.com" }],
+        tags: ["Buyer", "AgentLoft"],
+        stage: "Lead",
+        source: "Website",
+      },
     ]),
   );
   const lines = [];
@@ -103,9 +115,11 @@ test("a fixture count is counts only", async () => {
     assert.equal(code, 0);
     const printed = lines.join("\n");
     const report = JSON.parse(printed);
-    assert.equal(report.scanned, 4);
-    assert.equal(report.buyers, 3);
+    assert.equal(report.scanned, 6);
+    assert.equal(report.buyers, 5);
     assert.equal(report.eligible, 1);
+    assert.equal(report.ineligible["excluded-stage"], 1);
+    assert.equal(report.ineligible["agentloft-alerts"], 2);
     assert.equal(report.byStage.Lead, 1);
     assert.equal(report.bySource.YouTube, 1);
     assert.equal(report.exclusionList, 1);

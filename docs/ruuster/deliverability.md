@@ -82,10 +82,10 @@ Send the first messages only from an address at `mail.therolandteam.com`. An add
 
 Do not mail the raw export.
 
-1. Run the read-only buyer count in `docs/ruuster/buyer-count.md` and read `exclusionList`. Zero means the AgentLoft / Ylopo file was empty. Fix that before anyone is mailed.
+1. Run the read-only buyer count in `docs/ruuster/buyer-count.md` and read `exclusionList`. Zero means the AgentLoft / Ylopo list was empty. Fix that before anyone is mailed.
 2. Verify the remaining addresses with a list verifier (NeverBounce, ZeroBounce, or similar). Drop invalid, risky, and unknown results.
-3. The send rules also skip role addresses, disposable domains, bounces, complaints, unsubscribes, the `AgentLoft Alerts` tag, and anyone tagged Seller. Verification is still worth doing first so those bad addresses never count against the new domain.
-4. Keep the exclusion file out of git.
+3. The send rules also skip role addresses, disposable domains, bounces, complaints, unsubscribes, the `AgentLoft Alerts` and `AgentLoft` tags, excluded pipeline stages, and anyone tagged Seller. Verification is still worth doing first so those bad addresses never count against the new domain.
+4. Keep the exclusion file out of git. Import it into Postgres before live sends (`docs/ruuster/exclusions.md`).
 
 ## Warm-up
 

@@ -12,10 +12,26 @@ import { readPostalAddress } from "../../src/lib/engine/postal.ts";
 import {
   SuppressionList,
   fubSuppressTags,
+  loadCombinedExclusions,
   loadExclusions,
   parseExclusionText,
 } from "../../src/lib/engine/suppression.ts";
-import { evaluateBuyer, sellerTagName } from "../../src/lib/engine/eligibility.ts";
+import {
+  DEFAULT_EXCLUDED_STAGES,
+  evaluateBuyer,
+  excludedStages,
+  sellerTagName,
+} from "../../src/lib/engine/eligibility.ts";
+import { personFromFub as ruusterPersonFromFub } from "../../src/lib/ruuster/fub.ts";
+import {
+  importExclusionEmails,
+  parseExclusionImport,
+} from "../../src/lib/ruuster/exclusions.ts";
+import { memoryRuusterStore, resetMemoryRuusterStore } from "../../src/lib/ruuster/store.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runImport } from "./import-exclusions.mjs";
 import {
   DEFAULT_WARMUP_DAILY_CAPS,
   deliverabilityPauseReason,
@@ -149,6 +165,204 @@ test("eligibility drops sellers, bad mail, suppression, AgentLoft, and the exclu
     evaluateBuyer({ email: "a@example.com", tags: ["Buyer"] }, { ...base, exclusionsUnavailable: true }).reason,
     "exclusions-unavailable",
   );
+});
+
+test("eligibility drops the default active, closed, and non-buyer stages", () => {
+  const rule = { mode: "tags", tags: ["Buyer", "Buyer Lead"] };
+  const base = { rule, sellerTag: "Seller", suppression: emptySuppression, excluded: oneExcluded };
+  assert.deepEqual(DEFAULT_EXCLUDED_STAGES, [
+    "Closed",
+    "Under Contract",
+    "Submitting Offers",
+    "Showing Homes",
+    "Appointment Set",
+    "Met with Customer",
+    "Sphere",
+    "Recruiting",
+    "Referred Out",
+    "Vendor",
+    "Listing Agreement",
+  ]);
+  assert.deepEqual(excludedStages({}), DEFAULT_EXCLUDED_STAGES);
+  assert.equal(evaluateBuyer({ email: "a@example.com", tags: ["Buyer"], stage: "Lead" }, base).eligible, true);
+  assert.equal(evaluateBuyer({ email: "a@example.com", tags: ["Buyer"], stage: "Spoke" }, base).eligible, true);
+  assert.equal(evaluateBuyer({ email: "a@example.com", tags: ["Buyer"] }, base).eligible, true);
+  for (const stage of DEFAULT_EXCLUDED_STAGES) {
+    assert.equal(
+      evaluateBuyer({ email: "a@example.com", tags: ["Buyer"], stage }, base).reason,
+      "excluded-stage",
+      stage,
+    );
+  }
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer"], stage: "  closed  " }, base).reason,
+    "excluded-stage",
+  );
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer"], stage: "UNDER CONTRACT" }, base).reason,
+    "excluded-stage",
+  );
+  const override = { ...base, env: { RUUSTER_EXCLUDED_STAGES: "Trash, Lead" } };
+  assert.deepEqual(excludedStages(override.env), ["Trash", "Lead"]);
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer"], stage: "Closed" }, override).eligible,
+    true,
+  );
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer"], stage: "lead" }, override).reason,
+    "excluded-stage",
+  );
+  assert.deepEqual(excludedStages({ RUUSTER_EXCLUDED_STAGES: "   " }), DEFAULT_EXCLUDED_STAGES);
+});
+
+test("AgentLoft and AgentLoft Alerts tags are both excluded, and the tag list is overridable", () => {
+  const rule = { mode: "tags", tags: ["Buyer", "Buyer Lead"] };
+  const base = { rule, sellerTag: "Seller", suppression: emptySuppression, excluded: oneExcluded };
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer Lead", "AgentLoft Alerts"] }, base).reason,
+    "agentloft-alerts",
+  );
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer", "AgentLoft"] }, base).reason,
+    "agentloft-alerts",
+  );
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer", "agentloft"] }, base).reason,
+    "agentloft-alerts",
+  );
+  const override = { ...base, env: { RUUSTER_EXCLUSION_TAGS: "Ylopo Alerts" } };
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer", "AgentLoft"] }, override).eligible,
+    true,
+  );
+  assert.equal(
+    evaluateBuyer({ email: "a@example.com", tags: ["Buyer", "Ylopo Alerts"] }, override).reason,
+    "agentloft-alerts",
+  );
+});
+
+test("combined exclusions union env, file, and store emails and fail closed when empty", async () => {
+  resetMemoryRuusterStore();
+  await memoryRuusterStore.upsertExclusions(["Store-Only@example.com", "already-on-ylopo@example.com"], "import");
+  const combined = await loadCombinedExclusions({
+    env: { RUUSTER_EXCLUSION_EMAILS: "Already-On-Ylopo@example.com, env-only@example.com" },
+    listStoreEmails: () => memoryRuusterStore.listExclusionEmails(),
+  });
+  assert.equal(combined.configured, true);
+  assert.equal(combined.populated, true);
+  assert.equal(combined.error, null);
+  assert.ok(combined.emails.has("already-on-ylopo@example.com"));
+  assert.ok(combined.emails.has("env-only@example.com"));
+  assert.ok(combined.emails.has("store-only@example.com"));
+  assert.equal(combined.emails.size, 3);
+
+  const storeOnly = await loadCombinedExclusions({
+    env: {},
+    listStoreEmails: async () => ["pg@example.com"],
+  });
+  assert.equal(storeOnly.configured, true);
+  assert.equal(storeOnly.populated, true);
+  assert.ok(storeOnly.emails.has("pg@example.com"));
+
+  const empty = await loadCombinedExclusions({
+    env: {},
+    listStoreEmails: async () => [],
+  });
+  assert.equal(empty.configured, true);
+  assert.equal(empty.populated, false);
+
+  const unset = await loadCombinedExclusions({ env: {} });
+  assert.equal(unset.configured, false);
+  assert.equal(unset.populated, false);
+
+  const storeFailed = await loadCombinedExclusions({
+    env: { RUUSTER_EXCLUSION_EMAILS: "keep@example.com" },
+    listStoreEmails: async () => {
+      throw new Error("db down");
+    },
+  });
+  assert.equal(storeFailed.configured, false);
+  assert.equal(storeFailed.populated, false);
+  assert.equal(storeFailed.error, "exclusion store could not be read");
+  resetMemoryRuusterStore();
+});
+
+test("exclusion import is idempotent and reports counts only", async () => {
+  resetMemoryRuusterStore();
+  const parsed = parseExclusionImport(
+    "Keep-Me@example.com\n# comment\nnot-an-email\nkeep-me@example.com\nalso@example.com\n",
+  );
+  assert.equal(parsed.parsed, 2);
+  assert.equal(parsed.skipped, 2);
+  const first = await importExclusionEmails(parsed.emails, {
+    store: memoryRuusterStore,
+    source: "import",
+  });
+  assert.equal(first.inserted, 2);
+  assert.equal(first.alreadyPresent, 0);
+  assert.equal(first.total, 2);
+  const second = await importExclusionEmails(parsed.emails, {
+    store: memoryRuusterStore,
+    source: "import",
+  });
+  assert.equal(second.inserted, 0);
+  assert.equal(second.alreadyPresent, 2);
+  assert.equal(second.total, 2);
+  const listed = await memoryRuusterStore.listExclusionEmails();
+  assert.deepEqual(listed.sort(), ["also@example.com", "keep-me@example.com"]);
+  const printed = JSON.stringify({ parsed, first, second });
+  assert.ok(!printed.includes("Keep-Me@example.com"));
+  resetMemoryRuusterStore();
+});
+
+test("the exclusion import command prints counts only and stays dry without a database", async () => {
+  const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("./import-exclusions.mjs", import.meta.url), "utf8"));
+  assert.doesNotMatch(src, /console\.log\([^)]*email/i);
+  const dir = mkdtempSync(join(tmpdir(), "ruuster-excl-"));
+  const file = join(dir, "emails.txt");
+  const secret = "hidden-exclusion@example.com";
+  writeFileSync(file, `${secret}\n# skip\nnot-an-email\n`);
+  const lines = [];
+  try {
+    const dry = await runImport(["node", "import-exclusions.mjs", file, "--dry-run"], {}, {
+      log: (line) => lines.push(line),
+      error: (line) => lines.push(line),
+    });
+    assert.equal(dry, 0);
+    const dryPrinted = lines.join("\n");
+    const dryReport = JSON.parse(dryPrinted);
+    assert.equal(dryReport.parsed, 1);
+    assert.equal(dryReport.skipped, 2);
+    assert.ok(!dryPrinted.includes(secret));
+
+    lines.length = 0;
+    const blocked = await runImport(["node", "import-exclusions.mjs", file], {}, {
+      log: (line) => lines.push(line),
+      error: (line) => lines.push(line),
+    });
+    assert.equal(blocked, 2);
+    assert.match(lines.join("\n"), /DATABASE_URL/);
+    assert.ok(!lines.join("\n").includes(secret));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the send reader keeps Follow Up Boss stage on each person", () => {
+  const person = ruusterPersonFromFub({
+    id: 9,
+    emails: [{ value: "buyer@example.com" }],
+    tags: ["Buyer"],
+    stage: "Closed",
+  });
+  assert.equal(person?.stage, "Closed");
+  const nested = ruusterPersonFromFub({
+    id: 10,
+    emails: [{ value: "buyer2@example.com" }],
+    tags: ["Buyer"],
+    stage: { name: "Showing Homes" },
+  });
+  assert.equal(nested?.stage, "Showing Homes");
 });
 
 test("the send gate stays shut unless the flag, address, list, and pause all allow it", () => {
@@ -381,6 +595,29 @@ test("the census prints counts only", () => {
   assert.equal(report.ineligible.excluded, 1);
   assert.equal(report.ineligible.seller, 1);
   assert.deepEqual(report.byStage, { Lead: 1 });
+
+  const closed = personFromFub({
+    emails: [{ value: "closed-buyer@example.com" }],
+    tags: ["Buyer"],
+    stage: "Closed",
+    source: "YouTube",
+  });
+  const tagged = personFromFub({
+    emails: [{ value: "agentloft-buyer@example.com" }],
+    tags: ["Buyer", "AgentLoft"],
+    stage: "Lead",
+    source: "Website",
+  });
+  const staged = summarizeBuyerCensus([person, closed, tagged], {
+    suppression: emptySuppression,
+    excluded: oneExcluded,
+    rule: { mode: "tags", tags: ["Buyer"] },
+    sellerTag: "Seller",
+  });
+  assert.equal(staged.eligible, 1);
+  assert.equal(staged.ineligible["excluded-stage"], 1);
+  assert.equal(staged.ineligible["agentloft-alerts"], 1);
+  assert.deepEqual(staged.byStage, { Lead: 1 });
   assert.deepEqual(report.bySource, { YouTube: 1 });
   const printed = JSON.stringify(report);
   assert.ok(!printed.includes(secret));
