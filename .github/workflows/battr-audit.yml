@@ -242,6 +242,16 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Restore the cross-run state (ownership/stages/comparison/at-bats/undo
+      # logs) from Neon. battr-logs/ is no longer in git. Fails closed: if the
+      # state can't be read, the audit must NOT run, because a stateless run
+      # could mis-sweep leads.
+      - name: Restore Battr state from Neon
+        if: env.TASK == 'audit' || env.TASK == 'undo'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/battr/state-sync.mjs pull
+
       - name: Run the audit
         if: env.TASK == 'audit'
         env:
@@ -292,21 +302,11 @@ jobs:
           fi
           node scripts/battr-audit.mjs --undo="${{ inputs.undo_run_id }}"
 
-      - name: Commit the audit trail
+      # Persist the audit trail + state to Neon (NOT git). Replaces the old
+      # "Commit the audit trail" step that pushed battr-logs/ — real lead names
+      # and ids — into the repository every night.
+      - name: Persist Battr state to Neon
         if: env.TASK == 'audit'
-        run: |
-          if [ -z "$(git status --porcelain battr-logs/)" ]; then
-            echo "Nothing to record."
-            exit 0
-          fi
-          git config user.name "roland-luxury-bot"
-          git config user.email "bot@therolandteam.com"
-          git add battr-logs/
-          git commit -m "Battr audit $(date -u +%Y-%m-%d)"
-          # The schedule and a manual run can race; rebase rather than fail.
-          for i in 1 2 3; do
-            git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && exit 0
-            sleep $((i * 5))
-          done
-          echo "Could not push the audit trail" >&2
-          exit 1
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/battr/state-sync.mjs push
