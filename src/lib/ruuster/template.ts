@@ -81,7 +81,7 @@ function cardHtml(item: PickedListing, href: string): string {
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
             <tr>
               <td style="font-size:22px;font-weight:700;color:#111827;">${esc(formatPrice(listing.listPrice))}</td>
-              <td align="right" style="font-size:13px;color:#6b7280;">${esc(item.neighborhood)}${item.neighborhood && listing.address.city && item.neighborhood !== listing.address.city ? `, ${esc(listing.address.city)}` : ""}</td>
+              <td align="right" style="font-size:13px;color:#6b7280;">${esc(item.neighborhood)}</td>
             </tr>
           </table>
           <div style="margin-top:6px;font-size:14px;color:#374151;">${listing.beds} bd · ${esc(bathsLabel(listing.baths))} ba · ${listing.sqft.toLocaleString("en-US")} sq ft</div>
@@ -151,7 +151,7 @@ export function renderRuusterEmail(args: {
     ...args.listings.flatMap((item) => {
       const listing = item.listing;
       return [
-        `${formatPrice(listing.listPrice)} · ${listing.beds} bd · ${bathsLabel(listing.baths)} ba · ${listing.sqft.toLocaleString("en-US")} sq ft`,
+        `${formatPrice(listing.listPrice)} · ${listing.beds} bd · ${bathsLabel(listing.baths)} ba · ${listing.sqft.toLocaleString("en-US")} sq ft${item.neighborhood ? ` · ${item.neighborhood}` : ""}`,
         `${listing.address.line1}, ${listing.address.city}, ${listing.address.state} ${listing.address.postalCode}`,
         item.badge ? item.badge.label : "",
         args.links.listing(item),

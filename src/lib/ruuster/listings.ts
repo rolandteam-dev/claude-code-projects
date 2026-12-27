@@ -4,6 +4,7 @@
  * New listings and recent price drops rank first. The search uses the existing
  * IDX provider. Tests inject getListings so nothing hits Repliers.
  */
+import { getCommunity, matchCommunitySlug } from "@/content/communities";
 import { getListings as defaultGetListings } from "@/lib/idx/provider";
 import type { Listing, ListingFilters, ListingResult } from "@/lib/idx/types";
 import { listingUrl } from "./brand";
@@ -19,8 +20,39 @@ export type PickedListing = {
   listing: Listing;
   badge: ListingBadge | null;
   url: string;
+  /** Card location: mapped community display name (with city when needed), otherwise city only. */
   neighborhood: string;
 };
+
+function samePlace(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Prefer the IDX communitySlug already on the listing. When a test fixture or
+ * older record omitted it, rematch the same structured fields the feed uses.
+ */
+export function communitySlugForListing(listing: Listing): string | undefined {
+  const existing = listing.address.communitySlug?.trim();
+  if (existing) return existing;
+  return matchCommunitySlug([listing.subdivision, listing.address.line1]);
+}
+
+/**
+ * Top-right card label. Mapped communities use the site display name, plus the
+ * city unless the community name already is the city (Boulder City). Unmapped
+ * listings show the city only — never a raw MLS subdivision such as "none".
+ */
+export function locationLabelFor(listing: Listing): string {
+  const city = (listing.address.city ?? "").trim();
+  const slug = communitySlugForListing(listing);
+  const community = slug ? getCommunity(slug) : undefined;
+  if (community?.name) {
+    if (city && !samePlace(community.name, city)) return `${community.name}, ${city}`;
+    return community.name;
+  }
+  return city;
+}
 
 export type ListingFinder = (filters?: ListingFilters) => Promise<ListingResult>;
 
@@ -100,7 +132,7 @@ export function selectListings(listings: readonly Listing[], criteria: SearchCri
     listing,
     badge: badgeFor(listing, now),
     url: listingUrl(listing.mlsNumber || listing.id),
-    neighborhood: listing.subdivision || listing.address.city,
+    neighborhood: locationLabelFor(listing),
   }));
   picked.sort((a, b) => rank(a, b, now));
   const withPhoto = picked.filter((item) => item.listing.photos[0]);
