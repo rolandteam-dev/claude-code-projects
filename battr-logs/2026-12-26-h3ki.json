@@ -1,0 +1,256 @@
+{
+  "runId": "2026-12-26-h3ki",
+  "timestamp": "2026-12-27T03:06:21.569Z",
+  "dry": false,
+  "sweeps": [],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 88986,
+      "name": "Kaboko Bakajika",
+      "owner": "Kenny Chung",
+      "source": "ISA Transfer",
+      "noteId": 1517657,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 31167,
+      "name": "Henry Makekau",
+      "owner": "Misty Sumner",
+      "source": "Jeffery Dragovich",
+      "noteId": 1517658,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99884,
+      "name": "Pamela Cyrnek",
+      "owner": "Patty Cierley",
+      "source": "TheRolandTeam.com",
+      "noteId": 1517659,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100496,
+      "name": "Noelle Tillery",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1517660,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101275,
+      "name": "Philip Rossovich",
+      "owner": "Patty Cierley",
+      "source": "zbuyer.com",
+      "noteId": 1517661,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 55267,
+      "name": "Leonardo Valdez",
+      "owner": "Sylvia Landa",
+      "source": "ISA Transfer",
+      "noteId": 1517662,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 88297,
+      "name": "Russell",
+      "owner": "Kenny Chung",
+      "source": "Ylopo",
+      "noteId": 1517663,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 97199,
+      "name": "Gabriel Ayala",
+      "owner": "Quetza Adame",
+      "source": "Zillow Preferred",
+      "noteId": 1517664,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99650,
+      "name": "Eartherly Briggs",
+      "owner": "Patty Cierley",
+      "source": "Ylopo",
+      "noteId": 1517665,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 85036,
+      "name": "Tshimanga Tambwe",
+      "owner": "Patty Cierley",
+      "source": "ISA Transfer",
+      "noteId": 1517666,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 97193,
+      "name": "Roman Samaniego",
+      "owner": "Anthony Ma",
+      "source": "ISA Transfer",
+      "noteId": 1517667,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 73142,
+      "name": "Teresita Diaz",
+      "owner": "Kenny Chung",
+      "source": "ISA Transfer",
+      "noteId": 1517668,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100690,
+      "name": "Marcus Hause",
+      "owner": "Nik Sharapov",
+      "source": "ISA Transfer",
+      "noteId": 1517669,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100934,
+      "name": "Armando Hernandez",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1517670,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 69549,
+      "name": "Amador V Pinera Jr.",
+      "owner": "Patty Cierley",
+      "source": "ISA Transfer",
+      "noteId": 1517671,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 81512,
+      "name": "Eliset McChesney",
+      "owner": "Kenny Chung",
+      "source": "zbuyer.com",
+      "noteId": 1517672,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101821,
+      "name": "Olivia Saabredra",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1517673,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 54836,
+      "name": "Khadijah Burton",
+      "owner": "Kenny Chung",
+      "source": "Zillow.com",
+      "noteId": 1517674,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 100784,
+      "name": "Joan L Fassett",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1517675,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 101900,
+      "name": "Davon Taylor",
+      "owner": "Martine Goldberg",
+      "source": "Citywide Long Form",
+      "noteId": 1517676,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 102072,
+      "name": "PAUL THURMAN",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1517677,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Met with Customer"
+    },
+    {
+      "personId": 101522,
+      "name": "Nicholas Luu",
+      "owner": "Kenny Chung",
+      "source": "YouTube",
+      "noteId": 1517678,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    }
+  ]
+}
