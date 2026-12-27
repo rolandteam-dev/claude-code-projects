@@ -7,7 +7,7 @@
  * CAN-SPAM: every send includes a one-click unsubscribe and a postal identity.
  *
  * SENDING IS OFF BY DEFAULT. Every send in this module first checks
- * HOMEOWNER_EMAIL_ENABLED — see sendingEnabled() below. Two of the three
+ * HOMEOWNER_EMAIL_ENABLED (see sendingEnabled() below). Two of the three
  * senders fire from live public funnels (the home-value estimator and the cash
  * offer form), not just the weekly cron, so the switch lives here at the mailer
  * rather than on the schedule: that is the only place that catches all of them.
@@ -28,6 +28,8 @@ import { homeownerStore, latestEstimate, appreciation, persistenceBlock, type Ho
 const money = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Readable message from a Resend error object / thrown value (avoids "[object Object]"). */
 function errMsg(e: unknown): string {
@@ -43,66 +45,304 @@ function errMsg(e: unknown): string {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function homeAddressLine(h: Homeowner): string {
+  return [h.address, h.city, `${h.state} ${h.zip}`.trim()].filter(Boolean).join(", ");
+}
+
+function preparedFor(h: Homeowner): string {
+  const name = h.firstName?.trim() || "you";
+  const addr = homeAddressLine(h);
+  return addr ? `Prepared for ${escapeHtml(name)}<br>${escapeHtml(addr)}` : `Prepared for ${escapeHtml(name)}`;
+}
+
+function rangeMarkerPct(value: number, low: number, high: number): number {
+  if (!(high > low)) return 50;
+  const pct = ((value - low) / (high - low)) * 100;
+  return Math.round(Math.min(96, Math.max(4, pct)));
+}
+
+/**
+ * Email-safe likely-range bar. Outlook and Gmail drop position:absolute and
+ * CSS gradients, so the track is a table of bgcolor cells and the marker is a
+ * 12px dark cell sitting in the same row.
+ */
+function likelyRangeBar(value: number, low: number, high: number): string {
+  const pct = rangeMarkerPct(value, low, high);
+  const left = pct;
+  const right = 100 - pct;
+  return `
+    <table role="presentation" width="360" cellpadding="0" cellspacing="0" border="0" align="center" style="width:360px;max-width:100%;margin:26px auto 0 auto;">
+      <tr>
+        <td width="${left}%" valign="middle" style="padding:0;font-size:0;line-height:0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td height="6" bgcolor="#d9c38a" style="height:6px;background-color:#d9c38a;font-size:0;line-height:6px;border-radius:3px 0 0 3px;">&nbsp;</td>
+            </tr>
+          </table>
+        </td>
+        <td width="12" valign="middle" style="width:12px;padding:0 0 0 0;">
+          <table role="presentation" width="12" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td width="12" height="12" bgcolor="#1d1d1f" style="width:12px;height:12px;background-color:#1d1d1f;border-radius:6px;font-size:0;line-height:12px;">&nbsp;</td>
+            </tr>
+          </table>
+        </td>
+        <td width="${right}%" valign="middle" style="padding:0;font-size:0;line-height:0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td height="6" bgcolor="#d9c38a" style="height:6px;background-color:#d9c38a;font-size:0;line-height:6px;border-radius:0 3px 3px 0;">&nbsp;</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td colspan="3" style="padding:10px 0 0 0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td align="left" style="font-family:${FONT};font-size:13px;line-height:18px;color:#6e6e73;">${money(low)}</td>
+              <td align="center" style="font-family:${FONT};font-size:13px;line-height:18px;color:#1d1d1f;font-weight:500;">Likely range</td>
+              <td align="right" style="font-family:${FONT};font-size:13px;line-height:18px;color:#6e6e73;">${money(high)}</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>`;
+}
+
+function featureTiles(): string {
+  const tile = (title: string, blurb: string) => `
+    <td width="33%" valign="top" bgcolor="#f5f5f7" style="width:33%;background-color:#f5f5f7;border-radius:14px;padding:20px 14px;text-align:center;">
+      <div style="font-family:${FONT};font-size:15px;line-height:20px;font-weight:600;color:#1d1d1f;">${title}</div>
+      <div style="margin-top:6px;font-family:${FONT};font-size:13px;line-height:18px;color:#6e6e73;">${blurb}</div>
+    </td>`;
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0;">
+      <tr>
+        ${tile("Recent Sales", "Nearby homes that recently sold")}
+        <td width="8" style="width:8px;font-size:0;line-height:0;">&nbsp;</td>
+        ${tile("Live Rates", "Current mortgage rates")}
+        <td width="8" style="width:8px;font-size:0;line-height:0;">&nbsp;</td>
+        ${tile("Home Equity", "Your estimated equity")}
+      </tr>
+    </table>`;
+}
+
+function pillButton(href: string, label: string): string {
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center">
+      <tr>
+        <td align="center" bgcolor="#1d1d1f" style="background-color:#1d1d1f;border-radius:980px;">
+          <a href="${escapeHtml(href)}" style="display:inline-block;padding:14px 30px;font-family:${FONT};font-size:17px;line-height:22px;font-weight:500;color:#ffffff;text-decoration:none;border-radius:980px;">${escapeHtml(label)}</a>
+        </td>
+      </tr>
+    </table>`;
+}
+
+function signOff(): string {
+  const phone = escapeHtml(homeownerBrand.phone);
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td style="border-top:1px solid #e8e8ed;padding-top:28px;text-align:center;">
+          <div style="font-family:${FONT};font-size:14px;line-height:21px;color:#6e6e73;">Questions? Reply directly. It comes straight to me. Or call <a href="tel:${phone}" style="color:#6e6e73;text-decoration:none;white-space:nowrap;">${phone}</a>.</div>
+          <div style="margin-top:10px;font-family:${FONT};font-size:15px;line-height:20px;font-weight:600;color:#1d1d1f;">Mike Roland</div>
+          <div style="font-family:${FONT};font-size:13px;line-height:18px;color:#86868b;">The Roland Team</div>
+        </td>
+      </tr>
+    </table>`;
+}
+
+function canSpamFooter(unsub: string, reasonLine: string): string {
+  return `
+    <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" style="width:600px;max-width:600px;margin:0 auto;">
+      <tr>
+        <td align="center" style="padding:24px 20px 0 20px;font-family:${FONT};font-size:12px;line-height:18px;color:#86868b;text-align:center;">
+          <div>${escapeHtml(homeownerBrand.legalName)} · ${escapeHtml(footerAddress())}</div>
+          <div>Automated estimate, not an appraisal. Equal Housing Opportunity.</div>
+          <div>${escapeHtml(reasonLine)} <a href="${escapeHtml(unsub)}" style="color:#86868b;text-decoration:underline;">Unsubscribe</a>.</div>
+        </td>
+      </tr>
+    </table>`;
+}
+
+function editorialShell(opts: {
+  preheader: string;
+  eyebrow: string;
+  headline: string;
+  prepared: string;
+  valueBlock: string;
+  bodyCopy: string;
+  ctaHref: string;
+  ctaLabel: string;
+  unsub: string;
+  reasonLine: string;
+}): string {
+  return `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>${escapeHtml(opts.headline.replace(/<br\s*\/?>/gi, " "))}</title>
+  <!--[if mso]>
+  <style type="text/css">
+    body, table, td, a { font-family: Arial, Helvetica, sans-serif !important; }
+  </style>
+  <![endif]-->
+</head>
+<body style="margin:0;padding:0;background-color:#f5f5f7;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(opts.preheader)}</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f5f7" style="background-color:#f5f5f7;">
+    <tr>
+      <td align="center" style="padding:24px 12px 40px 12px;">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#ffffff" style="width:600px;max-width:600px;background-color:#ffffff;border-radius:18px;">
+          <tr>
+            <td align="center" style="padding:22px 40px;border-bottom:1px solid #e8e8ed;font-family:${FONT};font-size:13px;line-height:18px;font-weight:600;letter-spacing:0.14em;color:#1d1d1f;">
+              THE ROLAND TEAM
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:56px 48px 0 48px;">
+              <div style="font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:#b08d3c;letter-spacing:0.02em;">${opts.eyebrow}</div>
+              <div style="margin-top:10px;font-family:${FONT};font-size:40px;line-height:44px;font-weight:700;letter-spacing:-0.025em;color:#1d1d1f;">${opts.headline}</div>
+              <div style="margin-top:14px;font-family:${FONT};font-size:17px;line-height:24px;color:#6e6e73;">${opts.prepared}</div>
+            </td>
+          </tr>
+          ${opts.valueBlock}
+          <tr>
+            <td style="padding:44px 32px 0 32px;">
+              ${featureTiles()}
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:44px 64px 0 64px;font-family:${FONT};font-size:17px;line-height:26px;color:#1d1d1f;">
+              ${opts.bodyCopy}
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:32px 48px 0 48px;">
+              ${pillButton(opts.ctaHref, opts.ctaLabel)}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:40px 64px 48px 64px;">
+              ${signOff()}
+            </td>
+          </tr>
+        </table>
+        ${canSpamFooter(opts.unsub, opts.reasonLine)}
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+function estimateValueBlock(value: number, low?: number, high?: number, extraHtml = ""): string {
+  const range = low && high ? likelyRangeBar(value, low, high) : "";
+  return `
+          <tr>
+            <td align="center" style="padding:44px 48px 0 48px;">
+              <div style="font-family:${FONT};font-size:13px;line-height:18px;color:#86868b;letter-spacing:0.01em;">Estimated value</div>
+              <div style="margin-top:4px;font-family:${FONT};font-size:76px;line-height:82px;font-weight:700;letter-spacing:-0.035em;color:#1d1d1f;">${money(value)}</div>
+              ${range}
+              ${extraHtml}
+            </td>
+          </tr>`;
+}
+
+function welcomeReasonLine(reason: "requested" | "seller-lead"): string {
+  return reason === "seller-lead"
+    ? `You're receiving this because you asked about selling your home with ${homeownerBrand.name}.`
+    : "You're receiving this because you requested your home value.";
+}
+
+function welcomeHtml(h: Homeowner, reason: "requested" | "seller-lead" = "requested"): string {
+  const latest = latestEstimate(h);
+  const url = dashboardUrl(h.token);
+  const unsub = unsubscribeUrl(h.token);
+  const city = h.city || "Las Vegas";
+  if (latest) {
+    return editorialShell({
+      preheader: `Your private home value dashboard for ${homeAddressLine(h) || `your ${city} home`} is ready.`,
+      eyebrow: "Private home value dashboard",
+      headline: "Your home value,<br>in one place.",
+      prepared: preparedFor(h),
+      valueBlock: estimateValueBlock(latest.value, latest.low, latest.high),
+      bodyCopy: `It's Mike with The Roland Team. Your private home value dashboard is ready.<div style="margin-top:12px;font-size:15px;line-height:23px;color:#6e6e73;">I'll keep an eye on your home's value and send you updates as the ${escapeHtml(city)} market moves, including recent nearby sales, mortgage rates, and your estimated equity.</div>`,
+      ctaHref: url,
+      ctaLabel: "View my home dashboard",
+      unsub,
+      reasonLine: welcomeReasonLine(reason),
+    });
+  }
+  return editorialShell({
+    preheader: `A few home details will let me finish the valuation for ${homeAddressLine(h) || `your ${city} home`}.`,
+    eyebrow: "Private home value dashboard",
+    headline: "Let's finish your<br>home valuation.",
+    prepared: preparedFor(h),
+    valueBlock: "",
+    bodyCopy: `It's Mike with The Roland Team. To run your home's current value I need a few details: beds, baths, and square footage.<div style="margin-top:12px;font-size:15px;line-height:23px;color:#6e6e73;">Add them on your private dashboard and I'll send your estimate right over. Nearby sales, mortgage rates, and equity will be waiting there too.</div>`,
+    ctaHref: url,
+    ctaLabel: "Add my home details",
+    unsub,
+    reasonLine: welcomeReasonLine(reason),
+  });
+}
+
 function html(h: Homeowner): string {
   const latest = latestEstimate(h)!;
   const appr = appreciation(h);
   const url = dashboardUrl(h.token);
   const unsub = unsubscribeUrl(h.token);
-  const first = h.firstName || "there";
-  // Lead with the *movement* when we have a baseline — a change is a reason to
-  // click; a static number isn't. No baseline yet → omit rather than invent one.
-  const movementLine = appr
-    ? `<p style="margin:0 0 2px;font-size:15px;color:#3a3a3a;">Since I started tracking it, your estimate is
-         <strong style="color:${appr.abs >= 0 ? "#8a6d2b" : "#b4433a"};">${appr.abs >= 0 ? "up" : "down"} ${money(Math.abs(appr.abs))}</strong>
-         (${appr.pct >= 0 ? "+" : "−"}${Math.abs(appr.pct).toFixed(1)}%).</p>`
+  const city = h.city || "Las Vegas";
+  const movement = appr
+    ? `<div style="margin-top:18px;font-family:${FONT};font-size:15px;line-height:22px;color:#6e6e73;">Since I started tracking it, your estimate is <strong style="color:#1d1d1f;">${appr.abs >= 0 ? "up" : "down"} ${money(Math.abs(appr.abs))}</strong> (${appr.pct >= 0 ? "+" : "-"}${Math.abs(appr.pct).toFixed(1)}%).</div>`
     : "";
-  return `
-  <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1c1c1c;">
-    <div style="padding:20px 0;text-align:center;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#8a6d2b;font-weight:600;">
-      ${homeownerBrand.name}
-    </div>
-    <div style="background:#fff;border:1px solid #e7e3db;border-radius:14px;padding:28px;">
-      <p style="margin:0 0 14px;font-size:15px;color:#3a3a3a;">Hi ${first}, it's Mike with ${homeownerBrand.name}. Here's where ${h.address ? `<strong>${h.address}</strong>` : "your home"} stands this month.</p>
-      <div style="font-size:13px;text-transform:uppercase;letter-spacing:1px;color:#8a8a8a;">My current estimate</div>
-      <div style="font-size:40px;line-height:1.1;color:#8a6d2b;font-weight:700;">${money(latest.value)}</div>
-      ${latest.low && latest.high ? `<p style="margin:6px 0 10px;color:#5a5a5a;font-size:14px;">Likely range ${money(latest.low)} – ${money(latest.high)}</p>` : ""}
-      ${movementLine}
-      <p style="margin:14px 0 0;font-size:14px;color:#3a3a3a;">
-        The number only tells part of the story. On your private dashboard I keep the homes that actually
-        <strong>sold near you</strong>, where <strong>mortgage rates</strong> landed this week, and how much
-        <strong>equity</strong> you could put to work — that's what's really moving your value.
-      </p>
-      <a href="${url}" style="display:inline-block;margin-top:22px;background:#8a6d2b;color:#fff;text-decoration:none;padding:13px 24px;border-radius:999px;font-weight:600;font-size:15px;">
-        See what's moving my value →
-      </a>
-      <p style="margin:20px 0 0;font-size:14px;color:#3a3a3a;">
-        Curious what it would actually sell for? Just reply — it comes straight to me — or call
-        <a href="tel:${homeownerBrand.phone}" style="color:#8a6d2b;">${homeownerBrand.phone}</a>
-        and I'll put together a precise, no-obligation valuation.
-      </p>
-      <p style="margin:16px 0 0;font-size:14px;color:#3a3a3a;">— Mike Roland</p>
-    </div>
-    <div style="padding:16px 8px;text-align:center;font-size:11px;color:#9a9a9a;line-height:1.6;">
-      ${homeownerBrand.legalName} · ${footerAddress()}<br/>
-      Automated estimate, not an appraisal. Equal Housing Opportunity.<br/>
-      <a href="${unsub}" style="color:#9a9a9a;">Unsubscribe from home value updates</a>
-    </div>
-  </div>`;
+  return editorialShell({
+    preheader: `Your latest home value update for ${homeAddressLine(h) || `your ${city} home`}.`,
+    eyebrow: "Monthly home value update",
+    headline: "Your home value,<br>this month.",
+    prepared: preparedFor(h),
+    valueBlock: estimateValueBlock(latest.value, latest.low, latest.high, movement),
+    bodyCopy: `It's Mike with The Roland Team. Here is where ${h.address ? escapeHtml(h.address) : "your home"} stands this month.<div style="margin-top:12px;font-size:15px;line-height:23px;color:#6e6e73;">The number only tells part of the story. Your private dashboard shows nearby homes that sold, this week's mortgage rates, and your estimated equity.</div>`,
+    ctaHref: url,
+    ctaLabel: "View my home dashboard",
+    unsub,
+    reasonLine: "You're receiving this because you asked for home value updates from The Roland Team.",
+  });
 }
 
-/** Subject for the value email — leads with the change when meaningful, never a
+/** Subject for the value email. Leads with the change when meaningful, never a
  * loss. Exported so the admin value-email test route can show the real subject. */
 export function valueEmailSubject(h: Homeowner): string {
   const appr = appreciation(h);
   const city = h.city || "Las Vegas";
   return appr && appr.abs >= 1000
     ? `Your ${city} home is up about ${money(appr.abs)}`
-    : `Your ${city} home — my latest estimate`;
+    : `Your ${city} home, my latest estimate`;
+}
+
+export function welcomeEmailSubject(h: Homeowner): string {
+  return latestEstimate(h)
+    ? `Your ${h.city || "Las Vegas"} home value dashboard`
+    : `A couple details to value your ${h.city || "Las Vegas"} home`;
 }
 
 /** The value-email body HTML, exposed for the admin value-email preview/test. */
 export function renderValueEmailHtml(h: Homeowner): string {
   return html(h);
+}
+
+export function renderWelcomeEmailHtml(
+  h: Homeowner,
+  reason: "requested" | "seller-lead" = "requested",
+): string {
+  return welcomeHtml(h, reason);
 }
 
 // ---- Plain-text alternatives. Every send ships both; an HTML-only message is a
@@ -112,28 +352,31 @@ function valueText(h: Homeowner): string {
   const latest = latestEstimate(h)!;
   const appr = appreciation(h);
   const lines = [
-    `Hi ${h.firstName || "there"}, it's Mike with ${homeownerBrand.name}. Here's where ${h.address || "your home"} stands this month.`,
+    `Hi ${h.firstName || "there"}, it's Mike with ${homeownerBrand.name}. Here is where ${h.address || "your home"} stands this month.`,
     "",
-    `My current estimate: ${money(latest.value)}`,
+    `Estimated value: ${money(latest.value)}`,
   ];
-  if (latest.low && latest.high) lines.push(`Likely range: ${money(latest.low)} – ${money(latest.high)}`);
-  if (appr)
+  if (latest.low && latest.high) lines.push(`Likely range: ${money(latest.low)} to ${money(latest.high)}`);
+  if (appr) {
     lines.push(
-      `Since I started tracking it, your estimate is ${appr.abs >= 0 ? "up" : "down"} ${money(Math.abs(appr.abs))} (${appr.pct >= 0 ? "+" : "−"}${Math.abs(appr.pct).toFixed(1)}%).`,
+      `Since I started tracking it, your estimate is ${appr.abs >= 0 ? "up" : "down"} ${money(Math.abs(appr.abs))} (${appr.pct >= 0 ? "+" : "-"}${Math.abs(appr.pct).toFixed(1)}%).`,
     );
+  }
   lines.push(
     "",
-    "The number only tells part of the story. On your private dashboard I keep the homes that actually sold near you, where mortgage rates landed this week, and how much equity you could put to work.",
+    "The number only tells part of the story. Your private dashboard shows nearby homes that sold, this week's mortgage rates, and your estimated equity.",
     "",
-    `See what's moving your value: ${dashboardUrl(h.token)}`,
+    `View my home dashboard: ${dashboardUrl(h.token)}`,
     "",
-    `Curious what it would actually sell for? Just reply — it comes straight to me — or call ${homeownerBrand.phone}.`,
+    `Questions? Reply directly. It comes straight to me. Or call ${homeownerBrand.phone}.`,
     "",
-    "— Mike Roland",
+    "Mike Roland",
+    "The Roland Team",
     "",
     `${homeownerBrand.legalName} · ${footerAddress()}`,
     "Automated estimate, not an appraisal. Equal Housing Opportunity.",
-    `Unsubscribe from home value updates: ${unsubscribeUrl(h.token)}`,
+    "You're receiving this because you asked for home value updates from The Roland Team.",
+    `Unsubscribe: ${unsubscribeUrl(h.token)}`,
   );
   return lines.join("\n");
 }
@@ -146,17 +389,17 @@ export function renderValueEmailText(h: Homeowner): string {
 function welcomeText(h: Homeowner, reason: "requested" | "seller-lead" = "requested"): string {
   const latest = latestEstimate(h);
   const hi = h.firstName ? `, ${h.firstName}` : "";
-  const addr = [h.address, h.city, `${h.state} ${h.zip}`].filter(Boolean).join(", ").trim();
-  // With a value → the "your dashboard is ready" welcome. Without one (home not
-  // in the MLS / no beds-baths-sqft) → ask for those details so we CAN value it.
+  const addr = homeAddressLine(h);
+  const city = h.city || "Las Vegas";
   const lines = latest
     ? [
         `Your home value dashboard is ready${hi}.`,
         addr,
         "",
-        `Current estimate: ${money(latest.value)}`,
+        `Estimated value: ${money(latest.value)}`,
+        ...(latest.low && latest.high ? [`Likely range: ${money(latest.low)} to ${money(latest.high)}`] : []),
         "",
-        "It's Mike — I'll keep an eye on your home's value and send you an update as the market moves. Bookmark your private dashboard to check it anytime.",
+        `It's Mike with The Roland Team. I'll keep an eye on your home's value and send you updates as the ${city} market moves, including recent nearby sales, mortgage rates, and your estimated equity.`,
         "",
         `View my home dashboard: ${dashboardUrl(h.token)}`,
       ]
@@ -164,90 +407,45 @@ function welcomeText(h: Homeowner, reason: "requested" | "seller-lead" = "reques
         `Let's finish your home valuation${hi}.`,
         addr,
         "",
-        "It's Mike — to run your home's current value I just need a few quick details: beds, baths, and square footage. Add them here and I'll send your estimate right over.",
+        "It's Mike with The Roland Team. To run your home's current value I need a few details: beds, baths, and square footage. Add them on your private dashboard and I'll send your estimate right over.",
         "",
         `Add my home details: ${dashboardUrl(h.token)}`,
       ];
   lines.push(
     "",
-    `Ready for a precise, human valuation? Just reply — it comes straight to me — or call ${homeownerBrand.phone}.`,
+    `Questions? Reply directly. It comes straight to me. Or call ${homeownerBrand.phone}.`,
     "",
-    "— Mike Roland",
+    "Mike Roland",
+    "The Roland Team",
     "",
     `${homeownerBrand.legalName} · ${footerAddress()}`,
     "Automated estimate, not an appraisal. Equal Housing Opportunity.",
-    reason === "seller-lead"
-      ? `You're receiving this because you asked about selling your home with ${homeownerBrand.name}.`
-      : "You're receiving this because you requested your home value.",
+    welcomeReasonLine(reason),
     `Unsubscribe: ${unsubscribeUrl(h.token)}`,
   );
   return lines.join("\n");
+}
+
+export function renderWelcomeEmailText(
+  h: Homeowner,
+  reason: "requested" | "seller-lead" = "requested",
+): string {
+  return welcomeText(h, reason);
 }
 
 function cashOfferText(to: { firstName?: string; address?: string }): string {
   return [
     `Got your cash-offer request${to.firstName ? `, ${to.firstName}` : ""}.`,
     "",
-    `Thanks for reaching out${to.address ? ` about ${to.address}` : ""} — it's Mike. I'll review your home and get back to you shortly with your cash-offer options, plus a side-by-side of what the same home could bring on the open market, so you can compare with no pressure.`,
+    `Thanks for reaching out${to.address ? ` about ${to.address}` : ""}. It's Mike. I'll review your home and get back to you shortly with your cash-offer options, plus a side-by-side of what the same home could bring on the open market, so you can compare with no pressure.`,
     "",
     `Call ${homeownerBrand.phone}`,
     "",
-    "— Mike Roland",
+    "Mike Roland",
     "",
     `${homeownerBrand.legalName} · ${footerAddress()}`,
     "Equal Housing Opportunity.",
   ].join("\n");
-}
-
-function welcomeHtml(h: Homeowner, reason: "requested" | "seller-lead" = "requested"): string {
-  const latest = latestEstimate(h);
-  const url = dashboardUrl(h.token);
-  const unsub = unsubscribeUrl(h.token);
-  const headline = latest
-    ? `Your home value dashboard is ready${h.firstName ? `, ${h.firstName}` : ""} ✦`
-    : `Let's finish your home valuation${h.firstName ? `, ${h.firstName}` : ""} ✦`;
-  // With a value → show it + the "I'll watch it for you" note. Without one → ask
-  // for the beds/baths/sqft we need to value the home, instead of a dead number.
-  const middle = latest
-    ? `<div style="font-size:13px;text-transform:uppercase;letter-spacing:1px;color:#8a8a8a;">Current estimate</div>
-      <div style="font-size:36px;line-height:1.1;color:#8a6d2b;font-weight:700;">${money(latest.value)}</div>
-      <p style="margin:16px 0 0;font-size:14px;color:#3a3a3a;">
-        It's Mike — I'll keep an eye on your home's value and send you an update as the market moves. Bookmark your
-        private dashboard to check it anytime.
-      </p>`
-    : `<p style="margin:16px 0 0;font-size:14px;color:#3a3a3a;">
-        It's Mike — to run your home's current value I just need a few quick details: <strong>beds, baths, and
-        square footage</strong>. Add them and I'll send your estimate right over.
-      </p>`;
-  const btnLabel = latest ? "View my home dashboard" : "Add my home details";
-  return `
-  <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1c1c1c;">
-    <div style="padding:20px 0;text-align:center;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#8a6d2b;font-weight:600;">
-      ${homeownerBrand.name}
-    </div>
-    <div style="background:#fff;border:1px solid #e7e3db;border-radius:14px;padding:28px;">
-      <p style="margin:0 0 6px;font-size:19px;font-weight:600;">${headline}</p>
-      <p style="margin:0 0 16px;font-size:14px;color:#5a5a5a;">${h.address}${h.city ? `, ${h.city}` : ""}, ${h.state} ${h.zip}</p>
-      ${middle}
-      <a href="${url}" style="display:inline-block;margin-top:20px;background:#8a6d2b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600;font-size:15px;">
-        ${btnLabel}
-      </a>
-      <p style="margin:20px 0 0;font-size:13px;color:#5a5a5a;">
-        Ready for a precise, human valuation? Just reply — it comes straight to me — or call
-        <a href="tel:${homeownerBrand.phone}" style="color:#8a6d2b;">${homeownerBrand.phone}</a>.
-      </p>
-      <p style="margin:14px 0 0;font-size:14px;color:#3a3a3a;">— Mike Roland</p>
-    </div>
-    <div style="padding:16px 8px;text-align:center;font-size:11px;color:#9a9a9a;line-height:1.6;">
-      ${homeownerBrand.legalName} · ${footerAddress()}<br/>
-      Automated estimate, not an appraisal. Equal Housing Opportunity.<br/>
-      ${
-        reason === "seller-lead"
-          ? `You're receiving this because you asked about selling your home with ${homeownerBrand.name}.`
-          : "You're receiving this because you requested your home value."
-      } <a href="${unsub}" style="color:#9a9a9a;">Unsubscribe</a>.
-    </div>
-  </div>`;
 }
 
 /**
@@ -258,8 +456,8 @@ function welcomeHtml(h: Homeowner, reason: "requested" | "seller-lead" = "reques
  * absent: the links in these emails point at HOMEOWNER_BASE_URL
  * (home.therolandteam.com), and if that host is not yet pointed at this app,
  * every button and the CAN-SPAM unsubscribe link in a delivered email is dead.
- * Provisioning Resend should not be what starts the sending — going live should
- * be, once the domain resolves and the loop has been verified end to end.
+ * Provisioning Resend should not be what starts the sending. Going live should
+ * wait until the domain resolves and the loop has been verified end to end.
  */
 function sendingEnabled(): boolean {
   return process.env.HOMEOWNER_EMAIL_ENABLED === "true";
@@ -317,9 +515,7 @@ export async function sendWelcomeEmail(
     const { error } = await resend.emails.send({
       from,
       to: h.email,
-      subject: latestEstimate(h)
-        ? `Your ${h.city || "Las Vegas"} home value dashboard`
-        : `A couple details to value your ${h.city || "Las Vegas"} home`,
+      subject: welcomeEmailSubject(h),
       html: welcomeHtml(h, opts.reason),
       text: welcomeText(h, opts.reason),
       replyTo: homeownerBrand.email,
@@ -352,14 +548,14 @@ export async function sendCashOfferEmail(to: {
     <div style="background:#fff;border:1px solid #e7e3db;border-radius:14px;padding:28px;">
       <p style="margin:0 0 10px;font-size:19px;font-weight:600;">Got your cash-offer request${to.firstName ? `, ${to.firstName}` : ""}</p>
       <p style="margin:0 0 12px;font-size:15px;color:#3a3a3a;">
-        Thanks for reaching out${to.address ? ` about <strong>${to.address}</strong>` : ""} — it's Mike. I'll
+        Thanks for reaching out${to.address ? ` about <strong>${to.address}</strong>` : ""}. It's Mike. I'll
         review your home and get back to you shortly with your cash-offer options, plus a side-by-side of what the
         same home could bring on the open market, so you can compare with no pressure.
       </p>
       <a href="tel:${homeownerBrand.phone}" style="display:inline-block;margin-top:8px;background:#8a6d2b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600;font-size:15px;">
         Call ${homeownerBrand.phone}
       </a>
-      <p style="margin:16px 0 0;font-size:14px;color:#3a3a3a;">— Mike Roland</p>
+      <p style="margin:16px 0 0;font-size:14px;color:#3a3a3a;">Mike Roland</p>
     </div>
     <div style="padding:16px 8px;text-align:center;font-size:11px;color:#9a9a9a;line-height:1.6;">
       ${homeownerBrand.legalName} · ${footerAddress()}<br/>
@@ -371,7 +567,7 @@ export async function sendCashOfferEmail(to: {
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your cash-offer request — next steps",
+      subject: "Your cash-offer request, next steps",
       html,
       text: cashOfferText(to),
       replyTo: homeownerBrand.email,
