@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { openBuyerAction, sealBuyerAction, sealBuyerLink } from "../../src/lib/buyer/link.ts";
 import { fallbackCriteria, resolveCriteria } from "../../src/lib/ruuster/criteria.ts";
-import { findListingsForCriteria, selectListings, subjectFor } from "../../src/lib/ruuster/listings.ts";
+import { findListingsForCriteria, locationLabelFor, selectListings, subjectFor } from "../../src/lib/ruuster/listings.ts";
 import { resolveSender } from "../../src/lib/ruuster/sender.ts";
 import { cadenceDays, isDue } from "../../src/lib/ruuster/cadence.ts";
 import { renderRuusterEmail } from "../../src/lib/ruuster/template.ts";
@@ -67,6 +67,7 @@ function listing(overrides = {}) {
       city: overrides.city ?? "Henderson",
       state: "NV",
       postalCode: "89014",
+      communitySlug: overrides.communitySlug,
     },
     beds: 3,
     baths: 2.5,
@@ -76,7 +77,7 @@ function listing(overrides = {}) {
     photos: overrides.photos ?? ["https://cdn.repliers.io/example.jpg"],
     listedDate: overrides.listedDate ?? "2026-06-10",
     listingOffice: "Example Office",
-    subdivision: overrides.subdivision ?? "Green Valley",
+    subdivision: overrides.subdivision === undefined ? "Green Valley" : overrides.subdivision,
     daysOnMarket: overrides.daysOnMarket ?? 5,
     history: overrides.history,
   };
@@ -138,6 +139,115 @@ test("listing pick prefers new listings and price drops, and needs a real price 
   assert.match(subject, /Henderson|Las Vegas/);
 });
 
+test("listing card location uses the mapped community name, otherwise just the city", async () => {
+  const matched = listing({
+    id: "summerlin",
+    mlsNumber: "2000001",
+    city: "Las Vegas",
+    line1: "100 Example Summerlin Pkwy",
+    subdivision: "The Hills South",
+    communitySlug: "summerlin",
+  });
+  assert.equal(locationLabelFor(matched), "Summerlin, Las Vegas");
+
+  const rematched = listing({
+    id: "green-valley",
+    city: "Henderson",
+    subdivision: "Green Valley",
+  });
+  assert.equal(locationLabelFor(rematched), "Green Valley, Henderson");
+
+  const boulder = listing({
+    id: "boulder",
+    city: "Boulder City",
+    subdivision: "none",
+    communitySlug: "boulder-city",
+  });
+  assert.equal(locationLabelFor(boulder), "Boulder City");
+
+  const noneSubdivision = listing({
+    id: "none-sub",
+    mlsNumber: "2000002",
+    city: "Las Vegas",
+    line1: "431 Fogg Street",
+    subdivision: "none",
+  });
+  assert.equal(locationLabelFor(noneSubdivision), "Las Vegas");
+
+  const rawMls = listing({
+    id: "raw-mls",
+    mlsNumber: "2000003",
+    city: "Las Vegas",
+    line1: "7984 Secretariat Lane",
+    subdivision: "Wishing Well Ranch Amd",
+  });
+  assert.equal(locationLabelFor(rawMls), "Las Vegas");
+
+  const picked = selectListings(
+    [
+      listing({
+        id: "card-summerlin",
+        mlsNumber: "2000011",
+        city: "Las Vegas",
+        line1: "100 Example Summerlin Pkwy",
+        subdivision: "The Hills South",
+        communitySlug: "summerlin",
+        listPrice: 525_000,
+        daysOnMarket: 2,
+      }),
+      listing({
+        id: "card-none",
+        mlsNumber: "2000012",
+        city: "Las Vegas",
+        line1: "431 Fogg Street",
+        subdivision: "none",
+        listPrice: 535_000,
+        daysOnMarket: 3,
+      }),
+      listing({
+        id: "card-raw",
+        mlsNumber: "2000013",
+        city: "Las Vegas",
+        line1: "7984 Secretariat Lane",
+        subdivision: "Wishing Well Ranch Amd",
+        listPrice: 545_000,
+        daysOnMarket: 4,
+      }),
+    ],
+    { cities: ["Las Vegas"], minPrice: 350_000, maxPrice: 750_000, source: "fallback" },
+    NOW,
+  );
+  assert.equal(picked.length, 3);
+  assert.equal(picked.find((item) => item.listing.id === "card-summerlin")?.neighborhood, "Summerlin, Las Vegas");
+  assert.equal(picked.find((item) => item.listing.id === "card-none")?.neighborhood, "Las Vegas");
+  assert.equal(picked.find((item) => item.listing.id === "card-raw")?.neighborhood, "Las Vegas");
+
+  await withSecret(() => {
+    const criteria = { cities: ["Las Vegas"], minPrice: 350_000, maxPrice: 750_000, source: "fallback" };
+    const sender = resolveSender(null);
+    const links = buildTemplateLinks({ email: "alex@example.com", listings: picked, criteria, now: NOW });
+    assert.ok(links);
+    const rendered = renderRuusterEmail({
+      firstName: "Alex",
+      listings: picked,
+      criteria,
+      sender,
+      links,
+      env: { POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101" },
+    });
+    assert.match(rendered.html, /Summerlin, Las Vegas/);
+    assert.match(rendered.text, /Summerlin, Las Vegas/);
+    assert.match(rendered.html, />Las Vegas</);
+    assert.match(rendered.text, /· Las Vegas/);
+    assert.doesNotMatch(rendered.html, /none, Las Vegas/);
+    assert.doesNotMatch(rendered.html, />none</);
+    assert.doesNotMatch(rendered.html, /Wishing Well Ranch Amd/);
+    assert.doesNotMatch(rendered.text, /none, Las Vegas/);
+    assert.doesNotMatch(rendered.text, /Wishing Well Ranch Amd/);
+    assert.doesNotMatch(rendered.html, /Black Mountain Golf/);
+  });
+});
+
 test("From name is the assigned agent, with Mike Roland for pond or unassigned", () => {
   const assigned = resolveSender({ name: "Alex Agent", email: "alex@therolandteam.com" });
   assert.equal(assigned.from, "Alex Agent <alerts@mail.therolandteam.com>");
@@ -180,6 +290,10 @@ test("template matches the approved layout and stays clear of a street office ad
     assert.doesNotMatch(rendered.html, /\bowner\b/i);
     assert.doesNotMatch(rendered.text, /Pecos/i);
     assert.match(rendered.subject, /Henderson/);
+    assert.match(rendered.html, /Green Valley, Henderson/);
+    assert.match(rendered.html, /Inspirada, Henderson/);
+    assert.match(rendered.html, /Anthem, Henderson/);
+    assert.match(rendered.text, /Green Valley, Henderson/);
   });
 });
 
@@ -438,6 +552,8 @@ test("send stays fail-closed and a dry run never calls the mailer", async () => 
     });
     assert.ok(!("error" in preview));
     assert.match(preview.rendered.html, /See all matching Henderson homes/);
+    assert.match(preview.rendered.html, /Green Valley, Henderson/);
+    assert.doesNotMatch(preview.rendered.html, /none, /);
   });
 });
 
