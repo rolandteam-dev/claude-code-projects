@@ -1,19 +1,33 @@
 /**
- * Signed Ruuster click URLs. Built on the buyer-link secret from #238.
+ * Signed HomeAlerts click URLs. Built on the buyer-link secret from #238.
  * Destinations are rebuilt on the server from the opened action.
  */
 import { sealBuyerAction, type BuyerActionClaims } from "@/lib/buyer/link";
-import { ruusterBaseUrl, searchUrl, sellerUrl, listingUrl } from "./brand";
+import {
+  HOME_ALERTS_CLICK_PATH,
+  HOME_ALERTS_UNSUBSCRIBE_PATH,
+  listingUrl,
+  ruusterBaseUrl,
+  searchUrl,
+  sellerUrl,
+  withHomeAlertsUtm,
+} from "./brand";
 import type { SearchCriteria } from "./criteria";
 import type { PickedListing } from "./listings";
 import type { TemplateLinks } from "./template";
 
+function signedPathUrl(path: string, token: string, env: NodeJS.ProcessEnv): string {
+  const url = new URL(path, `${ruusterBaseUrl(env)}/`);
+  url.searchParams.set("t", token);
+  return withHomeAlertsUtm(url.toString());
+}
+
 export function clickUrl(token: string, env: NodeJS.ProcessEnv = process.env): string {
-  return `${ruusterBaseUrl(env)}/api/ruuster/go?t=${encodeURIComponent(token)}`;
+  return signedPathUrl(HOME_ALERTS_CLICK_PATH, token, env);
 }
 
 export function unsubscribeApiUrl(token: string, env: NodeJS.ProcessEnv = process.env): string {
-  return `${ruusterBaseUrl(env)}/api/ruuster/unsubscribe?t=${encodeURIComponent(token)}`;
+  return signedPathUrl(HOME_ALERTS_UNSUBSCRIBE_PATH, token, env);
 }
 
 function mint(email: string, claims: BuyerActionClaims, now?: Date): string | null {
@@ -78,5 +92,5 @@ export function destinationFor(claims: {
     return searchUrl({ cities: claims.cities?.length ? claims.cities : claims.city ? [claims.city] : ["Henderson", "Las Vegas"] });
   }
   if (claims.action === "seller") return sellerUrl();
-  return ruusterBaseUrl();
+  return withHomeAlertsUtm(ruusterBaseUrl());
 }

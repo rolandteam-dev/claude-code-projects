@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Render a sample Ruuster email. Sends nothing.
+ * Render a sample HomeAlerts email. Sends nothing.
  * /api/admin/ruuster-preview?key=ADMIN_TOKEN
  * Add &format=text for the plain-text part.
  */

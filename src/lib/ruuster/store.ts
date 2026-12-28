@@ -193,7 +193,7 @@ export function ruusterPersistenceBlock(): string | null {
   if (process.env.NODE_ENV !== "production") return null;
   return ruusterStoreDriver() === "postgres"
     ? null
-    : "no database configured — Ruuster will not send until DATABASE_URL is set";
+    : "no database configured — HomeAlerts will not send until DATABASE_URL is set";
 }
 
 export function ruusterStore(): RuusterStore {

@@ -1,9 +1,12 @@
 /**
- * Ruuster v1 branding and public origins.
+ * HomeAlerts v1 branding and public origins.
  *
  * Listing and search links land on AgentLoft (therolandteam.com). Seller
  * hand-raises land on the homeowner host. The From address is always on
  * mail.therolandteam.com so the warm-up domain stays aligned.
+ *
+ * Internal env names, table names, and module paths stay on the original
+ * Ruuster identifiers so the live warm-up is not disrupted.
  */
 import { homeownerBrand } from "@/lib/homeowners/brand";
 import { readPostalAddress } from "@/lib/engine/postal";
@@ -15,6 +18,18 @@ export const RUUSTER_LICENSE = "NV License #S.0177048";
 export const RUUSTER_LEGAL_NAME = "The Roland Team | LPT Realty";
 export const AGENTLOFT_ORIGIN = "https://therolandteam.com";
 export const HOMEOWNER_SELLER_ORIGIN = "https://home.therolandteam.com";
+export const HOME_ALERTS_UTM_SOURCE = "home-alerts";
+export const HOME_ALERTS_UTM_MEDIUM = "email";
+export const HOME_ALERTS_CLICK_PATH = "/api/home-alerts/go";
+export const HOME_ALERTS_UNSUBSCRIBE_PATH = "/api/home-alerts/unsubscribe";
+
+/** Stamp HomeAlerts email UTMs onto an absolute URL, keeping any existing query. */
+export function withHomeAlertsUtm(href: string): string {
+  const url = new URL(href);
+  url.searchParams.set("utm_source", HOME_ALERTS_UTM_SOURCE);
+  url.searchParams.set("utm_medium", HOME_ALERTS_UTM_MEDIUM);
+  return url.toString();
+}
 
 /** Repo IDX disclaimer, used until RUUSTER_IDX_DISCLAIMER is set to the approved string. */
 export const DEFAULT_IDX_DISCLAIMER =
@@ -46,20 +61,20 @@ export function postalForFooter(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function listingUrl(mlsNumber: string): string {
-  return `${AGENTLOFT_ORIGIN}/home/${encodeURIComponent(mlsNumber.trim())}`;
+  return withHomeAlertsUtm(`${AGENTLOFT_ORIGIN}/home/${encodeURIComponent(mlsNumber.trim())}`);
 }
 
 export function searchUrl(criteria: { cities: string[] }): string {
   const cities = criteria.cities.map((city) => city.trim().toLowerCase());
   if (cities.length === 1 && cities[0] === "henderson") {
-    return `${AGENTLOFT_ORIGIN}/henderson-nv-real-estate`;
+    return withHomeAlertsUtm(`${AGENTLOFT_ORIGIN}/henderson-nv-real-estate`);
   }
   if (cities.length === 1 && cities[0] === "las vegas") {
-    return `${AGENTLOFT_ORIGIN}/las-vegas-real-estate`;
+    return withHomeAlertsUtm(`${AGENTLOFT_ORIGIN}/las-vegas-real-estate`);
   }
-  return `${AGENTLOFT_ORIGIN}/homes`;
+  return withHomeAlertsUtm(`${AGENTLOFT_ORIGIN}/homes`);
 }
 
 export function sellerUrl(): string {
-  return HOMEOWNER_SELLER_ORIGIN;
+  return withHomeAlertsUtm(HOMEOWNER_SELLER_ORIGIN);
 }

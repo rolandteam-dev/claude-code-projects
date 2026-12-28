@@ -1,5 +1,5 @@
 /**
- * From / Reply-To for a Ruuster email.
+ * From / Reply-To for a HomeAlerts email.
  *
  * The From name is the assigned Follow Up Boss agent. Pond and unassigned
  * contacts fall back to Mike Roland. The mailbox is always on

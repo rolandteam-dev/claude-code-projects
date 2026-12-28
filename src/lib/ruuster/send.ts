@@ -1,5 +1,5 @@
 /**
- * Ruuster v1 send loop. Dry-run by default. Live sends stay behind
+ * HomeAlerts v1 send loop. Dry-run by default. Live sends stay behind
  * RUUSTER_SEND_ENABLED and the shared send gate.
  */
 import { Resend } from "resend";

@@ -7,7 +7,7 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 /**
- * Daily Ruuster listing emails.
+ * Daily HomeAlerts listing emails.
  *
  * Scheduled runs stay off unless RUUSTER_SEND_ENABLED is exactly "true".
  * Admin runs dry-run by default; add send=1 to mail, and the send flag must
