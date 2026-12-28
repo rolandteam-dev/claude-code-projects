@@ -384,9 +384,9 @@ export function vegasVsPhoenixEmailHtml(firstName?: string): string {
       The Roland Team
     </div>
     <div style="background:#ffffff;border:1px solid #e6e2da;border-radius:16px;padding:28px;">
-      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your Vegas or Phoenix guide${name ? `, ${name}` : ""}</p>
+      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your Vegas or Phoenix guide</p>
       <p style="margin:0 0 20px;font-size:15px;color:#3a3f47;line-height:1.55;">
-        Here it is. It lines up Las Vegas and Phoenix on taxes, monthly bills, heat, water and paychecks, with worksheets so you can run both with your own numbers. Print the pages and fill them in.
+        ${name ? `Hey ${name}, here` : "Here"} it is. It lines up Las Vegas and Phoenix on taxes, monthly bills, heat, water and paychecks, with worksheets so you can run both with your own numbers. Print the pages and fill them in.
       </p>
       <div style="border:1px solid #e6e2da;border-radius:14px;padding:20px 22px;margin:0 0 14px;">
         <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#7d6533;font-weight:700;">${vegasVsPhoenixGuide.part}</div>
@@ -411,9 +411,9 @@ export function vegasVsPhoenixEmailHtml(firstName?: string): string {
 export function vegasVsPhoenixEmailText(firstName?: string): string {
   const name = firstName ? ` ${firstName}` : "";
   return [
-    `Your Vegas or Phoenix guide${name}`,
+    `Your Vegas or Phoenix guide`,
     "",
-    "Here it is. It lines up Las Vegas and Phoenix on taxes, monthly bills, heat, water and paychecks, with worksheets so you can run both with your own numbers. Print the pages and fill them in.",
+    `${name ? `Hey${name}, here` : "Here"} it is. It lines up Las Vegas and Phoenix on taxes, monthly bills, heat, water and paychecks, with worksheets so you can run both with your own numbers. Print the pages and fill them in.`,
     "",
     `${vegasVsPhoenixGuide.title} (${vegasVsPhoenixGuide.part})`,
     vegasVsPhoenixGuide.blurb,
