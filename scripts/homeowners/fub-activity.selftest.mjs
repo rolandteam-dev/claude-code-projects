@@ -306,8 +306,10 @@ await test("the Resend webhook still suppresses locally before reflecting bounce
 
 await test("bounce and complaint tags stay in the set the seller path and suppression sync read", () => {
   const seller = readFileSync(new URL("../../src/lib/homeowners/sellerAuto.ts", import.meta.url), "utf8");
+  const suppression = readFileSync(new URL("../../src/lib/engine/suppression.ts", import.meta.url), "utf8");
   const sync = readFileSync(new URL("../../src/app/api/cron/fub-suppress-sync/route.ts", import.meta.url), "utf8");
-  assert.match(seller, /"Bounced, Unsubscribed, Complained, Do Not Email"/);
+  assert.match(suppression, /"Bounced, Unsubscribed, Complained, Do Not Email"/);
+  assert.match(seller, /fubSuppressTags/);
   assert.match(seller, /isSuppressedInFub/);
   assert.match(sync, /suppressTags\(\)/);
   assert.match(seller, /if \(isSuppressedInFub\(person\)\) return skip\("suppressed in FUB/);
