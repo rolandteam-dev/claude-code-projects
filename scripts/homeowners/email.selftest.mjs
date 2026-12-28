@@ -51,6 +51,7 @@ function assertCleanCopy(label, text) {
   assert.equal(EMOJI.test(text), false, `${label} must not contain emojis`);
   assert.equal(/\bbroker\b/i.test(text), false, `${label} must not call Mike a broker`);
   assert.equal(/\bowner\b/i.test(text), false, `${label} must not call Mike an owner`);
+  assert.equal(/fello|rtello|hifello/i.test(text), false, `${label} must not mention Fello or RTello`);
 }
 
 function assertCompliance(label, html, text) {
