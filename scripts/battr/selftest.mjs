@@ -27,7 +27,7 @@ import { overdueDays, renderParitySections } from "./parity.mjs";
 import { isDncSweepExempt, hasDncTag, dncSweepPondName, daysSinceWarned, graceDaysFor, warningGraceHold, addCalendarDays, nextAllowedSweepDay, earliestSweepDate } from "./sweep-gates.mjs";
 import { confirmUnansweredInbound } from "./unanswered.mjs";
 import { emailOrigin, foldEmailTouches, isGrokbotAutomatedText } from "./communication.mjs";
-import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS, PROFILE_MEMBER_IDS } from "./lists.mjs";
+import { lists, listById, memberListsOf, reportOnlyLists, TIMEFRAMES, TIMEFRAME_IDS, PROFILE_MEMBER_IDS, BLANK_TIMEFRAME_LIST_IDS, isBlankTimeframeOnlyRecord } from "./lists.mjs";
 import { detectAtBats, summarizeAgents, formatRate } from "./atbats.mjs";
 import { buildAgentDigests, deliverDigests, renderDigestText, renderDigestHtml, digestSubject, pondSentence } from "./alerts.mjs";
 import { describeError, fromAddress, mailConfigured, sendMail } from "./email.mjs";
@@ -564,6 +564,11 @@ check("no report-only list can ever reach the sweep", () => {
   for (const list of reportOnlyLists()) {
     assert.ok(!ids.includes(list.id), `${list.name} must never feed the sweep list`);
   }
+  const runtimeIds = memberListsOf(combinedWithMembers(lists.find((l) => l.audit_type === "combined_contact_lists"), extraMemberIds(rules, true))).ids;
+  for (const list of reportOnlyLists()) {
+    assert.ok(!runtimeIds.includes(list.id), `${list.name} must never join the runtime member list either`);
+  }
+  assert.ok(!runtimeIds.includes(1145), "CLEAN UP stays report-only");
   assert.ok(reportOnlyLists().length >= 5, "all of Battr's monitoring lists are modelled");
 });
 
@@ -718,6 +723,58 @@ check("no-timeframe Nurture: nudged at 30 days, sweepable at 33, and the nightly
   const days = (set) => (set.groups.flat().find((c) => c.transform?.type === "days_since")).value;
   assert.deepEqual([days(l.at_risk_filters), days(l.neglected_filters)], [30, 33]);
   assert.ok(rules.maxNoTimeframeNudgesPerRun > 0 && rules.maxNoTimeframeNudgesPerRun <= 300);
+});
+
+check("blank-timeframe lists join the team sweep without switching on the extended profile", () => {
+  assert.equal(rules.profile, "battr");
+  assert.equal(rules.blankTimeframeSweeps, true);
+  assert.deepEqual(BLANK_TIMEFRAME_LIST_IDS, [1163, 1165]);
+  const configured = lists.find((l) => l.audit_type === "combined_contact_lists");
+  assert.deepEqual([...memberListsOf(configured).ids].sort(), [...PROFILE_MEMBER_IDS.battr].sort(), "configured membership stays Battr's six");
+  const runtime = memberListsOf(combinedWithMembers(configured, extraMemberIds(rules, true))).ids;
+  assert.ok(runtime.includes(1163) && runtime.includes(1165), "1163 and 1165 join at runtime");
+  assert.ok(runtime.includes(1160), "Appointment Set still joins");
+  for (const id of [1161, 1162, 1164, 1145]) {
+    assert.ok(!runtime.includes(id), `${id} stays off the combined list`);
+  }
+  const off = extraMemberIds({ ...rules, blankTimeframeSweeps: false }, true);
+  assert.deepEqual(off, [1160], "the switch takes only the blank-timeframe lists off");
+  const days = (set) => (set.groups.flat().find((c) => c.transform?.type === "days_since")).value;
+  assert.deepEqual([days(listById(1163).at_risk_filters), days(listById(1163).neglected_filters)], [30, 33]);
+  assert.deepEqual([days(listById(1165).at_risk_filters), days(listById(1165).neglected_filters)], [7, 10]);
+  const blankNurture = normalizeContact(
+    { id: 801, stage: "Nurture", created: daysAgo(400), assignedUserId: 13, assignedTo: "Kenny Chung", tags: [] },
+    { lastOutbound: new Date(daysAgo(34)).getTime(), lastInbound: 0 }
+  );
+  blankNurture.custom_fields.fub.customBattrAtRiskSince = daysAgo(5);
+  assert.equal(classifyForList(blankNurture, listById(1163), NOW), "neglected");
+  const unwarned = normalizeContact(
+    { id: 802, stage: "Nurture", created: daysAgo(400), assignedUserId: 13, assignedTo: "Kenny Chung", tags: [] },
+    { lastOutbound: new Date(daysAgo(40)).getTime(), lastInbound: 0 }
+  );
+  assert.equal(classifyForList(unwarned, listById(1163), NOW), "at_risk", "warn-first: unwarned is not sweepable");
+  const blankSpoke = normalizeContact(
+    { id: 803, stage: "Spoke with Customer", created: daysAgo(400), assignedUserId: 13, assignedTo: "Kenny Chung", tags: [] },
+    { lastOutbound: new Date(daysAgo(11)).getTime(), lastInbound: 0 }
+  );
+  blankSpoke.custom_fields.fub.customBattrAtRiskSince = daysAgo(4);
+  assert.equal(classifyForList(blankSpoke, listById(1165), NOW), "neglected");
+  const noPlans = normalizeContact(
+    { id: 804, stage: "Nurture", timeframeId: 5, created: daysAgo(400), assignedUserId: 13, assignedTo: "Kenny Chung", tags: [] },
+    { lastOutbound: new Date(daysAgo(40)).getTime(), lastInbound: 0 }
+  );
+  assert.equal(classifyForList(noPlans, listById(1163), NOW), null, "No Plans is not a blank timeframe");
+  assert.equal(classifyForList({ ...noPlans, stage_name: "Spoke with Customer" }, listById(1165), NOW), null);
+  const soiBlank = { source_list_ids: [1163], owner: "Angel Angelov" };
+  assert.equal(isBlankTimeframeOnlyRecord(soiBlank), true);
+  assert.equal(isSoiAgent(soiBlank.owner, rules), true);
+  const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(src, /blankNudgeQueue/, "blank-timeframe nudges stay off the team nudge queue");
+  assert.match(src, /soiBlankOffTeam/, "SOI-owned blank-timeframe leads stay off the team lists");
+  const doc = readFileSync(join(ROOT, "docs", "battr-rules.md"), "utf8");
+  assert.match(doc, /blankTimeframeSweeps/);
+  assert.match(doc, /8f\. Team Agents: blank-timeframe/);
+  assert.match(doc, /"No Plans".*not a blank/s);
 });
 
 check("NOCONTACT leads move to Missed Opportunities (early stages only) and are never nudged or emailed", () => {
@@ -1099,10 +1156,12 @@ check("every sweeping list carries the warn-first interlock in its own rule", ()
   // tier, so no lead became newly sweepable — and the interlock is now enforced
   // in two independent places, the rule and the sweep loop, so losing either
   // one still leaves a lead protected.
-  const { ids, resolved } = memberListsOf(lists.find((l) => l.audit_type === "combined_contact_lists"));
+  const configured = lists.find((l) => l.audit_type === "combined_contact_lists");
+  const { ids, resolved } = memberListsOf(configured);
   assert.ok(ids.length >= 6, "the combined list must still have its member lists");
+  const runtimeResolved = memberListsOf(combinedWithMembers(configured, extraMemberIds(rules, true))).resolved;
 
-  for (const list of resolved) {
+  for (const list of [...resolved, ...runtimeResolved.filter((l) => !ids.includes(l.id))]) {
     const groups = list.neglected_filters?.groups ?? [];
     // A nudge-only list (Submitting Offers, 1164) has NO neglected tier on purpose:
     // it can never be swept, so there is no sweep to interlock.
@@ -1236,6 +1295,8 @@ check('timeframeId 5 ("No Plans") is audited by nothing, in ours as in Battr', (
     assert.equal(evaluateSet(listById(list).list_filters, c), false, `${name} must not claim it`);
   }
   assert.equal(evaluateSet(listById(1145).list_filters, c), false, "it has a timeframe, so it is not CLEAN UP either");
+  assert.equal(evaluateSet(listById(1163).list_filters, c), false, "No Plans is not blank Nurture");
+  assert.equal(evaluateSet(listById(1165).list_filters, { ...c, stage_name: "Spoke with Customer" }), false, "No Plans is not blank Spoke");
 });
 
 check("a blank timeframe still falls to CLEAN UP, which never sweeps", () => {
@@ -2881,7 +2942,7 @@ check("hard caps: over the nightly total NOTHING is done; otherwise the per-agen
   assert.equal(rules.maxSweepsPerAgentPerNight, 10);
   assert.equal(rules.maxSweepsPerNight, 50);
   const src = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
-  assert.match(src, /for \(const lead of nudgePlan\.send\)/, "nudges iterate the capped plan");
+  assert.match(src, /for \(const lead of \[\.\.\.nudgePlan\.send, \.\.\.blankNudgePlan\.send\]\)/, "nudges iterate the capped team plan, then the blank-timeframe batch");
   assert.match(src, /if \(sweepPlan\.tripped\) break;/, "team sweeps stop when the total is exceeded");
   assert.match(src, /sendMail\(\{ to: rules\.alertEmail, subject, text \}\)/, "over the total, Mike is emailed the list");
   assert.equal(rules.alertEmail, "mike@therolandteam.com");
@@ -4959,14 +5020,14 @@ console.log("\nUpcoming task / appointment hold and live-stage clients (Mike, 10
   check("Appointment Set: 4 / 7, swept with the team lists from the start date; with the switch off it is nudge-only", () => {
     assert.equal(rules.appointmentSetSweeps, true);
     assert.equal(rules.appointmentSetEscalates, false, "escalation for Appointment Set is off by default");
-    assert.deepEqual(extraMemberIds(rules, true), [1160]);
-    assert.deepEqual(extraMemberIds(rules, false), [], "nothing before the start date");
+    assert.deepEqual(extraMemberIds(rules, true), [1160, 1163, 1165]);
+    assert.deepEqual(extraMemberIds(rules, false), [1163, 1165], "blank-timeframe lists are not gated on the live-stage start date");
     const run = runCombinedList([person(7, "Appointment Set", 9, 4), person(8, "Appointment Set", 5)], combinedWithMembers(combined, [1160]), NOW2);
     assert.deepEqual(run.records.map((r) => r.status), ["neglected", "at_risk"]);
     assert.ok(!liveStageLists(rules).some((l) => l.live.stage === "Appointment Set"), "while it sweeps it is not a live-stage list");
     assert.ok(!memberListsOf(combined).ids.includes(1160), "the configured list itself is not mutated");
     const off = { ...rules, appointmentSetSweeps: false };
-    assert.deepEqual(extraMemberIds(off, true), []);
+    assert.deepEqual(extraMemberIds(off, true), [1163, 1165], "turning Appointment Set off leaves the blank-timeframe lists on");
     const appt = liveStageLists(off).find((l) => l.live.stage === "Appointment Set");
     assert.deepEqual([appt.live.atRiskDays, appt.live.neglectedDays, appt.live.escalates], [4, 7, false]);
     const [n] = classifyLiveStages([person(7, "Appointment Set", 9, 4)], off, NOW2, { combined });
@@ -5192,12 +5253,15 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
 
     const teamBlank = person(17, { owner: "Kenny Chung", quiet: 40, stampDaysAgo: 5 });
     assert.equal(classified(teamBlank).length, 0);
-    assert.equal(runCombinedList([teamBlank], combined, NOW2).records.length, 0, "blank nurture is still not a team-list member");
+    assert.equal(runCombinedList([teamBlank], combined, NOW2).records.length, 0, "the configured six-list membership still excludes blank nurture");
+    const teamCombined = combinedWithMembers(combined, extraMemberIds(rules, true));
+    assert.equal(runCombinedList([teamBlank], teamCombined, NOW2).records[0]?.status, "neglected", "Team Agent blank nurture joins 1163");
     assert.equal(classifyForList(teamBlank, listById(1145), NOW2), "neglected");
     assert.equal(listById(1145).report_only, true);
     const teamPlans = person(23, { owner: "Jason Shawver", timeframeId: 5, quiet: 40, stampDaysAgo: 5 });
     assert.equal(classified(teamPlans).length, 0, "No Plans on a team agent is still not audited");
     assert.equal(classifyForList(teamPlans, listById(1145), NOW2), null);
+    assert.equal(runCombinedList([teamPlans], teamCombined, NOW2).records.length, 0, "No Plans is not on 1163 or 1165");
 
     const appt = person(24, { stage: "Appointment Set", owner: "Susette Hein", quiet: 9, stampDaysAgo: 4 });
     assert.equal(classified(appt).length, 0, "Appointment Set is not on the SOI live-stage clock");
@@ -5450,7 +5514,7 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
       RESEND_API_KEY: "",
     });
     const ids = new Set(soiSrv.writes.filter((w) => /^PUT \/people\/\d+/.test(w)).map((w) => Number(/people\/(\d+)/.exec(w)[1])));
-    await check("e2e SOI: no-timeframe and live stages are nudged or swept; team agents and Closed are not", () => {
+    await check("e2e SOI: no-timeframe and live stages are nudged or swept; a team agent's blank nurture sweeps on 1163; Closed is not", () => {
       assert.ok(ids.has(301), "warned no-timeframe nurture is swept");
       assert.match(stdout, /\| Fake Quiet Nurture \| Angel Angelov \| Shark Tank \|/);
       assert.ok(ids.has(302), "No Plans nurture past 30 days is nudged");
@@ -5459,8 +5523,8 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
       assert.match(stdout, /\| Fake Quiet Showing \| Liza Rivera \| Shark Tank \|/);
       assert.ok(ids.has(304), "live stage past 7 days is nudged");
       assert.doesNotMatch(stdout, /\| Fake Recent Showing \|/);
-      assert.ok(!ids.has(305), "a team agent's blank nurture is not actioned");
-      assert.doesNotMatch(stdout, /Fake Team Nurture/);
+      assert.ok(ids.has(305), "a team agent's warned blank nurture is swept on 1163");
+      assert.match(stdout, /\| Fake Team Nurture \| Kenny Chung \| Shark Tank \|/);
       assert.ok(!ids.has(306), "a team agent's live stage is not swept");
       assert.match(stdout, /\| 306 \| Met with Customer \| Kenny Chung \| 20 \|/);
       assert.match(stdout, /\| Met with Customer \| >5d \/ >8d/);
@@ -5471,7 +5535,7 @@ console.log("\nSOI agents only — company-provided leads are nudged, then swept
       assert.ok(!ids.has(310), "a relationship source is not swept");
       assert.match(stdout, /## SOI agents — company leads/);
       assert.match(stdout, /\| 301 \| no-timeframe \| Nurture \| Angel Angelov \|/);
-      assert.doesNotMatch(stdout, /\| 305 \|/);
+      assert.doesNotMatch(stdout, /\| 305 \| no-timeframe \|/, "a team agent's blank nurture is not on the SOI path");
       assert.doesNotMatch(stdout, /\| 306 \| no-timeframe \|/);
     });
   } finally {

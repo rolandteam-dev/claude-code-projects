@@ -2,9 +2,9 @@
  * Company-provided leads owned by SOI agents (Mike: SOI agents only).
  *
  * Team Agents are not classified here. They keep the 10 Dec 2026 live-stage
- * rule (nudge, then escalate to Robby Mendoza, never sweep) and the current
- * no-timeframe behavior (blank Nurture is the report-only CLEAN UP list;
- * "No Plans" is not audited).
+ * rule (nudge, then escalate to Robby Mendoza, never sweep). Blank-timeframe
+ * Nurture / Spoke on a Team Agent is lists 1163 / 1165 (`blankTimeframeSweeps`);
+ * "No Plans" on a Team Agent is still not audited.
  *
  * Two clocks, then the normal sweep (warn-first, warning grace, task/appointment
  * hold, Tue–Fri, DNC to Missed Opportunities, age-based ponds, the nightly caps):
@@ -172,7 +172,7 @@ export function renderSoiSweepSection({
 } = {}) {
   const lines = ["## SOI agents — company leads (nudge, then sweep)", ""];
   lines.push(
-    "Company-provided leads assigned to an SOI agent. Team Agents are not in this section: their live stages are still nudge-and-escalate, and their no-timeframe leads are unchanged.",
+    "Company-provided leads assigned to an SOI agent. Team Agents are not in this section: their live stages are still nudge-and-escalate. Blank-timeframe Nurture / Spoke on a Team Agent is lists 1163 / 1165.",
     ""
   );
   const nt = rules?.soiNoTimeframe;
