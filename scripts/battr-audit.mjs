@@ -773,7 +773,7 @@ async function undo(apiKey, runId, log) {
   for (const sweep of entry.sweeps) {
     try {
       await fub.assign(sweep.personId, { userId: sweep.fromUserId, pondId: null });
-      await fub.note(sweep.personId, `Battr: sweep reversed — restored to ${sweep.fromUserName}.`);
+      await fub.note(sweep.personId, `LeadSweep: sweep reversed — restored to ${sweep.fromUserName}.`);
       restored++;
     } catch (err) {
       failed.push(`${sweep.name} (#${sweep.personId}): ${err.message}`);

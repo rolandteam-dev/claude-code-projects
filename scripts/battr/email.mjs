@@ -18,7 +18,7 @@ export function fromAddress() {
   return (
     process.env.BATTR_REPORT_FROM ||
     process.env.HOMEOWNER_FROM_EMAIL ||
-    "The Roland Team <battr@therolandteam.com>"
+    "The Roland Team <leadsweep@therolandteam.com>"
   );
 }
 
