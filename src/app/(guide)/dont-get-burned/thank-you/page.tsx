@@ -60,6 +60,13 @@ export default async function BurnedThankYouPage({
         </div>
       </section>
 
+      <section className="mx-auto mt-8 w-full max-w-[1312px] px-5 md:mt-10 md:px-8">
+        <p className="font-sans text-[15px] leading-[1.5] text-muted-2 md:text-center md:text-[17px]">
+          Page 8 mentions the New Construction vs Resale guide.{" "}
+          <a href="/new-build" className="font-semibold text-ink underline">Get it free here</a>.
+        </p>
+      </section>
+
       <section className="mx-auto w-full max-w-[1312px] px-5 pb-16 pt-12 md:px-8 md:pb-24 md:pt-16">
         <div className="flex flex-col gap-5 rounded-[24px] bg-graphite p-7 text-sand md:flex-row md:items-center md:justify-between md:gap-10 md:rounded-[32px] md:px-14 md:py-12">
           <div className="flex flex-col gap-2.5">

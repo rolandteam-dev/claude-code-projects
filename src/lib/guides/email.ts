@@ -557,6 +557,10 @@ export function burnedEmailHtml(firstName?: string): string {
         <a href="${burnedGuide.pdfUrl}" style="display:inline-block;background:#14161b;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:999px;font-weight:600;font-size:14px;">Download the PDF</a>
       </div>
       <p style="margin:22px 0 0;font-size:15px;color:#3a3f47;line-height:1.55;">
+        Page 8 mentions the New Construction vs Resale guide. You can get it free here:
+        <a href="${guideContact.origin}/new-build" style="color:#7d6533;">${guideContact.origin.replace(/^https?:\/\//, "")}/new-build</a>.
+      </p>
+      <p style="margin:14px 0 0;font-size:15px;color:#3a3f47;line-height:1.55;">
         Moving soon? Send me the area you&apos;re looking at and your timeline. Call or text
         <a href="${guideContact.phoneHref}" style="color:#7d6533;">${guideContact.phoneDisplay}</a>.
         We answer.
@@ -580,6 +584,8 @@ export function burnedEmailText(firstName?: string): string {
     `${burnedGuide.title} (${burnedGuide.part})`,
     burnedGuide.blurb,
     `Download the PDF: ${burnedGuide.pdfUrl}`,
+    "",
+    `Page 8 mentions the New Construction vs Resale guide. You can get it free here: ${guideContact.origin}/new-build`,
     "",
     `Moving soon? Send me the area you're looking at and your timeline. Call or text ${guideContact.phoneDisplay}. We answer.`,
     "",
