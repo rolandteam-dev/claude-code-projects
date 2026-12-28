@@ -18,7 +18,7 @@ export const burnedGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> &
   blurb: "Six things to sort out before you move, from the July heat to how your agent gets paid, with a checklist on every page.",
   part: "Move guide",
   cover: "light",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=10LJXuNjzF_qCl0bnuQzB7mju68nko8A-",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=1-rqb_aOnnYgZUHVrd6CXC6MC6rVqiP_j",
 };
 
 /** The FUB tag every Don't Get Burned guide lead gets (plus the channel Source). No apostrophe, so it is safe in filters and links. */
