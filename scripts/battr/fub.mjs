@@ -12,7 +12,7 @@
 
 /** Overridable so the self-test can point the real client at a local fixture server. */
 const BASE = process.env.FUB_API_BASE || "https://api.followupboss.com/v1";
-const SYSTEM = "TheRolandTeamBattr";
+const SYSTEM = "TheRolandTeamLeadSweep";
 
 /** FUB allows bursts but throttles hard; this keeps us well under the ceiling. */
 const PAGE_SIZE = 100;
@@ -318,7 +318,7 @@ export class FubClient {
 
   // ------------------------------------------------------------------ writes
 
-  note(personId, body, subject = "Battr audit") {
+  note(personId, body, subject = "LeadSweep audit") {
     return this.request("POST", "/notes", {
       body: { personId, subject, body, isHtml: false },
     });

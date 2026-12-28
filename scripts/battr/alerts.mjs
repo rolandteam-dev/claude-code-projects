@@ -336,14 +336,14 @@ export async function deliverDigests(digests, { channel = "report_only", fub, us
 
         const total = new Set([...digest.atRisk, ...digest.neglected, ...(digest.escalated ?? []), ...(digest.unanswered ?? [])].map((r) => r.id ?? r)).size;
         const name =
-          `Battr: ${total} of your leads need a call or text` +
+          `LeadSweep: ${total} of your leads need a call or text` +
           (digest.neglected.length ? ` (${digest.neglected.length} way overdue)` : "");
 
         if (!dry) {
           await fub.request("POST", "/tasks", {
             body: { personId: anchor.id, assignedUserId: digest.agentId, name: name.slice(0, 255), dueDate: new Date().toISOString().slice(0, 10) },
           });
-          await fub.note(anchor.id, renderDigestText(digest), "Battr: your at-risk leads");
+          await fub.note(anchor.id, renderDigestText(digest), "LeadSweep: your at-risk leads");
         }
         delivered.push({ ...digest, via: `fub_task:${anchor.id}` });
       } else {

@@ -77,10 +77,10 @@ removes or edits a tag; sends anything to a *lead* (no email, no text, no call);
 touches phone numbers, emails or addresses; or changes a smart list or action
 plan.
 
-**Why the notes still say "Battr":** the wording and field names keep the Battr
-label on purpose, so a contact's history reads the same before and after the
-switch. Seeing "Battr:" on a note in October does not mean the old subscription
-is still running — it means our system wrote it.
+**Why older notes still say "Battr":** notes written before the LeadSweep rename
+keep that wording, so a contact's history stays readable. New notes say
+"LeadSweep". The four date fields on the contact still use the original Battr
+API names until those labels are renamed in Follow Up Boss.
 
 ## 4. What counts as working a lead
 
@@ -224,7 +224,7 @@ This lead is at risk - reach out and keep them going! 🙌
 12 days with no outreach. Source: Zillow Flex.
 
 SWEEP NOTE
-Battr: swept to the Shark Tank pond after 15 days with no outreach.
+LeadSweep: swept to the Shark Tank pond after 15 days with no outreach.
 Previously assigned to Jane Doe. At Risk since 2026-08-19.
 ```
 
@@ -336,8 +336,8 @@ No. SOI, Sphere, Past Client, Referral, imports, open houses and self-sourced
 prospecting are permanently outside the audit — section 7.
 
 **"It says Battr on the note. Aren't we cancelling that?"**
-Yes. The wording stays so contact history reads consistently across the switch.
-The note was written by our system.
+Yes. Older notes keep the Battr wording so contact history stays readable.
+New notes say LeadSweep. The note was written by our system.
 
 **"Does it text or email my leads?"**
 Never. It writes notes, moves ownership, and stamps four dates. Nothing leaves
@@ -431,7 +431,7 @@ agent emails and the nightly report both go through it.
    `RESEND_API_KEY`, paste the key.
 4. **Same page, Variables tab.** Add two:
    - `BATTR_REPORT_TO` → `mike@therolandteam.com` (comma-separate for more)
-   - `BATTR_REPORT_FROM` → e.g. `The Roland Team <battr@therolandteam.com>`.
+   - `BATTR_REPORT_FROM` → e.g. `The Roland Team <leadsweep@therolandteam.com>`.
      It must be on the verified domain. Set this explicitly: the site's own
      sender lives in Vercel, not GitHub, so nothing here can inherit it.
 5. **Actions → Battr audit → Run workflow → task `test-email`**, and put your

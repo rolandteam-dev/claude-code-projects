@@ -733,6 +733,32 @@ check("NOCONTACT leads move to Missed Opportunities (early stages only) and are 
   assert.match(rules.noContactNote({ pondName: "Missed Opportunities", previousOwner: "A B" }), /NOCONTACT/);
 });
 
+check("agent-facing notes, tasks, and the FUB client use LeadSweep, not Battr", () => {
+  const sample = { pondName: "Shark Tank", previousOwner: "A B", daysSinceTouch: 15, atRiskSince: "2026-08-19" };
+  assert.match(rules.sweepNote(sample), /^LeadSweep: swept to the Shark Tank pond/);
+  assert.match(rules.dncSweepNote(sample), /^LeadSweep: swept to the Shark Tank pond/);
+  assert.match(rules.noContactNote({ pondName: "Missed Opportunities", previousOwner: "A B" }), /^LeadSweep: moved to the Missed Opportunities pond/);
+  assert.doesNotMatch(rules.sweepNote(sample), /Battr/);
+  assert.doesNotMatch(rules.dncSweepNote(sample), /Battr/);
+  assert.doesNotMatch(rules.noContactNote({ pondName: "Missed Opportunities", previousOwner: "A B" }), /Battr/);
+
+  const fubSrc = readFileSync(join(ROOT, "scripts", "battr", "fub.mjs"), "utf8");
+  assert.match(fubSrc, /const SYSTEM = "TheRolandTeamLeadSweep"/);
+  assert.match(fubSrc, /subject = "LeadSweep audit"/);
+  assert.doesNotMatch(fubSrc, /TheRolandTeamBattr/);
+  assert.doesNotMatch(fubSrc, /subject = "Battr audit"/);
+
+  const alertsSrc = readFileSync(join(ROOT, "scripts", "battr", "alerts.mjs"), "utf8");
+  assert.match(alertsSrc, /LeadSweep: \$\{total\} of your leads need a call or text/);
+  assert.match(alertsSrc, /"LeadSweep: your at-risk leads"/);
+  assert.doesNotMatch(alertsSrc, /Battr: \$\{total\}/);
+  assert.doesNotMatch(alertsSrc, /"Battr: your at-risk leads"/);
+
+  const auditSrc = readFileSync(join(ROOT, "scripts", "battr-audit.mjs"), "utf8");
+  assert.match(auditSrc, /LeadSweep: sweep reversed — restored to/);
+  assert.doesNotMatch(auditSrc, /Battr: sweep reversed/);
+});
+
 check("Spoke with Customer: no timeframe is 7/10, with a timeframe it follows the timeframe lists; Lead/Attempted over 10 days is 5/8", () => {
   const days = (set) => (set.groups.flat().find((c) => c.transform?.type === "days_since")).value;
   const spoke = lists.find((l) => l.id === 1165);
@@ -2433,8 +2459,12 @@ check("the from address falls back to the site's verified sender", () => {
     process.env.HOMEOWNER_FROM_EMAIL = "The Roland Team <home@therolandteam.com>";
     assert.equal(fromAddress(), "The Roland Team <home@therolandteam.com>");
 
-    process.env.BATTR_REPORT_FROM = "Battr <battr@therolandteam.com>";
-    assert.equal(fromAddress(), "Battr <battr@therolandteam.com>", "an explicit setting wins");
+    process.env.BATTR_REPORT_FROM = "LeadSweep <override@therolandteam.com>";
+    assert.equal(fromAddress(), "LeadSweep <override@therolandteam.com>", "an explicit setting wins");
+
+    delete process.env.BATTR_REPORT_FROM;
+    delete process.env.HOMEOWNER_FROM_EMAIL;
+    assert.equal(fromAddress(), "The Roland Team <leadsweep@therolandteam.com>", "the built-in default is the LeadSweep mailbox");
   } finally {
     if (before.from === undefined) delete process.env.BATTR_REPORT_FROM;
     else process.env.BATTR_REPORT_FROM = before.from;
@@ -2684,14 +2714,16 @@ try {
     // judged as of the previous 7 PM, so the same fixture lead reads 11 days then and
     // 12 in the daytime. (That pinned "12" failed the first live night's self-test.)
     assert.match(stderr, /verified: 4 of 4 candidates read cleanly/, "the gap is reported closed");
-    assert.match(stderr, /POST \/notes \{"personId":102.*\d+ days with no outreach\. Source: Zillow Preferred/, "nudge names a day count");
+    // Dry-run logs slice the JSON at 160 chars. "LeadSweep audit" is longer than
+    // the old subject, so the source name can fall off the end of that slice.
+    assert.match(stderr, /POST \/notes \{"personId":102.*\d+ days with no outreach\. Source:/, "nudge names a day count");
     // Whether a night sweeps depends on the AUDIT instant, not the wall clock: it has a
     // start date (rules.sweepsStartOn) and runs Tue-Fri only (a Monday-evening audit,
     // started at 1 AM Tuesday, does not). So ask the run itself whether it was holding.
     if (/sweeps on hold until|sweeps skipped:/.test(stderr)) {
       assert.doesNotMatch(stderr, /POST \/notes \{"personId":103/, "no sweep note on a night that does not sweep");
     } else {
-      assert.match(stderr, /POST \/notes \{"personId":103.*swept to the Shark Tank pond after \d+ days with no outreach/, "sweep note names a day count");
+      assert.match(stderr, /POST \/notes \{"personId":103.*LeadSweep: swept to the Shark Tank pond after \d+ days with no outreach/, "sweep note names a day count");
     }
     assert.doesNotMatch(stderr, /undefined days/, "no note may say undefined");
     assert.doesNotMatch(stdout, /Successfully swept/, "a dry run moves nothing");

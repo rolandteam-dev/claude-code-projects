@@ -788,17 +788,17 @@ export const rules = {
 
   /** Text of the note left when a do-not-contact lead is moved. */
   noContactNote: (lead) =>
-    `Battr: moved to the ${lead.pondName} pond — this lead is tagged NOCONTACT (do not contact). ` +
+    `LeadSweep: moved to the ${lead.pondName} pond — this lead is tagged NOCONTACT (do not contact). ` +
     `Previously assigned to ${lead.previousOwner || "unassigned"}.`,
 
   /** Text of the note recorded on the lead when it is swept. */
   sweepNote: (lead) =>
-    `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
+    `LeadSweep: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
     `Previously assigned to ${lead.previousOwner || "unassigned"}. At Risk since ${lead.atRiskSince || "unknown"}.`,
 
   /** Sweep note for a DNC-tagged lead. Tags are not removed; this is the reminder not to call. */
   dncSweepNote: (lead) =>
-    `Battr: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
+    `LeadSweep: swept to the ${lead.pondName} pond after ${lead.daysSinceTouch ?? "many"} days with no outreach. ` +
     `This lead is tagged DNC — do not call. Previously assigned to ${lead.previousOwner || "unassigned"}. ` +
     `At Risk since ${lead.atRiskSince || "unknown"}.`,
 };
