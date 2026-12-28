@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { sendFubLead } from "@/lib/fub";
-import { sendBoulderEmail, sendNewConstructionEmail, sendGatedEmail, sendGuideEmail, sendInvestorEmail, sendSummerlinEmail } from "@/lib/guides/email";
+import { sendBoulderEmail, sendNewConstructionEmail, sendDontGetBurnedEmail, sendGatedEmail, sendGuideEmail, sendInvestorEmail, sendSummerlinEmail } from "@/lib/guides/email";
 import { sourceForChannel } from "@/content/relocationGuides";
 import { GATED_TAG } from "@/content/gatedGuide";
+import { DONT_GET_BURNED_TAG } from "@/content/dontGetBurnedGuide";
 import { INVESTOR_TAG } from "@/content/investorGuide";
 import { BOULDER_TAG } from "@/content/boulderCityGuide";
 import { NEW_CONSTRUCTION_TAG } from "@/content/newConstructionGuide";
@@ -34,7 +35,7 @@ type Input = {
   video?: string; // ?v=  YouTube video id
   ref?: string; // ?ref=
   page?: string; // full URL the form was on
-  guide?: string; // which offer: "summerlin", "gated", "investor", "boulder" or "newconstruction"; anything else is the relocation guides
+  guide?: string; // which offer: "summerlin", "gated", "investor", "boulder", "newconstruction" or "dontgetburned"; anything else is the relocation guides
 };
 
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -82,6 +83,7 @@ export async function POST(req: Request) {
   const investor = offer === "investor";
   const boulder = offer === "boulder";
   const newConstruction = offer === "newconstruction";
+  const dontGetBurned = offer === "dontgetburned";
 
   const note = [
     summerlin
@@ -94,7 +96,9 @@ export async function POST(req: Request) {
             ? "Requested the free Boulder City buyer field guide (The Boulder City trade)."
             : newConstruction
               ? "Requested the free New Construction vs Resale buyer field guide."
-              : "Requested the free relocation guides (Las Vegas Relocation Starter Kit + The Locals' Las Vegas).",
+              : dontGetBurned
+                ? "Requested the free Don't Get Burned Las Vegas move guide (Moving to Vegas 2027)."
+                : "Requested the free relocation guides (Las Vegas Relocation Starter Kit + The Locals' Las Vegas).",
     `Channel: ${source}`,
     video && VIDEO_ID.test(video) ? `From video: https://youtu.be/${video}` : "",
     ref ? `Ref: ${ref}` : "",
@@ -111,7 +115,7 @@ export async function POST(req: Request) {
     phone: phone || undefined,
     type: "Registration",
     source,
-    tags: [summerlin ? SUMMERLIN_TAG : gated ? GATED_TAG : investor ? INVESTOR_TAG : boulder ? BOULDER_TAG : newConstruction ? NEW_CONSTRUCTION_TAG : "Relocation Guide", source],
+    tags: [summerlin ? SUMMERLIN_TAG : gated ? GATED_TAG : investor ? INVESTOR_TAG : boulder ? BOULDER_TAG : newConstruction ? NEW_CONSTRUCTION_TAG : dontGetBurned ? DONT_GET_BURNED_TAG : "Relocation Guide", source],
     message: note,
   });
 
@@ -125,7 +129,9 @@ export async function POST(req: Request) {
           ? await sendBoulderEmail({ email, firstName })
           : newConstruction
             ? await sendNewConstructionEmail({ email, firstName })
-            : await sendGuideEmail({ email, firstName });
+            : dontGetBurned
+              ? await sendDontGetBurnedEmail({ email, firstName })
+              : await sendGuideEmail({ email, firstName });
 
   return NextResponse.json({
     ok: true,

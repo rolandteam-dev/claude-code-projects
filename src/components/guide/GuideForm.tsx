@@ -28,7 +28,7 @@ export function GuideForm({
   openNote = "Both guides open on the next page. No waiting for an email.",
 }: {
   /** Which offer this form is for. Omit for the relocation guides. */
-  guide?: "summerlin" | "gated" | "investor" | "boulder" | "newconstruction";
+  guide?: "summerlin" | "gated" | "investor" | "boulder" | "newconstruction" | "dontgetburned";
   submitLabel?: string;
   openNote?: string;
 } = {}) {
@@ -58,6 +58,8 @@ export function GuideForm({
             ? "/boulder-city"
             : guide === "newconstruction"
               ? "/new-build"
+              : guide === "dontgetburned"
+              ? "/dont-get-burned"
               : atRoot
             ? ""
             : "/guide";
