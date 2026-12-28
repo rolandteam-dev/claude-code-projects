@@ -1,5 +1,5 @@
 /**
- * HTML + plain-text Ruuster v1 email, matching the approved mockup.
+ * HTML + plain-text HomeAlerts v1 email, matching the approved mockup.
  *
  * Every outbound link is a signed click URL. The postal address comes from
  * env and is required before a live send; a preview may show a placeholder.

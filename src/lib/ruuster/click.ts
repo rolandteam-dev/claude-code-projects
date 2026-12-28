@@ -1,5 +1,5 @@
 /**
- * Handle a signed Ruuster click.
+ * Handle a signed HomeAlerts click.
  *
  * Listing and search clicks step cadence to weekly and may log a FUB event.
  * Seller clicks redirect to the homeowner host and can alert the agent.
@@ -105,7 +105,7 @@ export async function handleRuusterClick(args: {
     await (deps.logEvent ?? logFubEvent)({
       email: opened.email,
       type: opened.action === "listing" ? "Viewed Property" : "Visited Website",
-      message: opened.action === "listing" ? "Ruuster listing click" : "Ruuster search click",
+      message: opened.action === "listing" ? "HomeAlerts listing click" : "HomeAlerts search click",
       listing: listing ?? undefined,
       listingUrl: opened.listingId ? listingUrl(opened.listingId) : destination,
       env,
@@ -116,17 +116,17 @@ export async function handleRuusterClick(args: {
     await (deps.logEvent ?? logFubEvent)({
       email: opened.email,
       type: "Seller Inquiry",
-      message: "Ruuster seller hand-raise",
+      message: "HomeAlerts seller hand-raise",
       env,
     });
     await (deps.alert ?? notifyAssignedAgent)(
       {
         email: opened.email,
-        tags: ["Ruuster Seller"],
+        tags: ["HomeAlerts Seller"],
         type: "Seller Inquiry",
-        message: "Clicked “Thinking about selling?” in a Ruuster email.",
+        message: "Clicked “Thinking about selling?” in a HomeAlerts email.",
       },
-      { force: true, signal: "Ruuster seller hand-raise" },
+      { force: true, signal: "HomeAlerts seller hand-raise" },
     );
   }
 
@@ -145,7 +145,7 @@ export function landingHtml(destination: string, token: string): string {
         <p><a href="${safeDest}">Continue</a></p>
       </div>
       <script>
-        fetch("/api/ruuster/go", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ t: ${JSON.stringify(safeToken)} })}).catch(function(){});
+        fetch("/api/home-alerts/go", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ t: ${JSON.stringify(safeToken)} })}).catch(function(){});
         setTimeout(function(){ location.replace(${JSON.stringify(safeDest)}); }, 250);
       </script>
     </body></html>`;

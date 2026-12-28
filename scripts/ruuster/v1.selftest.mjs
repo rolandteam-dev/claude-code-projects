@@ -13,12 +13,18 @@ import { findListingsForCriteria, locationLabelFor, selectListings, subjectFor }
 import { resolveSender } from "../../src/lib/ruuster/sender.ts";
 import { cadenceDays, isDue } from "../../src/lib/ruuster/cadence.ts";
 import { renderRuusterEmail } from "../../src/lib/ruuster/template.ts";
-import { buildTemplateLinks, destinationFor } from "../../src/lib/ruuster/links.ts";
+import { buildTemplateLinks, clickUrl, destinationFor, unsubscribeApiUrl } from "../../src/lib/ruuster/links.ts";
+import { listingUrl, searchUrl, sellerUrl, withHomeAlertsUtm } from "../../src/lib/ruuster/brand.ts";
 import { isScannerUserAgent, shouldIgnoreEngagementClick } from "../../src/lib/ruuster/bots.ts";
-import { handleRuusterClick } from "../../src/lib/ruuster/click.ts";
+import { confirmationHtml, handleRuusterClick, landingHtml } from "../../src/lib/ruuster/click.ts";
+import { GET as homeAlertsGoGet, POST as homeAlertsGoPost } from "../../src/app/api/home-alerts/go/route.ts";
+import { GET as homeAlertsUnsubGet, POST as homeAlertsUnsubPost } from "../../src/app/api/home-alerts/unsubscribe/route.ts";
+import { GET as ruusterGoGet, POST as ruusterGoPost } from "../../src/app/api/ruuster/go/route.ts";
+import { GET as ruusterUnsubGet, POST as ruusterUnsubPost } from "../../src/app/api/ruuster/unsubscribe/route.ts";
 import { memoryRuusterStore, resetMemoryRuusterStore } from "../../src/lib/ruuster/store.ts";
 import { runRuusterSend } from "../../src/lib/ruuster/send.ts";
 import { renderPreview } from "../../src/lib/ruuster/preview.ts";
+import { logFubEvent } from "../../src/lib/ruuster/fub.ts";
 import { PREVIEW_LISTINGS } from "../../src/lib/ruuster/fixtures.ts";
 import { evaluateSendGate } from "../../src/lib/engine/policy.ts";
 
@@ -289,6 +295,13 @@ test("template matches the approved layout and stays clear of a street office ad
     assert.doesNotMatch(rendered.html, /\bbroker\b/i);
     assert.doesNotMatch(rendered.html, /\bowner\b/i);
     assert.doesNotMatch(rendered.text, /Pecos/i);
+    assert.doesNotMatch(rendered.html, /ruuster/i);
+    assert.doesNotMatch(rendered.text, /ruuster/i);
+    assert.doesNotMatch(rendered.subject, /ruuster/i);
+    assert.match(rendered.html, /\/api\/home-alerts\/go\?/);
+    assert.match(rendered.html, /\/api\/home-alerts\/unsubscribe\?/);
+    assert.doesNotMatch(rendered.html, /\/api\/ruuster\//);
+    assert.doesNotMatch(rendered.text, /\/api\/ruuster\//);
     assert.match(rendered.subject, /Henderson/);
     assert.match(rendered.html, /Green Valley, Henderson/);
     assert.match(rendered.html, /Inspirada, Henderson/);
@@ -316,7 +329,10 @@ test("action tokens seal with BUYER_LINK_SECRET and identity tokens stay separat
     assert.equal(opened.listingId, "1000001");
     const identity = sealBuyerLink("alex@example.com", { now: NOW });
     assert.equal(openBuyerAction(identity, { now: NOW }), null);
-    assert.equal(destinationFor(opened), "https://therolandteam.com/home/1000001");
+    assert.equal(
+      destinationFor(opened),
+      "https://therolandteam.com/home/1000001?utm_source=home-alerts&utm_medium=email",
+    );
   });
   const saved = process.env.BUYER_LINK_SECRET;
   delete process.env.BUYER_LINK_SECRET;
@@ -417,7 +433,10 @@ test("pause and unsubscribe suppress immediately, and seller clicks stay gated",
         },
       },
     });
-    assert.equal(confirmed.destination, "https://home.therolandteam.com");
+    assert.equal(
+      confirmed.destination,
+      "https://home.therolandteam.com/?utm_source=home-alerts&utm_medium=email",
+    );
     assert.equal(alerts, 1);
   });
 });
@@ -554,7 +573,335 @@ test("send stays fail-closed and a dry run never calls the mailer", async () => 
     assert.match(preview.rendered.html, /See all matching Henderson homes/);
     assert.match(preview.rendered.html, /Green Valley, Henderson/);
     assert.doesNotMatch(preview.rendered.html, /none, /);
+    assert.doesNotMatch(preview.rendered.html, /ruuster/i);
+    assert.doesNotMatch(preview.rendered.text, /ruuster/i);
   });
+});
+
+function assertHomeAlertsUtm(href) {
+  const url = new URL(href);
+  assert.equal(url.searchParams.get("utm_source"), "home-alerts");
+  assert.equal(url.searchParams.get("utm_medium"), "email");
+  assert.doesNotMatch(href, /ruuster/i);
+}
+
+test("outbound listing, search, and seller URLs carry HomeAlerts UTMs and keep existing query params", () => {
+  const listing = listingUrl("1000001");
+  assertHomeAlertsUtm(listing);
+  assert.equal(new URL(listing).pathname, "/home/1000001");
+
+  const henderson = searchUrl({ cities: ["Henderson"] });
+  assertHomeAlertsUtm(henderson);
+  assert.equal(new URL(henderson).pathname, "/henderson-nv-real-estate");
+
+  const vegas = searchUrl({ cities: ["Las Vegas"] });
+  assertHomeAlertsUtm(vegas);
+  assert.equal(new URL(vegas).pathname, "/las-vegas-real-estate");
+
+  const both = searchUrl({ cities: ["Henderson", "Las Vegas"] });
+  assertHomeAlertsUtm(both);
+  assert.equal(new URL(both).pathname, "/homes");
+
+  const seller = sellerUrl();
+  assertHomeAlertsUtm(seller);
+  assert.equal(new URL(seller).origin, "https://home.therolandteam.com");
+
+  const preserved = withHomeAlertsUtm("https://therolandteam.com/home/1000001?foo=bar&city=Henderson");
+  const preservedUrl = new URL(preserved);
+  assert.equal(preservedUrl.searchParams.get("foo"), "bar");
+  assert.equal(preservedUrl.searchParams.get("city"), "Henderson");
+  assertHomeAlertsUtm(preserved);
+
+  assert.equal(
+    destinationFor({ action: "search", cities: ["Henderson"] }),
+    henderson,
+  );
+  assert.equal(destinationFor({ action: "seller" }), seller);
+});
+
+test("email click and unsubscribe links use /api/home-alerts and never leak ruuster", async () => {
+  await withSecret(() => {
+    const criteria = { cities: ["Henderson"], minPrice: 350_000, maxPrice: 750_000, source: "fallback" };
+    const listings = selectListings(PREVIEW_LISTINGS, criteria, NOW);
+    const links = buildTemplateLinks({ email: "alex@example.com", listings, criteria, now: NOW });
+    assert.ok(links);
+    const listingHref = links.listing(listings[0]);
+    for (const href of [listingHref, links.search, links.seller, links.pause, links.unsubscribe]) {
+      assertHomeAlertsUtm(href);
+      assert.match(href, /\/api\/home-alerts\//);
+      assert.doesNotMatch(href, /\/api\/ruuster\//);
+      assert.ok(new URL(href).searchParams.get("t"));
+    }
+    assert.match(listingHref, /\/api\/home-alerts\/go\?/);
+    assert.match(links.unsubscribe, /\/api\/home-alerts\/unsubscribe\?/);
+    const click = clickUrl("tok+en", { RUUSTER_BASE_URL: "https://home.therolandteam.com" });
+    assert.equal(new URL(click).searchParams.get("t"), "tok+en");
+    assertHomeAlertsUtm(click);
+    const unsub = unsubscribeApiUrl("tok+en", { RUUSTER_BASE_URL: "https://home.therolandteam.com" });
+    assert.equal(new URL(unsub).searchParams.get("t"), "tok+en");
+    assertHomeAlertsUtm(unsub);
+  });
+});
+
+test("landing, confirmation, and FUB click copy say HomeAlerts and never Ruuster", async () => {
+  const landing = landingHtml(
+    "https://therolandteam.com/home/1000001?utm_source=home-alerts&utm_medium=email",
+    "abc",
+  );
+  assert.match(landing, /\/api\/home-alerts\/go/);
+  assert.doesNotMatch(landing, /ruuster/i);
+  assert.doesNotMatch(confirmationHtml("You are unsubscribed from these listing emails."), /ruuster/i);
+  assert.doesNotMatch(confirmationHtml("Alerts are paused. You will not get more of these emails."), /ruuster/i);
+
+  await withSecret(async () => {
+    resetMemoryRuusterStore();
+    const listingEvents = [];
+    const listing = sealBuyerAction(
+      "alex@example.com",
+      { action: "listing", listingId: "1000001", city: "Henderson", price: 525000 },
+      { now: NOW },
+    );
+    await handleRuusterClick({
+      token: listing,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      confirm: true,
+      deps: {
+        store: memoryRuusterStore,
+        now: NOW,
+        env: {},
+        getListing: async () => null,
+        logEvent: async (event) => {
+          listingEvents.push(event);
+          return { ok: true };
+        },
+        alert: async () => ({ sent: false }),
+      },
+    });
+    assert.equal(listingEvents[0]?.message, "HomeAlerts listing click");
+    assert.doesNotMatch(JSON.stringify(listingEvents), /ruuster/i);
+    assertHomeAlertsUtm(listingEvents[0].listingUrl);
+
+    const searchEvents = [];
+    const search = sealBuyerAction(
+      "alex@example.com",
+      { action: "search", cities: ["Henderson"], city: "Henderson" },
+      { now: NOW },
+    );
+    await handleRuusterClick({
+      token: search,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      confirm: true,
+      deps: {
+        store: memoryRuusterStore,
+        now: NOW,
+        env: {},
+        getListing: async () => null,
+        logEvent: async (event) => {
+          searchEvents.push(event);
+          return { ok: true };
+        },
+        alert: async () => ({ sent: false }),
+      },
+    });
+    assert.equal(searchEvents[0]?.message, "HomeAlerts search click");
+    assert.doesNotMatch(JSON.stringify(searchEvents), /ruuster/i);
+
+    const sellerEvents = [];
+    const sellerAlerts = [];
+    const seller = sealBuyerAction("seller@example.com", { action: "seller" }, { now: NOW });
+    await handleRuusterClick({
+      token: seller,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      confirm: true,
+      deps: {
+        store: memoryRuusterStore,
+        now: NOW,
+        env: {},
+        logEvent: async (event) => {
+          sellerEvents.push(event);
+          return { ok: true };
+        },
+        alert: async (lead, opts) => {
+          sellerAlerts.push({ lead, opts });
+          return { sent: false, reason: "disabled" };
+        },
+      },
+    });
+    assert.equal(sellerEvents[0]?.message, "HomeAlerts seller hand-raise");
+    assert.deepEqual(sellerAlerts[0]?.lead.tags, ["HomeAlerts Seller"]);
+    assert.equal(sellerAlerts[0]?.lead.message, "Clicked “Thinking about selling?” in a HomeAlerts email.");
+    assert.equal(sellerAlerts[0]?.opts.signal, "HomeAlerts seller hand-raise");
+    assert.doesNotMatch(JSON.stringify({ sellerEvents, sellerAlerts }), /ruuster/i);
+  });
+});
+
+test("Follow Up Boss events use HomeAlerts as the source", async () => {
+  let posted = null;
+  const result = await logFubEvent({
+    email: "alex@example.com",
+    type: "Visited Website",
+    message: "HomeAlerts search click",
+    env: { FUB_API_KEY: "test-key", ENGINE_FUB_WRITES_ENABLED: "true" },
+    apiKey: "test-key",
+    fetchImpl: async (_url, init) => {
+      posted = JSON.parse(String(init?.body ?? "{}"));
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(posted?.source, "HomeAlerts");
+  assert.equal(posted?.message, "HomeAlerts search click");
+  assert.doesNotMatch(JSON.stringify(posted), /ruuster/i);
+});
+
+test("HomeAlerts routes and Ruuster aliases handle clicks and unsubscribes", async () => {
+  await withSecret(async () => {
+    resetMemoryRuusterStore();
+    const listing = sealBuyerAction("alex@example.com", {
+      action: "listing",
+      listingId: "1000001",
+      city: "Henderson",
+      price: 525000,
+    });
+    const listingGet = await homeAlertsGoGet(
+      new Request(`https://home.therolandteam.com/api/home-alerts/go?t=${encodeURIComponent(listing)}`, {
+        headers: { "user-agent": "Mozilla/5.0" },
+      }),
+    );
+    assert.equal(listingGet.status, 200);
+    const listingHtml = await listingGet.text();
+    assert.match(listingHtml, /Opening your homes/);
+    assert.match(listingHtml, /utm_source=home-alerts/);
+    assert.match(listingHtml, /utm_medium=email/);
+    assert.doesNotMatch(listingHtml, /ruuster/i);
+
+    const aliasGet = await ruusterGoGet(
+      new Request(`https://home.therolandteam.com/api/ruuster/go?t=${encodeURIComponent(listing)}`, {
+        headers: { "user-agent": "Mozilla/5.0" },
+      }),
+    );
+    assert.equal(aliasGet.status, 200);
+    const aliasHtml = await aliasGet.text();
+    assert.match(aliasHtml, /utm_source=home-alerts/);
+    assert.doesNotMatch(aliasHtml, /ruuster/i);
+
+    const confirmed = await homeAlertsGoPost(
+      new Request("https://home.therolandteam.com/api/home-alerts/go", {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0" },
+        body: JSON.stringify({ t: listing }),
+      }),
+    );
+    assert.equal(confirmed.status, 200);
+    const confirmedBody = await confirmed.json();
+    assert.equal(confirmedBody.ok, true);
+    assertHomeAlertsUtm(confirmedBody.destination);
+
+    const aliasPost = await ruusterGoPost(
+      new Request("https://home.therolandteam.com/api/ruuster/go", {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0" },
+        body: JSON.stringify({ t: listing }),
+      }),
+    );
+    assert.equal(aliasPost.status, 200);
+    assert.equal((await aliasPost.json()).ok, true);
+
+    resetMemoryRuusterStore();
+    const unsub = sealBuyerAction("alex@example.com", { action: "unsubscribe" });
+    const unsubGet = await homeAlertsUnsubGet(
+      new Request(`https://home.therolandteam.com/api/home-alerts/unsubscribe?t=${encodeURIComponent(unsub)}`, {
+        headers: { "user-agent": "Mozilla/5.0" },
+      }),
+    );
+    assert.equal(unsubGet.status, 200);
+    const unsubHtml = await unsubGet.text();
+    assert.match(unsubHtml, /unsubscribed/i);
+    assert.doesNotMatch(unsubHtml, /ruuster/i);
+    assert.equal(await memoryRuusterStore.suppressionReason("alex@example.com"), "unsubscribe");
+
+    resetMemoryRuusterStore();
+    const aliasUnsub = await ruusterUnsubGet(
+      new Request(`https://home.therolandteam.com/api/ruuster/unsubscribe?t=${encodeURIComponent(unsub)}`, {
+        headers: { "user-agent": "Mozilla/5.0" },
+      }),
+    );
+    assert.equal(aliasUnsub.status, 200);
+    assert.doesNotMatch(await aliasUnsub.text(), /ruuster/i);
+
+    const oneClick = await homeAlertsUnsubPost(
+      new Request(`https://home.therolandteam.com/api/home-alerts/unsubscribe?t=${encodeURIComponent(unsub)}`, {
+        method: "POST",
+      }),
+    );
+    assert.equal(oneClick.status, 200);
+
+    const aliasOneClick = await ruusterUnsubPost(
+      new Request(`https://home.therolandteam.com/api/ruuster/unsubscribe?t=${encodeURIComponent(unsub)}`, {
+        method: "POST",
+      }),
+    );
+    assert.equal(aliasOneClick.status, 200);
+  });
+});
+
+test("a live send uses HomeAlerts List-Unsubscribe links and never says Ruuster", async () => {
+  resetMemoryRuusterStore();
+  const savedSecret = process.env.BUYER_LINK_SECRET;
+  process.env.BUYER_LINK_SECRET = SECRET;
+  let captured = null;
+  try {
+    const report = await runRuusterSend({
+      dryRun: false,
+      deps: {
+        env: {
+          BUYER_LINK_SECRET: SECRET,
+          POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101",
+          RUUSTER_EXCLUSION_EMAILS: "keep@example.com",
+          RUUSTER_SEND_ENABLED: "true",
+          RUUSTER_BASE_URL: "https://home.therolandteam.com",
+        },
+        now: NOW,
+        store: memoryRuusterStore,
+        people: [
+          {
+            id: "1",
+            email: "buyer@example.com",
+            firstName: "Alex",
+            lastName: "Buyer",
+            tags: ["Buyer"],
+            stage: "Lead",
+            cities: [],
+            custom: {},
+          },
+        ],
+        getListings: async () => ({ listings: PREVIEW_LISTINGS, total: PREVIEW_LISTINGS.length, isSampleData: true }),
+        lookupAgent: async () => null,
+        sendMail: async (message) => {
+          captured = message;
+          return { ok: true };
+        },
+      },
+    });
+    assert.equal(report.ok, true);
+    assert.equal(report.sent, 1);
+    assert.ok(captured);
+    assert.doesNotMatch(captured.html, /ruuster/i);
+    assert.doesNotMatch(captured.text, /ruuster/i);
+    assert.doesNotMatch(captured.subject, /ruuster/i);
+    assert.doesNotMatch(captured.from, /ruuster/i);
+    assert.match(captured.headers["List-Unsubscribe"], /\/api\/home-alerts\/unsubscribe\?/);
+    assert.doesNotMatch(captured.headers["List-Unsubscribe"], /ruuster/i);
+    const unsubMatch = captured.headers["List-Unsubscribe"].match(/<(https:[^>]+)>/);
+    assert.ok(unsubMatch);
+    assertHomeAlertsUtm(unsubMatch[1]);
+  } finally {
+    if (savedSecret === undefined) delete process.env.BUYER_LINK_SECRET;
+    else process.env.BUYER_LINK_SECRET = savedSecret;
+  }
 });
 
 await run();

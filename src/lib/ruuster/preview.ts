@@ -1,5 +1,5 @@
 /**
- * Render one sample Ruuster email without sending it.
+ * Render one sample HomeAlerts email without sending it.
  * Uses injected listings in tests. Live preview may call the IDX provider.
  */
 import { fallbackCriteria, resolveCriteria, type SearchCriteria } from "./criteria";

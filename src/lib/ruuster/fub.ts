@@ -1,5 +1,5 @@
 /**
- * Follow Up Boss reads and gated writes for Ruuster.
+ * Follow Up Boss reads and gated writes for HomeAlerts.
  *
  * Reads use the GET-only client. Event writes go through fubExchange, which
  * refuses POST unless ENGINE_FUB_WRITES_ENABLED is exactly "true". Events never
@@ -147,7 +147,7 @@ export async function logFubEvent(args: {
   const env = args.env ?? process.env;
   const apiKey = (args.apiKey ?? env.FUB_API_KEY ?? "").trim();
   const body: Record<string, unknown> = {
-    source: "Ruuster",
+    source: "HomeAlerts",
     system: "The Roland Team Website",
     type: args.type,
     message: args.message,
