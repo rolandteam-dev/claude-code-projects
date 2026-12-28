@@ -660,6 +660,16 @@ export const rules = {
   appointmentSetEscalates: false,
 
   /**
+   * Blank-timeframe sweeps for Team Agents (Mike). Lists 1163 and 1165 join the
+   * combined list the same way Appointment Set does — extra members, profile stays
+   * "battr". Nurture with a blank timeframe: 30 / 33. Spoke with Customer with a
+   * blank timeframe: 7 / 10. "No Plans" (timeframe id 5) is not blank and stays
+   * excluded. SOI-owned blank / "No Plans" leads stay on the SOI path, not these
+   * lists. Set to false to take 1163 and 1165 back off the combined list.
+   */
+  blankTimeframeSweeps: true,
+
+  /**
    * Live-stage clients that are NUDGED and ESCALATED, never swept (Mike, 10 Dec 2026).
    * At risk: the agent gets the usual note and digest line. Neglected (past the second
    * number AND already warned): the lead goes on the escalation digest to
@@ -695,9 +705,11 @@ export const rules = {
 
   // ------------------------------------------------ SOI agents only (company-provided leads)
   /**
-   * SOI agents only. Team Agents and anyone not in `soiAgents` are unchanged:
-   * live stages stay on `escalationStages` (nudge, then escalate, never sweep)
-   * and no-timeframe Nurture / Spoke stays report-only or unaudited.
+   * SOI agents only. Team Agents and anyone not in `soiAgents` are unchanged
+   * on these SOI clocks: live stages stay on `escalationStages` (nudge, then
+   * escalate, never sweep). Team Agent blank-timeframe Nurture / Spoke is
+   * rules.blankTimeframeSweeps (lists 1163 / 1165), not this block. "No Plans"
+   * on a Team Agent is still not audited.
    *
    * Nurture or Spoke with Customer with no timeframe (blank or "No Plans"), and
    * the stages in `alsoStages` (B - Warm 3-6 Months and Renter - future buyer,
@@ -778,11 +790,12 @@ export const rules = {
   maxNoContactMovesPerRun: 25,
 
   /**
-   * The no-timeframe Nurture list (1163) holds ~4,100 leads that have never been
-   * warned. Nudging them all at once would write thousands of notes and put a
-   * thousand-line list in each agent's email, so only this many are nudged per
-   * night; the rest follow, oldest listing order first, and the agent digest shows
-   * only the ones that have been nudged.
+   * The blank-timeframe lists (1163 Nurture, 1165 Spoke with Customer) hold
+   * thousands of leads that have never been warned. They stay off the team
+   * nudge queue so they cannot trip maxNudgeBacklog. Only this many are nudged
+   * per night; the rest follow, most overdue first, and the agent digest shows
+   * only the ones that have been nudged. The 10-per-agent limit is shared with
+   * the team-list nudges.
    */
   maxNoTimeframeNudgesPerRun: 150,
 

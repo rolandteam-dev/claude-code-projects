@@ -48,7 +48,7 @@ const AUDIT_DAY = auditDate();
  * Battr does, rather than the 1 AM GitHub actually starts at. See schedule.mjs.
  */
 const AUDIT_NOW = auditInstant().getTime();
-import { lists, reportOnlyLists, longestCommWindowDays, NO_TIMEFRAME_LIST_ID, BATTR_PARITY, combinedWithMembers, listById } from "./battr/lists.mjs";
+import { lists, reportOnlyLists, longestCommWindowDays, BLANK_TIMEFRAME_LIST_IDS, isBlankTimeframeOnlyRecord, BATTR_PARITY, combinedWithMembers, listById } from "./battr/lists.mjs";
 import { loadCommitments, commitmentHold } from "./battr/commitments.mjs";
 import {
   liveStageActionsOn,
@@ -871,6 +871,7 @@ async function main() {
   const liveStartOn = liveStageStartOn(rules);
   const liveOn = liveStageActionsOn(rules, ptDate(AUDIT_DAY));
   log(`  live-stage actions: ${liveOn ? "ON" : `preview only until ${liveStartOn}`}${liveOn && rules.appointmentSetSweeps ? " — Appointment Set sweeps with the team lists" : ""}`);
+  log(`  blank-timeframe sweeps: ${rules.blankTimeframeSweeps ? "ON — Nurture 30/33 and Spoke with Customer 7/10 join the team lists" : "off"}`);
   // Classification is a closure because it reads the touch index, and the
   // backfill below can move last-touch forward for the leads that matter.
   // Running it again is cheaper and less error-prone than patching results.
@@ -917,9 +918,15 @@ async function main() {
       const configured = lists.find((l) => l.audit_type === "combined_contact_lists");
       if (!configured) throw new Error("mode is 'lists' but no combined list is configured.");
       // Appointment Set joins the six from the live-stage start date (rules.appointmentSetSweeps).
+      // Blank-timeframe Nurture / Spoke join when rules.blankTimeframeSweeps is on.
       const combined = combinedWithMembers(configured, extraMemberIds(rules, liveOn));
 
       const run = runCombinedList(contacts, combined, AUDIT_NOW);
+      // SOI-owned blank-timeframe leads stay on the SOI path (and off Team Agent
+      // clocks). Drop them here so skipIds does not hide them from soi-rules.
+      const soiBlankOffTeam = (r) => rules.blankTimeframeSweeps && isSoiAgent(r.owner, rules) && isBlankTimeframeOnlyRecord(r);
+      const teamRecords = run.records.filter((r) => !soiBlankOffTeam(r));
+      const teamExcluded = run.excluded.filter((r) => !soiBlankOffTeam(r));
       if (run.missingMemberLists.length) {
         say(`  WARNING: member lists ${run.missingMemberLists.join(", ")} have no rule JSON — population is narrower than the live audit.`);
       }
@@ -928,7 +935,7 @@ async function main() {
       // those lists silently come back empty rather than erroring — so say so.
       const unresolved = contacts.filter((c) => c.timeframeUnresolved).length;
       if (unresolved) {
-        say(`  ${unresolved} nurture-stage contacts have no timeframe set — they fall to CLEAN UP (1145), which reports and never sweeps.`);
+        say(`  ${unresolved} nurture-stage contacts have no timeframe set — they still fall to CLEAN UP (1145), which reports and never sweeps.${rules.blankTimeframeSweeps ? " Team Agent blank Nurture / Spoke are also on lists 1163 / 1165." : ""}`);
       }
 
       // An id FUB returns that our table does not cover. Distinct from "blank":
@@ -997,13 +1004,13 @@ async function main() {
               `That is a roster fact, not a fault; add an agent to “${paused.matched.join(", ")}” to use it.`
         );
       }
-      passedOver.beforeList = run.excluded.length;
+      passedOver.beforeList = teamExcluded.length;
       passedOver.pausedAgents = paused.userIds.size;
       // Names, so "who is on the paused team?" is answered in the report and not
       // by opening Follow Up Boss.
       passedOver.pausedNames = [...paused.userIds].map((id) => users.find((u) => u.id === id)?.name ?? `user #${id}`);
       passedOver.pausedLeads = markedLeads;
-      say(`  ${run.records.length} in the combined list, ${run.excluded.length} excluded by bucket/group`);
+      say(`  ${teamRecords.length} in the combined list, ${teamExcluded.length} excluded by bucket/group`);
 
       // Two exclusions applied after the union, both surfaced as "excluded" in the
       // report rather than quietly vanishing from the counts.
@@ -1012,7 +1019,7 @@ async function main() {
       // 82` condition: an unmapped source has a null bucket, and `null != 82` is
       // true, so an unclassified source would sail through regardless of
       // unmappedPolicy. isSourceAudited is the only thing that honours it.
-      results = run.records.map((r) => {
+      results = teamRecords.map((r) => {
         if (isExemptAgent(r.owner, rules)) {
           return { ...r, status: "excluded", reason: `exempt agent (${r.owner})` };
         }
@@ -1023,7 +1030,7 @@ async function main() {
       });
       // Live-stage clients (Mike, 10 Dec 2026): classified here so pass 2 verifies them like
       // any candidate, then split out of `results` after the holds (see liveResults below).
-      const inCombined = new Set([...run.records, ...run.excluded].map((r) => r.id));
+      const inCombined = new Set([...teamRecords, ...teamExcluded].map((r) => r.id));
       results = results.concat(classifyLiveStages(contacts, rules, AUDIT_NOW, { combined, skipIds: inCombined }));
       // One-time SOI cleanup. After soiCleanupUntil this adds nobody, so the clocks
       // cannot stay on. Skip anyone already on a team list so a lead is never nudged twice.
@@ -1331,6 +1338,12 @@ async function main() {
   // `maxNudgesPerAgentPerNight` per agent. This is planned even on a dry run, so the
   // report shows the list the real run would have acted on.
   const nudgeQueue = [];
+  // Blank-timeframe Nurture / Spoke stay off the team nudge queue so a few
+  // thousand never-warned leads cannot trip maxNudgeBacklog or crowd Hot Leads
+  // and the timeframe lists out of the 50-a-night batch.
+  const blankNudgeQueue = [];
+  const isBlankTimeframeLead = (lead) =>
+    Boolean(rules.blankTimeframeSweeps) && (lead.source_list_ids ?? []).some((id) => BLANK_TIMEFRAME_LIST_IDS.includes(id));
   for (const lead of atRisk) {
     if (only !== null && lead.id !== only) continue;
     const person = peopleById.get(lead.id);
@@ -1342,7 +1355,8 @@ async function main() {
       continue;
     }
     if (isNoContactLead(lead)) continue; // moved to a pond, not nudged
-    nudgeQueue.push(lead);
+    if (isBlankTimeframeLead(lead)) blankNudgeQueue.push(lead);
+    else nudgeQueue.push(lead);
   }
   const nudgePlan =
     only === null
@@ -1361,12 +1375,33 @@ async function main() {
     log(`  nudging ${nudgePlan.send.length} of ${nudgePlan.total} eligible tonight (${rules.maxNudgesPerNight} a night, ${rules.maxNudgesPerAgentPerNight} per agent, most overdue first); ${nudgePlan.held.length} wait their turn, about ${nudgePlan.nightsToClear} night(s) to clear`);
     for (const h of nudgePlan.held) actions.heldBack.push(h);
   }
+  const blankAtRiskDays = (lead) => {
+    const id = (lead.source_list_ids ?? []).find((listId) => BLANK_TIMEFRAME_LIST_IDS.includes(listId));
+    return Number(listById(id)?.at_risk_filters?.groups?.[0]?.[0]?.value) || 30;
+  };
+  const blankNudgePlan =
+    only === null
+      ? planLiveNudges(
+          blankNudgeQueue.map((lead) => ({ ...lead, liveClock: { atRiskDays: blankAtRiskDays(lead) } })),
+          {
+            mainSend: nudgePlan.tripped ? [] : nudgePlan.send,
+            perAgent: rules.maxNudgesPerAgentPerNight,
+            batch: rules.maxNoTimeframeNudgesPerRun ?? 150,
+          }
+        )
+      : { tripped: false, total: blankNudgeQueue.length, send: blankNudgeQueue, sendIds: new Set(blankNudgeQueue.map((l) => l.id)), held: [], heldIds: new Set() };
+  actions.blankNudgePlan = blankNudgePlan;
+  for (const id of blankNudgePlan.heldIds) capHeldIds.add(id);
+  if (blankNudgePlan.held.length) {
+    log(`  blank-timeframe nudges: ${blankNudgePlan.send.length} of ${blankNudgePlan.total} eligible tonight (${rules.maxNoTimeframeNudgesPerRun} a night, ${rules.maxNudgesPerAgentPerNight} per agent shared with team-list nudges); ${blankNudgePlan.held.length} wait their turn`);
+    for (const h of blankNudgePlan.held) actions.heldBack.push(h);
+  }
 
   if ((args.stage === "both" || args.stage === "at-risk") && (nudgesAllowedToday || testNudgeAllowed) && (only === null || testNudgeAllowed)) {
     if (only !== null && !atRisk.some((l) => l.id === only)) {
       log(`  #${only} is not at risk tonight (or is excluded) — the test wrote nothing.`);
     }
-    for (const lead of nudgePlan.send) {
+    for (const lead of [...nudgePlan.send, ...blankNudgePlan.send]) {
       const person = peopleById.get(lead.id);
       // Warned AND not worked since: a stamp older than the agent's last touch is a warning
     // for an earlier stretch of silence, so the lead is warned again (see warningIsCurrent).
@@ -1377,7 +1412,7 @@ async function main() {
         continue;
       }
       if (isNoContactLead(lead)) continue; // moved to a pond, not nudged
-      if (lead.source_list_ids?.includes(NO_TIMEFRAME_LIST_ID)) {
+      if ((lead.source_list_ids ?? []).some((id) => BLANK_TIMEFRAME_LIST_IDS.includes(id))) {
         if (noTimeframeNudged >= rules.maxNoTimeframeNudgesPerRun) {
           capHeldIds.add(lead.id);
           continue;
@@ -1427,7 +1462,7 @@ async function main() {
   const liveNudgePlan = planLiveNudges(
     liveResults.filter((l) => l.status === "at_risk" && !liveWarned(l)),
     {
-      mainSend: nudgePlan.tripped ? [] : nudgePlan.send,
+      mainSend: [...(nudgePlan.tripped ? [] : nudgePlan.send), ...blankNudgePlan.send],
       perAgent: rules.maxNudgesPerAgentPerNight,
       batch: rules.maxLiveStageNudgesPerNight ?? 25,
     }
@@ -1816,7 +1851,7 @@ async function main() {
   }
   log(`  escalation digest (${rules.escalateTo?.name ?? "—"}): ${escalation.total} lead(s)${escalationDelivery.sent ? " — sent" : ` — not sent (${escalationDelivery.reason})`}`);
 
-  if (capHeldIds.size) log(`  ${capHeldIds.size} no-timeframe Nurture leads wait for a later night (nudge cap ${rules.maxNoTimeframeNudgesPerRun} a night)`);
+  if (capHeldIds.size) log(`  ${capHeldIds.size} blank-timeframe Nurture / Spoke leads wait for a later night (nudge cap ${rules.maxNoTimeframeNudgesPerRun} a night)`);
 
   // An over-the-cap night is a fault, not a night's work. Nothing was done; Mike is
   // emailed the whole list so a person decides what it means. (On a dry run the
@@ -2010,7 +2045,7 @@ async function main() {
   // so it stays out of tonight's email — otherwise the first night would hand Patty a
   // 46-lead list the 10-per-agent limit exists to prevent.
   const digestResults = results.filter(
-    (r) => !capHeldIds.has(r.id) && !nudgePlan.heldIds.has(r.id) && !(isNoContactLead(r) && !sweptIds.has(r.id))
+    (r) => !capHeldIds.has(r.id) && !nudgePlan.heldIds.has(r.id) && !blankNudgePlan.heldIds.has(r.id) && !(isNoContactLead(r) && !sweptIds.has(r.id))
   );
   // Live-stage clients join the agent email from the start date: at risk (nudged tonight or
   // already warned), and past the line ("your manager has been told" — never a pond threat).

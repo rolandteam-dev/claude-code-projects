@@ -11,6 +11,8 @@ know it, so the audit can be held to it. Each line says **how we know**:
 
 The audit runs these rules by default (`rules.profile: "battr"`). The extra stage rules Mike
 asked for on 17 Nov 2026 are defined but switched off (`rules.profile: "extended"`).
+Appointment Set (list 1160) and the two blank-timeframe lists (1163, 1165) join the
+combined list as extra members without turning that profile on. See §8b and §8f.
 The single source of truth is `scripts/battr/lists.mjs`; `npm run battr:test` pins it.
 
 ## 1. Who is audited
@@ -32,9 +34,11 @@ was never stated, which cannot change any classification). Every other stage —
 Met with Customer, Showing Homes, Submitting Offers, Listing Agreement, Active Listing, Under
 Contract, Closed, Sphere, Trash, Bad Number, and so on — is **not audited** by these six lists: Battr had a
 report-only list for the live stages ("Current & Upcoming Clients") that measured them and
-acted on nothing. Nurture with **no timeframe** is likewise report-only ("CLEAN UP", 15 / 30 days)
-for Team Agents. Company-provided leads in those stages, or in Nurture / Spoke with Customer
-with no timeframe, **assigned to an SOI agent** are the exception in §8e.
+acted on nothing. Battr's "CLEAN UP" list (1145, 15 / 30 days) still **reports** Nurture and
+Spoke with Customer with a blank timeframe and never sweeps. Team Agent blank-timeframe
+sweeps are ours (§8f): Nurture 30 / 33 and Spoke with Customer 7 / 10. `"No Plans"` is not
+a blank timeframe and stays excluded. Company-provided leads in those stages, or in Nurture /
+Spoke with Customer with no timeframe, **assigned to an SOI agent** stay on §8e, not §8f.
 
 ## 2. At risk and neglected — days since the last agent touch
 
@@ -177,12 +181,13 @@ leads.
 ## 6. What is NOT in Battr's rules (and is off)
 
 Defined in `scripts/battr/lists.mjs`, switched on only by `rules.profile = "extended"`:
-Lead/Attempted over 10 days at **5 / 8**; Spoke with Customer without a timeframe **7 / 10**;
-Appointment Set **5 / 8** (4 / 7 and live since 10 Dec — see §8), Met with Customer **5 / 8**, Showing Homes **3 / 6**; Submitting Offers
-**2 / never** (Met with Customer onward are nudge-and-escalate since 10 Dec — see §8); Nurture without a timeframe **30 / 33**; NOCONTACT leads moved to Missed
-Opportunities. Nothing there is deleted; it waits for the parity check to pass. Switching the
-profile to `extended` is separate from §8e, which already sweeps SOI agents' company-provided
-no-timeframe and live-stage leads on the battr profile. Team Agents are not on that path.
+Lead/Attempted over 10 days at **5 / 8**; Met with Customer **5 / 8**, Showing Homes **3 / 6**;
+Submitting Offers **2 / never** (Met with Customer onward are nudge-and-escalate since 10 Dec — see §8);
+NOCONTACT leads moved to Missed Opportunities. Nothing there is deleted; it waits for the parity
+check to pass. Appointment Set is live at 4 / 7 without this profile (§8b). Blank-timeframe
+Nurture **30 / 33** and Spoke with Customer **7 / 10** are live for Team Agents without this
+profile (§8f). Switching the profile to `extended` is separate from §8e, which already sweeps
+SOI agents' company-provided no-timeframe and live-stage leads on the battr profile.
 
 ## 7. A warning is only good for the stretch of silence it was issued in
 
@@ -282,7 +287,8 @@ also stay in the never-swept **source** bucket when that is how the lead is tagg
 Appointment Set is unchanged (swept with the team lists at 4 / 7).
 A Nurture or Spoke lead that **has** a timeframe stays on that timeframe's list for every agent,
 SOI included. A Team Agent's lead in `B - Warm 3-6 Months` or `Renter - future buyer` is
-unchanged: these clocks do not apply to them.
+unchanged: these clocks do not apply to them. Team Agent blank-timeframe Nurture / Spoke
+is §8f, not this block. `"No Plans"` on a Team Agent is still not audited.
 
 After the neglected line, the safety rules that are not caps still apply: the warn-first stamp,
 the 3-day warning grace, an upcoming task or appointment holds the lead, Tuesday–Friday only,
@@ -313,3 +319,32 @@ They do not join it, and they do not use the team caps:
 
 Team Agents keep the existing nudge batches, the 10-per-agent cap, the 30-a-night sweep cap,
 the 25-per-pond cap, and live-stage escalation to Robby Mendoza.
+
+### 8f. Team Agents: blank-timeframe Nurture and Spoke with Customer (`blankTimeframeSweeps`, on)
+
+Mike approved these two lists for Team Agents. They join the combined list as extra members,
+the same way Appointment Set joined in §8b — `rules.profile` stays `"battr"`, and the rest of
+the 17 Nov `"extended"` set stays off. Set `blankTimeframeSweeps` to `false` to take them off.
+
+| List | Who | At risk (nudge) | Neglected (sweep, and already warned) |
+| --- | --- | --- | --- |
+| 🕳️ Nurture — no timeframe (1163) | Nurture, timeframe blank | > 30 days | > 33 days |
+| 🗣️ Spoke with Customer — no timeframe (1165) | Spoke with Customer, timeframe blank | > 7 days | > 10 days |
+
+`"No Plans"` (timeframe id 5) is a timeframe, not a blank, so it is on neither list.
+A Nurture or Spoke lead that **has** a real timeframe stays on that timeframe's list.
+SOI-owned blank or `"No Plans"` leads are not classified on 1163 / 1165; they stay on §8e
+while that cleanup is on, and are not given these Team Agent clocks after it ends.
+
+The report-only CLEAN UP list (1145) is unchanged: it still counts blank-timeframe Nurture
+and Spoke with Customer and never sweeps. Adding 1145 to the combined list would still be
+wrong.
+
+After the neglected line the Team Agent safeguards still apply: the warn-first stamp
+(`customBattrAtRiskSince`), the 3-day warning grace, an upcoming task or appointment holds
+the lead, Tuesday–Friday only, DNC-tagged leads go to **Missed Opportunities** (pond 11)
+and everyone else to Shark Tank (pond 20) or Money Time by lead age, the 150-day lookback,
+and the nightly caps (30 a night, 10 per agent, 25 per pond). Blank-timeframe nudges have
+their own batch (`maxNoTimeframeNudgesPerRun`, 150) so a backlog of never-warned leads
+cannot trip `maxNudgeBacklog` or crowd the 50-a-night team-list nudges; the 10-per-agent
+limit is shared. Sweeps share the team batch.

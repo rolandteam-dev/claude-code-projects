@@ -7,7 +7,8 @@
  *
  * A lead whose agent has the next step on the calendar is not neglected, whatever
  * the call log says. So before anything is done with an at-risk or neglected lead,
- * on ANY list (the team lists, Appointment Set, and the live-stage client lists),
+ * on ANY list (the team lists, Appointment Set, blank-timeframe Nurture / Spoke,
+ * and the live-stage client lists),
  * the run asks Follow Up Boss for:
  *
  *   - open tasks (not completed) due TODAY or later, and

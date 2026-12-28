@@ -15,7 +15,9 @@
  * Two further lists are audited and REPORTED but never actioned, mirroring how
  * Battr runs them: 1145 (nurtures with no timeframe) and 1105 (Active Leads).
  * Both are marked `report_only`. See docs/battr-observed-config.md for the live
- * numbers each one showed on 2 Sep 2026.
+ * numbers each one showed on 2 Sep 2026. Team Agent blank-timeframe Nurture /
+ * Spoke with Customer are actioned on lists 1163 / 1165 when
+ * rules.blankTimeframeSweeps is on; 1145 still only reports.
  *
  * ── Two deliberate departures from the live config, both documented below ─────
  *
@@ -215,6 +217,16 @@ export function combinedWithMembers(combined, extraIds = []) {
 
 /** Our actionable list of no-timeframe Nurture leads (Battr's own CLEAN UP list, 1145, only reports). */
 export const NO_TIMEFRAME_LIST_ID = 1163;
+/** Spoke with Customer with a blank timeframe — tighter clock than Nurture (Mike). */
+export const SPOKE_NO_TIMEFRAME_LIST_ID = 1165;
+/** The two blank-timeframe lists Team Agents can join without switching on "extended". */
+export const BLANK_TIMEFRAME_LIST_IDS = [NO_TIMEFRAME_LIST_ID, SPOKE_NO_TIMEFRAME_LIST_ID];
+
+/** True when this combined-list record was selected only by a blank-timeframe list. */
+export function isBlankTimeframeOnlyRecord(record) {
+  const ids = record?.source_list_ids ?? [];
+  return ids.length > 0 && ids.every((id) => BLANK_TIMEFRAME_LIST_IDS.includes(id));
+}
 
 export const lists = [
   {
@@ -270,8 +282,8 @@ export const lists = [
   nurtureList({ id: 1109, name: "👀 Quarterly Nurture", timeframe: TIMEFRAMES.months12plus, atRiskDays: 93, neglectedDays: 96 }),
 
   // Ours, 17 Nov 2026 (Mike): Spoke with Customer with NO timeframe is on a 7/10 clock.
-  // (Before, it was never nudged or swept without a timeframe. With a timeframe it
-  // follows the timeframe lists above, unchanged.)
+  // Joins the combined list when rules.blankTimeframeSweeps is on. With a timeframe it
+  // follows the timeframe lists above, unchanged. "No Plans" is not a blank timeframe.
   {
     id: 1165,
     name: "🗣️ Spoke with Customer — no timeframe",
@@ -321,10 +333,10 @@ export const lists = [
   // spread as the rest; capped per night by rules.maxNoTimeframeNudgesPerRun so
   // thousands of notes do not land on the same night.
   //
-  // This list is a member only in the "extended" profile, which is off. It is not
-  // the SOI-agent rule: company-provided blank / "No Plans" Nurture and Spoke leads
-  // owned by an SOI agent are classified in soi-rules.mjs on the battr profile.
-  // Team Agents are not. "No Plans" is not a blank timeframe, so it is not on this list.
+  // Joins the combined list when rules.blankTimeframeSweeps is on (same extra-member
+  // path as Appointment Set). The "extended" profile stays off. SOI-owned blank /
+  // "No Plans" leads stay on soi-rules.mjs, not this list. "No Plans" is not a blank
+  // timeframe, so it is not on this list.
   {
     id: NO_TIMEFRAME_LIST_ID,
     name: "🕳️ Nurture — no timeframe",

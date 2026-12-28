@@ -22,7 +22,7 @@
  * Nothing here talks to Follow Up Boss or sends anything; the audit does that.
  */
 import { classifyForList, passesCombinedExclusions, isExemptAgent, daysBetween, ptDate } from "./classify.mjs";
-import { livePipelineList, APPOINTMENT_SET_LIST_ID, listById } from "./lists.mjs";
+import { livePipelineList, APPOINTMENT_SET_LIST_ID, BLANK_TIMEFRAME_LIST_IDS, listById } from "./lists.mjs";
 import { isSourceAudited } from "./sources.mjs";
 import { isSoiAgent } from "./caps.mjs";
 import { escapeHtml, fubPersonUrl } from "./battr-emails.mjs";
@@ -40,9 +40,18 @@ export function liveStageActionsOn(rules, auditDayYmd, env = process.env) {
   return !start || String(auditDayYmd).slice(0, 10) >= start;
 }
 
-/** Extra member lists the combined list takes tonight (Appointment Set, when it sweeps and the date has come). */
+/**
+ * Extra member lists the combined list takes tonight, without switching on the
+ * whole "extended" profile:
+ *   Appointment Set (1160) when it sweeps and the live-stage start date has come;
+ *   blank-timeframe Nurture (1163) and Spoke with Customer (1165) when
+ *   rules.blankTimeframeSweeps is on.
+ */
 export function extraMemberIds(rules, liveOn) {
-  return liveOn && rules?.appointmentSetSweeps ? [APPOINTMENT_SET_LIST_ID] : [];
+  const extra = [];
+  if (liveOn && rules?.appointmentSetSweeps) extra.push(APPOINTMENT_SET_LIST_ID);
+  if (rules?.blankTimeframeSweeps) extra.push(...BLANK_TIMEFRAME_LIST_IDS);
+  return extra;
 }
 
 /** The nudge-and-escalate stages, as list definitions. Appointment Set joins when it is not swept. */
