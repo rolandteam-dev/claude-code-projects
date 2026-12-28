@@ -18,7 +18,7 @@ export const newConstructionGuide: Pick<RelocationGuide, "title" | "tagline" | "
   blurb: "How to read a builder incentive, what each home really costs, and what to check before you sign.",
   part: "Buyer field guide",
   cover: "light",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=1cBaewbSbdoLSw9WnNpXB11-66Honi9cf",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=1jDs4O9LXKFxAhMstgPldYKD2unWm2ahf",
 };
 
 /** The FUB tag every New Construction guide lead gets (plus the channel Source). */

@@ -19,7 +19,7 @@ export const boulderGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> 
   blurb: "What you give up, what you get, and the checks to run before you write an offer in Boulder City.",
   part: "Buyer field guide",
   cover: "light",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=1d0AV8xH2FkRTnzr5Nut1p4vkPeQSGXfL",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=13NgqsMckUIszITWTXVu9D4JgKMVR__yf",
 };
 
 /** The FUB tag every Boulder City guide lead gets (plus the channel Source). */
