@@ -302,9 +302,9 @@ export function dontGetBurnedEmailHtml(firstName?: string): string {
       The Roland Team
     </div>
     <div style="background:#ffffff;border:1px solid #e6e2da;border-radius:16px;padding:28px;">
-      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your Don't Get Burned guide${name ? `, ${name}` : ""}</p>
+      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your Don't Get Burned guide</p>
       <p style="margin:0 0 20px;font-size:15px;color:#3a3f47;line-height:1.55;">
-        Here it is. It covers the six things to sort out before a Las Vegas move, with a checklist on every page and the questions to ask your agent before you sign. Print the pages and check them off.
+        ${name ? `Hey ${name}, here` : "Here"} it is. It covers the six things to sort out before a Las Vegas move, with a checklist on every page and the questions to ask your agent before you sign. Print the pages and check them off.
       </p>
       <div style="border:1px solid #e6e2da;border-radius:14px;padding:20px 22px;margin:0 0 14px;">
         <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#7d6533;font-weight:700;">${dontGetBurnedGuide.part}</div>
@@ -329,9 +329,9 @@ export function dontGetBurnedEmailHtml(firstName?: string): string {
 export function dontGetBurnedEmailText(firstName?: string): string {
   const name = firstName ? ` ${firstName}` : "";
   return [
-    `Your Don't Get Burned guide${name}`,
+    `Your Don't Get Burned guide`,
     "",
-    "Here it is. It covers the six things to sort out before a Las Vegas move, with a checklist on every page and the questions to ask your agent before you sign. Print the pages and check them off.",
+    `${name ? `Hey${name}, here` : "Here"} it is. It covers the six things to sort out before a Las Vegas move, with a checklist on every page and the questions to ask your agent before you sign. Print the pages and check them off.`,
     "",
     `${dontGetBurnedGuide.title} (${dontGetBurnedGuide.part})`,
     dontGetBurnedGuide.blurb,
