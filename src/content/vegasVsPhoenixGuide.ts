@@ -18,7 +18,7 @@ export const vegasVsPhoenixGuide: Pick<RelocationGuide, "title" | "tagline" | "c
   blurb: "A side by side guide to taxes, bills, heat, water and paychecks, with worksheets so you can run both cities with your own numbers.",
   part: "Side by side guide",
   cover: "dark",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=1a_6lenQIFLyFrscpR2DJEFeouj4Jz_fB",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=1b_5xsq7uG__dCN7nYaPeWpcZb1wG41Pj",
 };
 
 /** The FUB tag every Vegas or Phoenix guide lead gets (plus the channel Source). */
