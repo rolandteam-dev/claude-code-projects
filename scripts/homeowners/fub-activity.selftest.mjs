@@ -9,6 +9,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { sendHomeownerActivity } from "../../src/lib/homeowners/fubActivity.ts";
+import { guideOffers } from "../../src/content/guideOffers.ts";
+import {
+  EMAIL_KIND_TAG,
+  emailClickSpec,
+  emailKindFromClick,
+  resendEmailKindTags,
+} from "../../src/lib/email/clickKind.ts";
+import { forwardEmailClick } from "../../src/lib/email/forwardClick.ts";
 
 const BOUNCE_LABEL =
   "Email hard-bounced — address undeliverable, suppressed from future sends";
@@ -307,10 +315,225 @@ await test("the Resend webhook still suppresses locally before reflecting bounce
 await test("bounce and complaint tags stay in the set the seller path and suppression sync read", () => {
   const seller = readFileSync(new URL("../../src/lib/homeowners/sellerAuto.ts", import.meta.url), "utf8");
   const sync = readFileSync(new URL("../../src/app/api/cron/fub-suppress-sync/route.ts", import.meta.url), "utf8");
-  assert.match(seller, /"Bounced, Unsubscribed, Complained, Do Not Email"/);
+  const suppression = readFileSync(new URL("../../src/lib/engine/suppression.ts", import.meta.url), "utf8");
+  assert.match(suppression, /"Bounced, Unsubscribed, Complained, Do Not Email"/);
+  assert.match(seller, /fubSuppressTags/);
   assert.match(seller, /isSuppressedInFub/);
   assert.match(sync, /suppressTags\(\)/);
   assert.match(seller, /if \(isSuppressedInFub\(person\)\) return skip\("suppressed in FUB/);
+});
+
+await test("a home value email click stays labeled exactly as it is today", async () => {
+  const prevKey = process.env.FUB_API_KEY;
+  process.env.FUB_API_KEY = "test-key";
+  const net = installFetch();
+  try {
+    const result = await sendHomeownerActivity(
+      "email-click",
+      { email: "seller@example.com" },
+      "Email: Your Las Vegas home, my latest estimate",
+      { emailKind: "home-value" },
+    );
+    assert.equal(result.sent, true);
+    const posted = events(net.calls);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].body.type, "General Inquiry");
+    assert.equal(posted[0].body.source, "Home Value Email");
+    assert.deepEqual(posted[0].body.person.tags, ["Homeowner Activity", "Email Click"]);
+    assert.equal(
+      posted[0].body.message,
+      "Clicked through from a home value email\nEmail: Your Las Vegas home, my latest estimate",
+    );
+  } finally {
+    net.restore();
+    if (prevKey === undefined) delete process.env.FUB_API_KEY;
+    else process.env.FUB_API_KEY = prevKey;
+  }
+});
+
+await test("each guide offer click posts that guide's own name, not a home value label", async () => {
+  assert.ok(guideOffers.length >= 8, `expected every gated guide in the catalog, got ${guideOffers.length}`);
+  const seen = new Set();
+  for (const offer of guideOffers) {
+    assert.ok(offer.slug, "guide offer needs a slug");
+    assert.ok(offer.name, `${offer.slug} needs a name`);
+    assert.ok(offer.emailSubject, `${offer.slug} needs an email subject`);
+    assert.equal(seen.has(offer.slug), false, `duplicate guide slug ${offer.slug}`);
+    seen.add(offer.slug);
+
+    const kind = `guide-${offer.slug}`;
+    const spec = emailClickSpec(kind);
+    assert.equal(spec.skip, false, kind);
+    assert.equal(spec.type, "General Inquiry", kind);
+    assert.equal(spec.source, `${offer.name} Guide Email`, kind);
+    assert.equal(
+      spec.label,
+      `Clicked the ${offer.name} guide download (${offer.emailSubject} email)`,
+      kind,
+    );
+    assert.deepEqual(spec.tags, ["Email Click"], kind);
+    assert.equal(spec.tags.includes("Homeowner Activity"), false, kind);
+    assert.doesNotMatch(spec.source, /Home Value/i, kind);
+    assert.doesNotMatch(spec.label, /home value/i, kind);
+
+    const prevKey = process.env.FUB_API_KEY;
+    process.env.FUB_API_KEY = "test-key";
+    const net = installFetch();
+    try {
+      const result = await sendHomeownerActivity(
+        "email-click",
+        { email: "buyer@example.com", firstName: "Test" },
+        `Email: ${offer.emailSubject}`,
+        { emailKind: kind },
+      );
+      assert.equal(result.sent, true, kind);
+      const posted = events(net.calls);
+      assert.equal(posted.length, 1, kind);
+      assert.equal(posted[0].body.type, "General Inquiry", kind);
+      assert.equal(posted[0].body.source, `${offer.name} Guide Email`, kind);
+      assert.deepEqual(posted[0].body.person.tags, ["Email Click"], kind);
+      assert.equal(
+        posted[0].body.message,
+        `Clicked the ${offer.name} guide download (${offer.emailSubject} email)\nEmail: ${offer.emailSubject}`,
+        kind,
+      );
+    } finally {
+      net.restore();
+      if (prevKey === undefined) delete process.env.FUB_API_KEY;
+      else process.env.FUB_API_KEY = prevKey;
+    }
+  }
+  for (const slug of [
+    "relocation",
+    "summerlin",
+    "gated",
+    "vegasvsphoenix",
+    "investor",
+    "boulder",
+    "newconstruction",
+    "burned",
+  ]) {
+    assert.ok(seen.has(slug), `catalog missing guide slug ${slug}`);
+  }
+});
+
+await test("email kind is read from the Resend tag, and a matching guide download link is only a fallback", () => {
+  assert.deepEqual(resendEmailKindTags("guide-vegasvsphoenix"), [
+    { name: EMAIL_KIND_TAG, value: "guide-vegasvsphoenix" },
+  ]);
+  assert.equal(
+    emailKindFromClick({ tags: { [EMAIL_KIND_TAG]: "guide-summerlin" }, link: "https://example.com" }),
+    "guide-summerlin",
+  );
+  const vegas = guideOffers.find((offer) => offer.slug === "vegasvsphoenix");
+  assert.ok(vegas);
+  assert.equal(emailKindFromClick({ link: vegas.pdfUrls[0] }), "guide-vegasvsphoenix");
+  const summerlin = guideOffers.find((offer) => offer.slug === "summerlin");
+  assert.ok(summerlin);
+  assert.equal(emailKindFromClick({ link: summerlin.pdfUrls[0] }), "guide-summerlin");
+  assert.equal(emailKindFromClick({}), "home-value");
+  assert.equal(
+    emailKindFromClick({
+      tags: { [EMAIL_KIND_TAG]: "home-value" },
+      link: vegas.pdfUrls[0],
+    }),
+    "home-value",
+  );
+});
+
+await test("non-homeowner email clicks do not add Homeowner Activity", () => {
+  for (const kind of ["rebate", "home-alerts", "agent-lead-confirm"]) {
+    const spec = emailClickSpec(kind);
+    assert.equal(spec.skip, false, kind);
+    assert.equal(spec.tags.includes("Homeowner Activity"), false, kind);
+    assert.doesNotMatch(spec.source, /Home Value/i, kind);
+  }
+  const cash = emailClickSpec("cash-offer");
+  assert.equal(cash.source, "Cash Offer Email");
+  assert.deepEqual(cash.tags, ["Homeowner Activity", "Email Click"]);
+  assert.equal(emailClickSpec("internal").skip, true);
+});
+
+await test("a tagged guide click is forwarded from the send tag, not as a home value email", async () => {
+  const offer = guideOffers.find((item) => item.slug === "vegasvsphoenix");
+  assert.ok(offer);
+  const prevKey = process.env.FUB_API_KEY;
+  process.env.FUB_API_KEY = "test-key";
+  const net = installFetch();
+  try {
+    const result = await forwardEmailClick({
+      email: "test.vegas@example.com",
+      subject: offer.emailSubject,
+      link: offer.pdfUrls[0],
+      tags: { [EMAIL_KIND_TAG]: "guide-vegasvsphoenix" },
+    });
+    assert.equal(result.sent, true);
+    const posted = events(net.calls);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].body.source, `${offer.name} Guide Email`);
+    assert.equal(posted[0].body.type, "General Inquiry");
+    assert.deepEqual(posted[0].body.person.tags, ["Email Click"]);
+    assert.match(posted[0].body.message, /Vegas or Phoenix/);
+    assert.doesNotMatch(posted[0].body.message, /home value email/i);
+    assert.doesNotMatch(JSON.stringify(posted[0].body), /Home Value Email/);
+  } finally {
+    net.restore();
+    if (prevKey === undefined) delete process.env.FUB_API_KEY;
+    else process.env.FUB_API_KEY = prevKey;
+  }
+});
+
+await test("an untagged home value click stays labeled as a home value email", async () => {
+  const prevKey = process.env.FUB_API_KEY;
+  process.env.FUB_API_KEY = "test-key";
+  const net = installFetch();
+  try {
+    const result = await forwardEmailClick({
+      email: "seller@example.com",
+      subject: "Your Las Vegas home, my latest estimate",
+      link: "https://home.therolandteam.com/dashboard/abc",
+    });
+    assert.equal(result.sent, true);
+    const posted = events(net.calls);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].body.source, "Home Value Email");
+    assert.deepEqual(posted[0].body.person.tags, ["Homeowner Activity", "Email Click"]);
+    assert.match(posted[0].body.message, /Clicked through from a home value email/);
+  } finally {
+    net.restore();
+    if (prevKey === undefined) delete process.env.FUB_API_KEY;
+    else process.env.FUB_API_KEY = prevKey;
+  }
+});
+
+await test("the Resend webhook forwards clicks through the email-kind helper", () => {
+  const src = readFileSync(new URL("../../src/app/api/webhooks/resend/route.ts", import.meta.url), "utf8");
+  assert.match(src, /forwardEmailClick/);
+  assert.doesNotMatch(src, /sendHomeownerActivity\("email-click"/);
+});
+
+await test("every customer email sender stamps an explicit email_kind tag", () => {
+  const files = [
+    ["../../src/lib/guides/email.ts", /resendEmailKindTags\(\s*(?:guideEmailKind\(|[\"']guide-)/],
+    ["../../src/lib/homeowners/email.ts", /resendEmailKindTags\(\s*[\"'](?:home-value|cash-offer)/],
+    ["../../src/lib/rebate/email.ts", /resendEmailKindTags\(\s*[\"']rebate[\"']\)/],
+    ["../../src/lib/ruuster/send.ts", /resendEmailKindTags\(\s*[\"']home-alerts[\"']\)/],
+    ["../../src/lib/agentLead/sendConfirmEmail.ts", /resendEmailKindTags\(\s*[\"']agent-lead-confirm[\"']\)/],
+    ["../../src/lib/homeowners/agentAlert.ts", /resendEmailKindTags\(\s*[\"']internal[\"']\)/],
+    ["../../src/lib/reports/daily.ts", /resendEmailKindTags\(\s*[\"']internal[\"']\)/],
+  ];
+  for (const [rel, pattern] of files) {
+    const src = readFileSync(new URL(rel, import.meta.url), "utf8");
+    assert.match(src, pattern, rel);
+  }
+  const guides = readFileSync(new URL("../../src/lib/guides/email.ts", import.meta.url), "utf8");
+  for (const offer of guideOffers) {
+    assert.match(
+      guides,
+      new RegExp(`resendEmailKindTags\\(\\s*(?:guideEmailKind\\(\\s*[\"']${offer.slug}[\"']\\s*\\)|[\"']guide-${offer.slug}[\"'])\\s*\\)`),
+      offer.slug,
+    );
+  }
 });
 
 await test("deliverability writes do nothing without an email or an API key", async () => {

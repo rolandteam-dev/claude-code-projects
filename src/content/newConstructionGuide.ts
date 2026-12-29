@@ -9,10 +9,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const newConstructionGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "newconstruction",
+  clickName: "New Construction",
+  emailSubject: "Your New Construction guide",
   title: "New Construction vs Resale.",
   tagline: "How to compare a new build and a resale home on total cost, risk and what you actually get, before you sign anything.",
   blurb: "How to read a builder incentive, what each home really costs, and what to check before you sign.",

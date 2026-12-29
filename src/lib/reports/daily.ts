@@ -14,6 +14,7 @@
  */
 import { Resend } from "resend";
 import { homeownerBrand, homeownerFrom } from "@/lib/homeowners/brand";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
 import { databaseClosings, databaseNewListings, type IntelMatch } from "@/lib/idx/closings";
 import { expiredMatches, type ExpiredMatch } from "@/lib/idx/expired";
 import { loadHomeownerMatchIndex } from "@/lib/idx/homeownerMatch";
@@ -339,7 +340,15 @@ export async function sendReportEmail(
     .trim();
   try {
     const resend = new Resend(key);
-    const { error } = await resend.emails.send({ from, to, subject, html, text, replyTo: homeownerBrand.email });
+    const { error } = await resend.emails.send({
+      from,
+      to,
+      subject,
+      html,
+      text,
+      replyTo: homeownerBrand.email,
+      tags: resendEmailKindTags("internal"),
+    });
     if (error) return { sent: false, reason: String((error as { message?: string })?.message ?? error) };
     return { sent: true, to };
   } catch (e) {

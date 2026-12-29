@@ -17,6 +17,8 @@ import { burnedGuide } from "@/content/burnedGuide";
 import { vegasVsPhoenixGuide } from "@/content/vegasVsPhoenixGuide";
 import { summerlinGuide } from "@/content/summerlinGuide";
 import { homeownerFrom, listUnsubscribeMailtoHeaders } from "@/lib/homeowners/brand";
+import { guideEmailKind } from "@/content/guideOffers";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
 
 function enabled(): boolean {
   return process.env.GUIDE_EMAIL_ENABLED !== "false";
@@ -124,6 +126,7 @@ export async function sendGuideEmail(to: {
       text: guideEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("relocation")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -205,6 +208,7 @@ export async function sendSummerlinEmail(to: {
       text: summerlinEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("summerlin")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -286,6 +290,7 @@ export async function sendGatedEmail(to: {
       text: gatedEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("gated")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -367,6 +372,7 @@ export async function sendVegasVsPhoenixEmail(to: {
       text: vegasVsPhoenixEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("vegasvsphoenix")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -448,6 +454,7 @@ export async function sendInvestorEmail(to: {
       text: investorEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("investor")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -530,6 +537,7 @@ export async function sendBoulderEmail(to: {
       text: boulderEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("boulder")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -611,6 +619,7 @@ export async function sendNewConstructionEmail(to: {
       text: newConstructionEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("newconstruction")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -698,6 +707,7 @@ export async function sendBurnedEmail(to: {
       text: burnedEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags(guideEmailKind("burned")),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };

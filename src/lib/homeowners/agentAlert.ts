@@ -23,6 +23,7 @@
  * FUB_API_KEY to read the user's email. Never throws.
  */
 import { Resend } from "resend";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
 import { homeownerBrand, homeownerFrom } from "./brand";
 import { FUB_BASE, fubHeaders } from "./fubMap";
 import { homeownerStore } from "./store";
@@ -384,6 +385,7 @@ async function deliverAlert(
       subject: copy.subject,
       html: copy.html,
       text: copy.text,
+      tags: resendEmailKindTags("internal"),
       ...(cc && cc.length ? { cc } : {}),
     });
     if (error) return { sent: false, reason: String(error) };

@@ -10,10 +10,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const summerlinGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "summerlin",
+  clickName: "Summerlin",
+  emailSubject: "Your Summerlin guide",
   title: "Summerlin, honestly.",
   tagline: "The villages, the real monthly costs, and the stuff nobody puts on the listing.",
   blurb: "The villages, the three layers of costs, new build vs resale, and a checklist to take on every tour.",

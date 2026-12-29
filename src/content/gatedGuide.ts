@@ -11,10 +11,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const gatedGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "gated",
+  clickName: "Gated Communities",
+  emailSubject: "Your gated communities guide",
   title: "Behind the gate.",
   tagline: "Seven gated communities in Las Vegas and Henderson, what the gate really does, and what you pay on top of the house.",
   blurb: "Seven gated communities, what each gate really is, the three layers of costs, and the questions to ask before you tour.",

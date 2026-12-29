@@ -24,6 +24,7 @@
  * Nothing here throws. CRM trouble must not break a page or the Resend webhook.
  */
 import { sendFubLead } from "@/lib/fub";
+import { emailClickSpec } from "@/lib/email/clickKind";
 import { dashboardUrl } from "./brand";
 import { FUB_BASE, fubHeaders } from "./fubMap";
 import type { Homeowner } from "./store";
@@ -123,9 +124,11 @@ export async function sendHomeownerActivity(
   activity: HomeownerActivity,
   who: Pick<Homeowner, "email"> & Partial<Homeowner>,
   extra?: string,
+  opts?: { emailKind?: string },
 ): Promise<{ sent: boolean; reason?: string }> {
   if (!who.email) return { sent: false, reason: "missing_email" };
-  const a = ACTIVITY[activity];
+  const a = activity === "email-click" ? emailClickSpec(opts?.emailKind) : ACTIVITY[activity];
+  if (activity === "email-click" && "skip" in a && a.skip) return { sent: false, reason: "internal email" };
   try {
     if (NOTE_ONLY.has(activity)) return await recordDeliverability(activity, who.email, a, extra);
     // Write the private dashboard link into a FUB custom field (if configured +

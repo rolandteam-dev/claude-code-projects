@@ -9,10 +9,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const vegasVsPhoenixGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "vegasvsphoenix",
+  clickName: "Vegas or Phoenix",
+  emailSubject: "Your Vegas or Phoenix guide",
   title: "Vegas or Phoenix?",
   tagline: "A side by side guide to taxes, bills, heat, water and paychecks, so you can run both cities with your own numbers.",
   blurb: "A side by side guide to taxes, bills, heat, water and paychecks, with worksheets so you can run both cities with your own numbers.",

@@ -3,6 +3,7 @@
  * RUUSTER_SEND_ENABLED and the shared send gate.
  */
 import { Resend } from "resend";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
 import { evaluateBuyer, buyerTagRule, sellerTagName } from "@/lib/engine/eligibility";
 import { evaluateSendGate, warmupDailyCap, weeklyContactCap, withinWeeklyContactCap } from "@/lib/engine/policy";
 import { loadCombinedExclusions, SuppressionList } from "@/lib/engine/suppression";
@@ -75,6 +76,7 @@ async function defaultSendMail(
     html: message.html,
     text: message.text,
     headers: message.headers,
+    tags: resendEmailKindTags("home-alerts"),
   });
   return error ? { ok: false, reason: "send_failed" } : { ok: true };
 }

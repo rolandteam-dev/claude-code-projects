@@ -24,6 +24,7 @@ import {
   postalAddressBlock,
 } from "./brand";
 import { homeownerStore, latestEstimate, appreciation, persistenceBlock, type Homeowner } from "./store";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
 
 const money = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -520,6 +521,7 @@ export async function sendWelcomeEmail(
       text: welcomeText(h, opts.reason),
       replyTo: homeownerBrand.email,
       headers: listUnsubscribeHeaders(h.token),
+      tags: resendEmailKindTags("home-value"),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     noteSent();
@@ -572,6 +574,7 @@ export async function sendCashOfferEmail(to: {
       text: cashOfferText(to),
       replyTo: homeownerBrand.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags("cash-offer"),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     noteSent();
@@ -599,6 +602,7 @@ export async function sendValueEmail(h: Homeowner): Promise<{ sent: boolean; rea
       text: valueText(h),
       replyTo: homeownerBrand.email,
       headers: listUnsubscribeHeaders(h.token),
+      tags: resendEmailKindTags("home-value"),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     noteSent();
