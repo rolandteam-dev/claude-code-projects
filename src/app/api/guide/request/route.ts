@@ -123,7 +123,7 @@ export async function POST(req: Request) {
     phone: phone || undefined,
     type: "Registration",
     source,
-    tags: [summerlin ? SUMMERLIN_TAG : gated ? GATED_TAG : investor ? INVESTOR_TAG : boulder ? BOULDER_TAG : newConstruction ? NEW_CONSTRUCTION_TAG : burned ? BURNED_TAG : vegasVsPhoenix ? VEGAS_VS_PHOENIX_TAG : sellerPrep ? SELLER_PREP_TAG : "Relocation Guide", source],
+    tags: [summerlin ? SUMMERLIN_TAG : gated ? GATED_TAG : investor ? INVESTOR_TAG : boulder ? BOULDER_TAG : newConstruction ? NEW_CONSTRUCTION_TAG : burned ? BURNED_TAG : vegasVsPhoenix ? VEGAS_VS_PHOENIX_TAG : sellerPrep ? SELLER_PREP_TAG : "Relocation Guide", ...(sellerPrep ? ["Seller"] : []), source],
     message: note,
   });
 
