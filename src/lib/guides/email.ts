@@ -15,6 +15,7 @@ import { boulderGuide } from "@/content/boulderCityGuide";
 import { newConstructionGuide } from "@/content/newConstructionGuide";
 import { burnedGuide } from "@/content/burnedGuide";
 import { vegasVsPhoenixGuide } from "@/content/vegasVsPhoenixGuide";
+import { sellerChecklistGuide } from "@/content/sellerChecklistGuide";
 import { summerlinGuide } from "@/content/summerlinGuide";
 import { homeownerFrom, listUnsubscribeMailtoHeaders } from "@/lib/homeowners/brand";
 
@@ -365,6 +366,87 @@ export async function sendVegasVsPhoenixEmail(to: {
       subject: "Your Vegas or Phoenix guide",
       html: vegasVsPhoenixEmailHtml(to.firstName),
       text: vegasVsPhoenixEmailText(to.firstName),
+      replyTo: guideContact.email,
+      headers: listUnsubscribeMailtoHeaders(),
+    });
+    if (error) return { sent: false, reason: errMsg(error) };
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: errMsg(e) };
+  }
+}
+
+/** The seller checklist email: same shell and sender as the relocation email, one guide. */
+export function sellerChecklistEmailHtml(firstName?: string): string {
+  const name = firstName ? escapeHtml(firstName) : "";
+  return `
+  <div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#14161b;">
+    <div style="padding:22px 0 16px;text-align:center;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#7d6533;font-weight:700;">
+      The Roland Team
+    </div>
+    <div style="background:#ffffff;border:1px solid #e6e2da;border-radius:16px;padding:28px;">
+      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your seller checklist</p>
+      <p style="margin:0 0 20px;font-size:15px;color:#3a3f47;line-height:1.55;">
+        ${name ? `Hey ${name}, here` : "Here"} it is. It covers nine things to get rid of before you sell, with a room by room checklist and a price worksheet. Print the pages and check things off as you go.
+      </p>
+      <div style="border:1px solid #e6e2da;border-radius:14px;padding:20px 22px;margin:0 0 14px;">
+        <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#7d6533;font-weight:700;">${sellerChecklistGuide.part}</div>
+        <div style="font-size:20px;font-weight:600;margin:6px 0 4px;color:#14161b;">${escapeHtml(sellerChecklistGuide.title)}</div>
+        <div style="font-size:14px;color:#596170;line-height:1.5;margin:0 0 14px;">${escapeHtml(sellerChecklistGuide.blurb)}</div>
+        <a href="${sellerChecklistGuide.pdfUrl}" style="display:inline-block;background:#14161b;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:999px;font-weight:600;font-size:14px;">Download the PDF</a>
+      </div>
+      <p style="margin:22px 0 0;font-size:15px;color:#3a3f47;line-height:1.55;">
+        Want help getting your house ready or putting together a game plan? Call or text
+        <a href="${guideContact.phoneHref}" style="color:#7d6533;">${guideContact.phoneDisplay}</a>.
+        We answer.
+      </p>
+      <p style="margin:14px 0 0;font-size:15px;color:#3a3f47;">Mike Roland<br/><span style="color:#596170;font-size:13px;">The Roland Team with LPT Realty</span></p>
+    </div>
+    <div style="padding:16px 8px;text-align:center;font-size:11px;color:#8a8f99;line-height:1.6;">
+      ${guideContact.legalName} · ${guideContact.address}<br/>
+      You asked for this checklist at ${guideContact.origin.replace(/^https?:\/\//, "")}/seller-checklist. Equal Housing Opportunity.
+    </div>
+  </div>`;
+}
+
+export function sellerChecklistEmailText(firstName?: string): string {
+  const name = firstName ? ` ${firstName}` : "";
+  return [
+    `Your seller checklist`,
+    "",
+    `${name ? `Hey${name}, here` : "Here"} it is. It covers nine things to get rid of before you sell, with a room by room checklist and a price worksheet. Print the pages and check things off as you go.`,
+    "",
+    `${sellerChecklistGuide.title} (${sellerChecklistGuide.part})`,
+    sellerChecklistGuide.blurb,
+    `Download the PDF: ${sellerChecklistGuide.pdfUrl}`,
+    "",
+    `Want help getting your house ready or putting together a game plan? Call or text ${guideContact.phoneDisplay}. We answer.`,
+    "",
+    "Mike Roland",
+    "The Roland Team with LPT Realty",
+    "",
+    `${guideContact.legalName} · ${guideContact.address}`,
+    `You asked for this checklist at ${guideContact.origin.replace(/^https?:\/\//, "")}/seller-checklist. Equal Housing Opportunity.`,
+  ].join("\n");
+}
+
+export async function sendSellerChecklistEmail(to: {
+  email: string;
+  firstName?: string;
+}): Promise<{ sent: boolean; reason?: string }> {
+  if (!enabled()) return { sent: false, reason: "disabled (GUIDE_EMAIL_ENABLED is \"false\")" };
+  const key = process.env.RESEND_API_KEY;
+  const from = homeownerFrom();
+  if (!key) return { sent: false, reason: "email not configured" };
+  if (!to.email) return { sent: false, reason: "missing email" };
+  try {
+    const resend = new Resend(key);
+    const { error } = await resend.emails.send({
+      from,
+      to: to.email,
+      subject: "Your seller checklist",
+      html: sellerChecklistEmailHtml(to.firstName),
+      text: sellerChecklistEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
     });
