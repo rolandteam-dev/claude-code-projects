@@ -105,7 +105,7 @@ export async function POST(req: Request) {
                 : vegasVsPhoenix
                   ? "Requested the free Vegas or Phoenix side by side guide (Las Vegas vs Phoenix video)."
                   : sellerChecklist
-                    ? "Requested the free seller checklist (Clear It Out, 9 things to get rid of before you sell video)."
+                    ? "Requested the free seller checklist (Before You List: The Seller Prep Checklist, 9 things to get rid of before you sell video)."
                   : "Requested the free relocation guides (Las Vegas Relocation Starter Kit + The Locals' Las Vegas).",
     `Channel: ${source}`,
     video && VIDEO_ID.test(video) ? `From video: https://youtu.be/${video}` : "",

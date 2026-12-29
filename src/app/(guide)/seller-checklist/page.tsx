@@ -13,7 +13,7 @@ import { Eyebrow, GuideFooter, GuideTopBar } from "@/components/guide/GuideChrom
  * Same intake as the relocation page (/api/guide/request with guide=sellerchecklist).
  */
 export const metadata: Metadata = {
-  title: "Clear It Out: a free seller checklist",
+  title: "Before You List: The Seller Prep Checklist",
   description:
     "A free seller checklist: nine things to get rid of before you sell, with a room by room checklist and a price worksheet. From The Roland Team.",
   alternates: { canonical: "/seller-checklist" },
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "The Roland Team",
-    title: "Clear It Out",
+    title: "Before You List: The Seller Prep Checklist",
     description: "Nine things to get rid of before you sell your home.",
     url: `${guideContact.origin}/seller-checklist`,
   },
@@ -50,9 +50,9 @@ export default function SellerChecklistGuidePage() {
       <GuideTopBar />
 
       <section className="mx-auto flex w-full max-w-[1312px] flex-col items-center px-5 pt-11 text-center md:px-8 md:pt-28">
-        <Eyebrow>Free seller checklist · Las Vegas and Henderson</Eyebrow>
+        <Eyebrow>The Seller Prep Checklist · Las Vegas and Henderson</Eyebrow>
         <h1 className="mt-[18px] max-w-[1040px] font-serif text-[52px] font-medium leading-[0.98] tracking-[-0.015em] md:mt-7 md:text-[84px] md:leading-[1] lg:text-[104px]">
-          Clear It Out.
+          Before You List.
         </h1>
         <p className="mt-[18px] max-w-[800px] font-sans text-[17px] leading-[1.5] text-muted-2 md:mt-7 md:text-[23px]">
           Nine things to get rid of before you sell, with a room by room checklist, a what stays list and a price worksheet.

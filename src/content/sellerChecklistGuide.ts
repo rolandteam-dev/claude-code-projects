@@ -1,5 +1,5 @@
 /**
- * The free "Clear It Out" seller checklist offered from
+ * The free "Before You List" seller prep checklist offered from
  * guide.therolandteam.com/seller-checklist (linked from the "9 things to get rid of before you sell" video).
  *
  * Same intake, FUB sourcing and email as the other topic guides; only the offer,
@@ -13,12 +13,12 @@ export const sellerChecklistGuide: Pick<RelocationGuide, "title" | "tagline" | "
   blurb: string;
   pdfUrl: string;
 } = {
-  title: "Clear It Out.",
+  title: "Before You List.",
   tagline: "Nine things to get rid of before you sell, with a room by room checklist so you can get it done.",
   blurb: "Nine things to get rid of before you sell, with a room by room checklist, a what's staying list, a lock up list and a price worksheet.",
   part: "Seller checklist",
   cover: "dark",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=1onKeLV0JkNOfaI7TrijCzqMnZJNWWrpI",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=1PAejgosZnJr8-uP4JPkCb4zHzJJ19h6L",
 };
 
 /** The FUB tag every seller checklist lead gets (plus the channel Source). */

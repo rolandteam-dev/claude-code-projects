@@ -6,7 +6,7 @@ import { Eyebrow, GuideFooter, GuideTopBar } from "@/components/guide/GuideChrom
 
 /** Where the seller checklist form lands. The checklist opens here. Not indexed. */
 export const metadata: Metadata = {
-  title: "Your seller checklist is ready",
+  title: "Your seller prep checklist is ready",
   robots: { index: false, follow: false },
 };
 

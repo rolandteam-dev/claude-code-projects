@@ -385,7 +385,7 @@ export function sellerChecklistEmailHtml(firstName?: string): string {
       The Roland Team
     </div>
     <div style="background:#ffffff;border:1px solid #e6e2da;border-radius:16px;padding:28px;">
-      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your seller checklist</p>
+      <p style="margin:0 0 6px;font-size:22px;font-weight:600;">Your seller prep checklist</p>
       <p style="margin:0 0 20px;font-size:15px;color:#3a3f47;line-height:1.55;">
         ${name ? `Hey ${name}, here` : "Here"} it is. It covers nine things to get rid of before you sell, with a room by room checklist and a price worksheet. Print the pages and check things off as you go.
       </p>
@@ -412,7 +412,7 @@ export function sellerChecklistEmailHtml(firstName?: string): string {
 export function sellerChecklistEmailText(firstName?: string): string {
   const name = firstName ? ` ${firstName}` : "";
   return [
-    `Your seller checklist`,
+    `Your seller prep checklist`,
     "",
     `${name ? `Hey${name}, here` : "Here"} it is. It covers nine things to get rid of before you sell, with a room by room checklist and a price worksheet. Print the pages and check things off as you go.`,
     "",
@@ -444,7 +444,7 @@ export async function sendSellerChecklistEmail(to: {
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your seller checklist",
+      subject: "Your seller prep checklist",
       html: sellerChecklistEmailHtml(to.firstName),
       text: sellerChecklistEmailText(to.firstName),
       replyTo: guideContact.email,
