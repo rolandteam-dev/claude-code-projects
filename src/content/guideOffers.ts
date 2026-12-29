@@ -16,6 +16,7 @@ import { gatedGuide } from "@/content/gatedGuide";
 import { investorGuide } from "@/content/investorGuide";
 import { newConstructionGuide } from "@/content/newConstructionGuide";
 import { combinedGuidePdfUrl, relocationGuides } from "@/content/relocationGuides";
+import { sellerPrepGuide } from "@/content/sellerPrepGuide";
 import { summerlinGuide } from "@/content/summerlinGuide";
 import { vegasVsPhoenixGuide } from "@/content/vegasVsPhoenixGuide";
 
@@ -71,6 +72,7 @@ const TOPIC_GUIDES: Array<{ guide: TopicGuide; landingPath: string; sendFn: stri
   { guide: newConstructionGuide, landingPath: "/new-build", sendFn: "sendNewConstructionEmail" },
   { guide: burnedGuide, landingPath: "/dont-get-burned", sendFn: "sendBurnedEmail" },
   { guide: vegasVsPhoenixGuide, landingPath: "/vegas-vs-phoenix", sendFn: "sendVegasVsPhoenixEmail" },
+  { guide: sellerPrepGuide, landingPath: "/before-you-list", sendFn: "sendSellerPrepEmail" },
 ];
 
 export const guideOffers: GuideOffer[] = [
