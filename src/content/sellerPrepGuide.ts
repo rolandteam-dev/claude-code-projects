@@ -9,10 +9,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const sellerPrepGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "seller-prep",
+  clickName: "Before You List",
+  emailSubject: "Your Before You List checklist",
   title: "Before You List.",
   tagline: "Nine things to get rid of before you sell, plus a room by room checklist so you can actually get it done.",
   blurb: "Nine things to get rid of before you sell, with a room by room checklist you can print and tape to the fridge.",
