@@ -9,10 +9,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const burnedGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "burned",
+  clickName: "Don't Get Burned",
+  emailSubject: "Your Don't Get Burned guide",
   title: "Don't Get Burned.",
   tagline: "Six things to sort out before you move to Las Vegas, from the July heat to how your agent gets paid.",
   blurb: "Six things to sort out before you move, from the July heat to how your agent gets paid, with a checklist on every page.",

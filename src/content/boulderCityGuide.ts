@@ -10,10 +10,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const boulderGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "boulder",
+  clickName: "Boulder City",
+  emailSubject: "Your Boulder City guide",
   title: "The Boulder City trade.",
   tagline: "What you give up, what you get, and what to check before you write an offer in Nevada's small town by the dam.",
   blurb: "What you give up, what you get, and the checks to run before you write an offer in Boulder City.",

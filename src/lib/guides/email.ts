@@ -17,6 +17,17 @@ import { burnedGuide } from "@/content/burnedGuide";
 import { vegasVsPhoenixGuide } from "@/content/vegasVsPhoenixGuide";
 import { summerlinGuide } from "@/content/summerlinGuide";
 import { homeownerFrom, listUnsubscribeMailtoHeaders } from "@/lib/homeowners/brand";
+import { guideEmailKind, guideOfferBySlug, relocationGuideOffer } from "@/content/guideOffers";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
+
+function catalogSend(slug: string) {
+  const offer = guideOfferBySlug(slug);
+  if (!offer) throw new Error(`Guide "${slug}" is missing from src/content/guideOffers.ts`);
+  return {
+    subject: offer.emailSubject,
+    tags: resendEmailKindTags(guideEmailKind(offer.slug)),
+  };
+}
 
 function enabled(): boolean {
   return process.env.GUIDE_EMAIL_ENABLED !== "false";
@@ -116,14 +127,16 @@ export async function sendGuideEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(relocationGuideOffer.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your Las Vegas guides",
+      subject: catalog.subject,
       html: guideEmailHtml(to.firstName),
       text: guideEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -197,14 +210,16 @@ export async function sendSummerlinEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(summerlinGuide.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your Summerlin guide",
+      subject: catalog.subject,
       html: summerlinEmailHtml(to.firstName),
       text: summerlinEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -278,14 +293,16 @@ export async function sendGatedEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(gatedGuide.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your gated communities guide",
+      subject: catalog.subject,
       html: gatedEmailHtml(to.firstName),
       text: gatedEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -359,14 +376,16 @@ export async function sendVegasVsPhoenixEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(vegasVsPhoenixGuide.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your Vegas or Phoenix guide",
+      subject: catalog.subject,
       html: vegasVsPhoenixEmailHtml(to.firstName),
       text: vegasVsPhoenixEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -440,14 +459,16 @@ export async function sendInvestorEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(investorGuide.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your investor guide",
+      subject: catalog.subject,
       html: investorEmailHtml(to.firstName),
       text: investorEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -522,14 +543,16 @@ export async function sendBoulderEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(boulderGuide.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your Boulder City guide",
+      subject: catalog.subject,
       html: boulderEmailHtml(to.firstName),
       text: boulderEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -603,14 +626,16 @@ export async function sendNewConstructionEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(newConstructionGuide.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your New Construction guide",
+      subject: catalog.subject,
       html: newConstructionEmailHtml(to.firstName),
       text: newConstructionEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
@@ -690,14 +715,16 @@ export async function sendBurnedEmail(to: {
   if (!to.email) return { sent: false, reason: "missing email" };
   try {
     const resend = new Resend(key);
+    const catalog = catalogSend(burnedGuide.slug);
     const { error } = await resend.emails.send({
       from,
       to: to.email,
-      subject: "Your Don't Get Burned guide",
+      subject: catalog.subject,
       html: burnedEmailHtml(to.firstName),
       text: burnedEmailText(to.firstName),
       replyTo: guideContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: catalog.tags,
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };

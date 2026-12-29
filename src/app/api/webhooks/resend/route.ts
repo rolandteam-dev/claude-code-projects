@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "crypto";
 import { sendHomeownerActivity } from "@/lib/homeowners/fubActivity";
+import { isNavigationEmailClick } from "@/lib/email/clickKind";
+import { forwardEmailClick } from "@/lib/email/forwardClick";
 import { homeownerStore } from "@/lib/homeowners/store";
 import { ruusterStore } from "@/lib/ruuster/store";
 
@@ -25,14 +27,18 @@ export const runtime = "nodejs";
  *
  * ENGAGEMENT. A CLICK on a content link is genuine interest, so it is forwarded
  * to FUB as an event on the recipient's record and reaches the agents' calling
- * filters. An OPEN is NOT engagement — forwarding every open created a CRM
- * notification each time a mail client merely rendered (or pre-fetched) the
- * message — so opens, and all other non-suppression/non-click events, are
- * acknowledged and dropped. Two navigation clicks are dropped too, because they
- * are not interest in the property:
+ * filters. The event source, description, and tags come from the `email_kind`
+ * tag stamped on the Resend message at send time (home value, a named guide,
+ * rebate, HomeAlerts, …), not from the subject line. An OPEN is NOT engagement
+ * — forwarding every open created a CRM notification each time a mail client
+ * merely rendered (or pre-fetched) the message — so opens, and all other
+ * non-suppression/non-click events, are acknowledged and dropped. Navigation
+ * clicks are dropped too, because they are not interest in the property:
  *   • the agent-alert "Open in Follow Up Boss" button (a followupboss.com link the
  *     assigned AGENT taps, not the homeowner), and
  *   • the unsubscribe link (handled by its own route; never a buying signal).
+ * Internal mail (agent alerts, daily reports) is tagged `internal` and is not
+ * forwarded.
  *
  * SECURITY: this endpoint is public and writes to the CRM + the store, so it
  * refuses everything unless RESEND_WEBHOOK_SECRET is set and the Svix signature
@@ -84,6 +90,7 @@ type ResendPayload = {
     subject?: string;
     click?: { link?: string };
     bounce?: { type?: string; subType?: string; message?: string };
+    tags?: Record<string, string> | Array<{ name?: string; value?: string }>;
   };
 };
 
@@ -160,21 +167,22 @@ export async function POST(req: Request) {
   // "Open in Follow Up Boss" button (a followupboss.com link the agent taps) and
   // the unsubscribe link (handled by its own route).
   const link = (payload.data?.click?.link ?? "").trim();
-  if (/followupboss\.com/i.test(link) || /\/api\/dashboard\/unsubscribe/i.test(link)) {
+  if (isNavigationEmailClick(link)) {
     return NextResponse.json({ ok: true, ignored: "navigation click" });
   }
 
   if (!email) return NextResponse.json({ ok: true, skipped: "no recipient" });
 
-  // FUB resolves the person from the email, so no local lookup is needed.
-  const detail = [
-    payload.data?.subject ? `Email: ${payload.data.subject}` : "",
-    link ? `Clicked: ${link}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const result = await sendHomeownerActivity("email-click", { email }, detail || undefined);
+  // Kind comes from the Resend tag stamped at send time, not from the subject.
+  const result = await forwardEmailClick({
+    email,
+    subject: payload.data?.subject,
+    link,
+    tags: payload.data?.tags,
+  });
+  if (result.reason === "internal email") {
+    return NextResponse.json({ ok: true, ignored: "internal email" });
+  }
   // Always 200 on a verified delivery: a non-2xx makes Resend retry, and a CRM
   // outage should not turn into a redelivery storm.
   return NextResponse.json({ ok: true, forwarded: result.sent, reason: result.reason });

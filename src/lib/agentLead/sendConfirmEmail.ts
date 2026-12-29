@@ -8,6 +8,7 @@
  */
 import { Resend } from "resend";
 import { homeownerFrom } from "@/lib/homeowners/brand";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
 import {
   agentLeadConfirmHtml,
   agentLeadConfirmSubject,
@@ -82,7 +83,7 @@ async function deliver(
   message: { from: string; to: string; replyTo: string; subject: string; text: string; html: string },
 ): Promise<{ sent: boolean; reason?: string }> {
   try {
-    const { error } = await resend.emails.send(message);
+    const { error } = await resend.emails.send({ ...message, tags: resendEmailKindTags("agent-lead-confirm") });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
   } catch (e) {

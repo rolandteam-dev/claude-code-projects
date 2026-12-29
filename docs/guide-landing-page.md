@@ -66,6 +66,14 @@ Google Drive files (anyone with the link). To self-host, put the files in
 references them; the email and the thank-you page both read from the content
 file.
 
+## Adding another guide
+
+Every gated guide needs a matching row in `src/content/guideOffers.ts` (slug,
+click name, email subject, landing path, sender, PDF URLs). The email sender
+must stamp Resend `email_kind` from that catalog entry. `npm run fub-activity:test`
+fails if a landing page, PDF, or guide email exists without a catalog row, so a
+new guide cannot ship unlabeled. See the README section "Adding a gated guide".
+
 ## Testing
 
 - `curl -X POST localhost:3000/api/guide/request -H 'content-type: application/json' -d '{"name":"Test Person","email":"you@example.com","consent":true,"channel":"yt","video":"DGQMJufo4l8"}'`

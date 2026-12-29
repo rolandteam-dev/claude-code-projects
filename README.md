@@ -450,6 +450,27 @@ Uncomment the `schedule:` block in that file to auto-draft on a cadence.
 > Covers are on-brand SVGs today; swap in real photography per post by setting
 > `coverImage` to any image path under `public/`.
 
+## Adding a gated guide
+
+YouTube / gated guide emails must stay labeled in Follow Up Boss. A new guide
+cannot ship until it is in the click catalog.
+
+1. Add the guide config under `src/content/` with `slug`, `clickName`,
+   `emailSubject`, and `pdfUrl`.
+2. Add the landing page under `src/app/(guide)/<path>/` and list that path in
+   `src/middleware.ts` (`GUIDE_TOPIC_ROOTS`, or `/guide` for the relocation pair).
+3. Add the email sender in `src/lib/guides/email.ts`. Stamp Resend with
+   `email_kind` from the catalog (`guideEmailKind(offer.slug)`), not a hardcoded
+   label.
+4. Add one entry to `src/content/guideOffers.ts` with the same slug, name,
+   subject, landing path, sender, and PDF URLs.
+5. Run `npm run fub-activity:test`. That check fails if any guide landing page,
+   guide PDF, or guide email template has no matching `guideOffers.ts` entry.
+   The production build runs the same check.
+
+A click whose guide is missing from the catalog is labeled `Guide Email`. It is
+never posted as `Home Value Email` and never tagged `Homeowner Activity`.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

@@ -11,10 +11,16 @@
 import type { RelocationGuide } from "@/content/relocationGuides";
 
 export const investorGuide: Pick<RelocationGuide, "title" | "tagline" | "cover"> & {
+  slug: string;
+  clickName: string;
+  emailSubject: string;
   part: string;
   blurb: string;
   pdfUrl: string;
 } = {
+  slug: "investor",
+  clickName: "Investor",
+  emailSubject: "Your investor guide",
   title: "Rent it right.",
   tagline: "Four ways to rent a Las Vegas house, what each one really takes, and the checks to run before you write an offer.",
   blurb: "Four ways to rent a Las Vegas house, the rules to check first, and a worksheet to run any house four ways.",

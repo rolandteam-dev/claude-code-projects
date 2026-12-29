@@ -12,6 +12,7 @@
 import { Resend } from "resend";
 import { rebateContact, rebateOffer } from "@/content/newConstructionRebate";
 import { homeownerFrom, listUnsubscribeMailtoHeaders } from "@/lib/homeowners/brand";
+import { resendEmailKindTags } from "@/lib/email/clickKind";
 
 /** The three next-steps, shared by the HTML and plain-text bodies. */
 const REBATE_STEPS: [string, string][] = [
@@ -135,6 +136,7 @@ export async function sendRebateEmail(to: {
       text: rebateEmailText(to.firstName),
       replyTo: rebateContact.email,
       headers: listUnsubscribeMailtoHeaders(),
+      tags: resendEmailKindTags("rebate"),
     });
     if (error) return { sent: false, reason: errMsg(error) };
     return { sent: true };
