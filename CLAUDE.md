@@ -31,6 +31,7 @@ organically for community/neighborhood and buyer/seller search terms.
 ## Adding content
 - **New journey step / vendor:** add to `src/content/portal.ts`. Task ids are storage keys for client progress — **never renumber or reuse an id**.
 - **New community:** add an object to `communities` in `src/content/communities.ts`. It automatically gets a page, sitemap entry, footer link, and structured data.
+- **New gated / YouTube guide:** add the config, landing page, email sender, and a matching row in `src/content/guideOffers.ts`. Stamp the email `email_kind` from that catalog entry. `npm run fub-activity:test` fails if a guide landing page, PDF, or email template is missing from the catalog.
 - **New guide:** add an object to `guides` in `src/content/guides.ts`.
 - Keep facts general/verifiable; pricing is approximate — always route buyers to "contact for current availability."
 - **SEO rules:** every page needs a unique `seoTitle` (~60 chars) and `seoDescription` (≤155 chars). Follow Fair Housing guidelines — describe places by objective attributes, never demographics.

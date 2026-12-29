@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { sendHomeownerActivity } from "../../src/lib/homeowners/fubActivity.ts";
-import { guideOffers } from "../../src/content/guideOffers.ts";
+import { guideCatalogGaps, guideOffers } from "../../src/content/guideOffers.ts";
 import {
   EMAIL_KIND_TAG,
   emailClickSpec,
@@ -441,6 +441,54 @@ await test("email kind is read from the Resend tag, and a matching guide downloa
   );
 });
 
+await test("an unknown or untagged guide click is labeled Guide Email, never Home Value Email", async () => {
+  const unknown = emailClickSpec("guide-future-neighborhood");
+  assert.equal(unknown.source, "Guide Email");
+  assert.equal(unknown.tags.includes("Homeowner Activity"), false);
+  assert.doesNotMatch(unknown.source, /Home Value/i);
+  assert.doesNotMatch(unknown.label, /home value/i);
+
+  assert.equal(
+    emailKindFromClick({ tags: { [EMAIL_KIND_TAG]: "guide-future-neighborhood" } }),
+    "guide-future-neighborhood",
+  );
+  assert.equal(
+    emailKindFromClick({ link: "https://guide.therolandteam.com/future-neighborhood" }),
+    "guide-unknown",
+  );
+  assert.equal(
+    emailKindFromClick({ link: "https://drive.google.com/uc?export=download&id=futureGuidePdfId" }),
+    "guide-unknown",
+  );
+
+  const prevKey = process.env.FUB_API_KEY;
+  process.env.FUB_API_KEY = "test-key";
+  const net = installFetch();
+  try {
+    const result = await forwardEmailClick({
+      email: "buyer@example.com",
+      subject: "Your future neighborhood guide",
+      link: "https://guide.therolandteam.com/future-neighborhood",
+    });
+    assert.equal(result.sent, true);
+    const posted = events(net.calls);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].body.source, "Guide Email");
+    assert.deepEqual(posted[0].body.person.tags, ["Email Click"]);
+    assert.doesNotMatch(JSON.stringify(posted[0].body), /Home Value Email/);
+    assert.doesNotMatch(JSON.stringify(posted[0].body), /Homeowner Activity/);
+  } finally {
+    net.restore();
+    if (prevKey === undefined) delete process.env.FUB_API_KEY;
+    else process.env.FUB_API_KEY = prevKey;
+  }
+});
+
+await test("every guide landing page, PDF, and email template has a catalog entry", () => {
+  assert.equal(typeof guideCatalogGaps, "function");
+  assert.deepEqual(guideCatalogGaps(), []);
+});
+
 await test("non-homeowner email clicks do not add Homeowner Activity", () => {
   for (const kind of ["rebate", "home-alerts", "agent-lead-confirm"]) {
     const spec = emailClickSpec(kind);
@@ -527,13 +575,23 @@ await test("every customer email sender stamps an explicit email_kind tag", () =
     assert.match(src, pattern, rel);
   }
   const guides = readFileSync(new URL("../../src/lib/guides/email.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(guides, /resendEmailKindTags\(\s*[\"']guide-/);
+  assert.doesNotMatch(guides, /guideEmailKind\(\s*[\"'][a-z]+[\"']\s*\)/);
   for (const offer of guideOffers) {
     assert.match(
       guides,
-      new RegExp(`resendEmailKindTags\\(\\s*(?:guideEmailKind\\(\\s*[\"']${offer.slug}[\"']\\s*\\)|[\"']guide-${offer.slug}[\"'])\\s*\\)`),
+      new RegExp(`guideEmailKind\\(\\s*(?:guideOfferBySlug\\(\\s*)?[A-Za-z0-9_.]+`),
       offer.slug,
     );
+    assert.match(guides, /guideOfferBySlug|guideOffers/, offer.slug);
   }
+});
+
+await test("contributor docs explain how to add a guide without shipping it unlabeled", () => {
+  const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+  assert.match(readme, /guideOffers\.ts/);
+  assert.match(readme, /email_kind/);
+  assert.match(readme, /npm run fub-activity:test/);
 });
 
 await test("deliverability writes do nothing without an email or an API key", async () => {

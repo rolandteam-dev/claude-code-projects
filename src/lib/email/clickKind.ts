@@ -36,6 +36,14 @@ const HOME_VALUE_CLICK: EmailClickSpec = {
   label: "Clicked through from a home value email",
 };
 
+const GENERIC_GUIDE_CLICK: EmailClickSpec = {
+  skip: false,
+  type: "General Inquiry",
+  source: "Guide Email",
+  tags: ["Email Click"],
+  label: "Clicked a guide email",
+};
+
 const OTHER_CLICKS: Record<string, EmailClickSpec> = {
   "cash-offer": {
     skip: false,
@@ -93,6 +101,7 @@ export function emailClickSpec(kind: string | undefined): EmailClickSpec {
   if (kind.startsWith("guide-")) {
     const offer = guideOffers.find((item) => guideEmailKind(item.slug) === kind);
     if (offer) return guideClickSpec(offer);
+    return GENERIC_GUIDE_CLICK;
   }
   return OTHER_CLICKS[kind] ?? {
     skip: false,
@@ -140,6 +149,21 @@ function guideKindFromLink(link: string): string | undefined {
   return undefined;
 }
 
+function looksLikeGuideClick(link: string): boolean {
+  try {
+    const url = new URL(link);
+    if (/(?:^|\.)guide\.therolandteam\.com$/i.test(url.hostname)) return true;
+    if (guideOffers.some((offer) => url.pathname === offer.landingPath || url.pathname.startsWith(`${offer.landingPath}/`))) {
+      return true;
+    }
+    if (/(?:^|\.)drive\.google\.com$/i.test(url.hostname) && url.searchParams.get("id")) return true;
+    if (/\/guides\/[^/]+\.pdf$/i.test(url.pathname)) return true;
+  } catch {
+    if (/guide\.therolandteam\.com/i.test(link) || /drive\.google\.com/i.test(link)) return true;
+  }
+  return false;
+}
+
 function homeAlertsKindFromLink(link: string): string | undefined {
   try {
     const path = new URL(link).pathname;
@@ -162,6 +186,7 @@ export function emailKindFromClick(input: {
   if (link) {
     const guide = guideKindFromLink(link);
     if (guide) return guide;
+    if (looksLikeGuideClick(link)) return "guide-unknown";
     const alerts = homeAlertsKindFromLink(link);
     if (alerts) return alerts;
   }
