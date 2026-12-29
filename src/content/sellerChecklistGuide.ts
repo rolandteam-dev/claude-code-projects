@@ -18,7 +18,7 @@ export const sellerChecklistGuide: Pick<RelocationGuide, "title" | "tagline" | "
   blurb: "Nine things to get rid of before you sell, with a room by room checklist, a what's staying list, a lock up list and a price worksheet.",
   part: "Seller checklist",
   cover: "dark",
-  pdfUrl: "https://drive.google.com/uc?export=download&id=1N-VVVPkab9LXZCeCLEusa7rJe9ndAPIL",
+  pdfUrl: "https://drive.google.com/uc?export=download&id=1z8rdozcyy4mSh3zp-CeAfUu7q5OXnJ_O",
 };
 
 /** The FUB tag every seller checklist lead gets (plus the channel Source). */
