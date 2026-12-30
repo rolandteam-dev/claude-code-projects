@@ -10,12 +10,12 @@ import { loadCombinedExclusions, SuppressionList } from "@/lib/engine/suppressio
 import { buyerLinkConfigured } from "@/lib/buyer/link";
 import { isDue } from "./cadence";
 import { resolveCriteria } from "./criteria";
-import { findListingsForCriteria, MIN_LISTINGS, type ListingFinder } from "./listings";
+import { findListingsForCriteria, MIN_LISTINGS, type ListingFinder, type PickedListing } from "./listings";
 import { buildTemplateLinks } from "./links";
 import { renderRuusterEmail } from "./template";
 import { resolveSender, type AssignedAgent } from "./sender";
 import { ruusterPersistenceBlock, ruusterStore, type RuusterStore } from "./store";
-import { readBuyerPeople, resolveAssignedAgent, type RuusterPerson } from "./fub";
+import { resolveAssignedAgent, scanBuyerPeople, type RuusterPerson } from "./fub";
 import type { FubReadClient } from "@/lib/engine/fubRead";
 import { unsubscribeApiUrl } from "./links";
 import { sealBuyerAction } from "@/lib/buyer/link";
@@ -47,7 +47,29 @@ export type SendReport = {
   wouldSend: number;
   skipped: Record<string, number>;
   cap: number;
+  pages?: number;
+  scanned?: number;
+  scanComplete?: boolean;
+  scanError?: string;
 };
+
+const RUN_BUDGET_MS = 270_000;
+
+function criteriaKey(criteria: { cities: string[]; minPrice: number; maxPrice: number }): string {
+  return `${criteria.cities.map((city) => city.trim().toLowerCase()).join("|")}|${criteria.minPrice}|${criteria.maxPrice}`;
+}
+
+function logRunSummary(report: SendReport): void {
+  const skipped = Object.keys(report.skipped)
+    .sort()
+    .map((reason) => `${reason}:${report.skipped[reason]}`)
+    .join(",");
+  const scan = report.scanComplete === false ? "incomplete" : "complete";
+  const error = report.scanError ? ` error=${report.scanError}` : "";
+  console.log(
+    `[home-alerts] pages=${report.pages ?? 0} scanned=${report.scanned ?? 0} sent=${report.sent} cap=${report.cap} scan=${scan}${error} skipped=${skipped || "none"}`,
+  );
+}
 
 function bump(bag: Record<string, number>, key: string): void {
   bag[key] = (bag[key] ?? 0) + 1;
@@ -106,12 +128,22 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
   });
 
   if (!opts.dryRun) {
-    if (!gate.ok) return { ok: false, dryRun: false, gate: gate.code, sent: 0, wouldSend: 0, skipped, cap: 0 };
+    if (!gate.ok) {
+      const report = { ok: false, dryRun: false, gate: gate.code, sent: 0, wouldSend: 0, skipped, cap: 0 };
+      logRunSummary(report);
+      return report;
+    }
     if (!buyerLinkConfigured()) {
-      return { ok: false, dryRun: false, gate: "no-buyer-link-secret", sent: 0, wouldSend: 0, skipped, cap: 0 };
+      const report = { ok: false, dryRun: false, gate: "no-buyer-link-secret", sent: 0, wouldSend: 0, skipped, cap: 0 };
+      logRunSummary(report);
+      return report;
     }
     const persist = ruusterPersistenceBlock();
-    if (persist) return { ok: false, dryRun: false, gate: "no-database", sent: 0, wouldSend: 0, skipped, cap: 0 };
+    if (persist) {
+      const report = { ok: false, dryRun: false, gate: "no-database", sent: 0, wouldSend: 0, skipped, cap: 0 };
+      logRunSummary(report);
+      return report;
+    }
   }
 
   const capInfo = warmupDailyCap(now, env);
@@ -123,20 +155,26 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
     else suppression.add(row.email, row.reason);
   }
 
-  let people = deps.people;
-  if (!people) {
-    if (!deps.client) return { ok: true, dryRun: opts.dryRun, sent: 0, wouldSend: 0, skipped: { "no-fub": 1 }, cap: capInfo.cap };
-    people = await readBuyerPeople(deps.client, { env });
-  }
-
   let sent = 0;
   let wouldSend = 0;
+  let pages = 0;
+  let scanned = 0;
+  let scanComplete = true;
+  let scanError: string | undefined;
   const weeklyCap = weeklyContactCap(env);
   const rule = buyerTagRule(env);
   const sellerTag = sellerTagName(env);
+  const started = Date.now();
+  const listingCache = new Map<string, PickedListing[]>();
+  const agentCache = new Map<string, AssignedAgent | null>();
 
-  for (const person of people) {
-    if (sent + wouldSend >= limit) break;
+  const processPerson = async (person: RuusterPerson): Promise<boolean> => {
+    if (sent + wouldSend >= limit) return false;
+    if (Date.now() - started >= RUN_BUDGET_MS) {
+      scanComplete = false;
+      scanError = "time-budget";
+      return false;
+    }
     const decision = evaluateBuyer(
       { email: person.email, tags: person.tags, stage: person.stage },
       {
@@ -150,21 +188,21 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
     );
     if (!decision.eligible) {
       bump(skipped, decision.reason);
-      continue;
+      return true;
     }
     const contact = await store.get(person.email);
     if (contact?.paused) {
       bump(skipped, "paused");
-      continue;
+      return true;
     }
     const lastSent = contact?.lastSentAt ? new Date(contact.lastSentAt) : null;
     if (!isDue(lastSent, Boolean(contact?.clickedListing), now)) {
       bump(skipped, "not-due");
-      continue;
+      return true;
     }
     if (lastSent && !withinWeeklyContactCap([lastSent], now, weeklyCap)) {
       bump(skipped, "weekly-cap");
-      continue;
+      return true;
     }
 
     const criteria = resolveCriteria({
@@ -172,17 +210,27 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
       person: { price: person.price, cities: person.cities, custom: person.custom },
       env,
     });
-    const listings = await findListingsForCriteria(criteria, { getListings: deps.getListings, now });
+    const cacheKey = criteriaKey(criteria);
+    let listings = listingCache.get(cacheKey);
+    if (!listings) {
+      listings = await findListingsForCriteria(criteria, { getListings: deps.getListings, now });
+      listingCache.set(cacheKey, listings);
+    }
     if (listings.length < MIN_LISTINGS) {
       bump(skipped, "too-few-listings");
-      continue;
+      return true;
     }
     const links = buildTemplateLinks({ email: person.email, listings, criteria, now, env });
     if (!links) {
       bump(skipped, "no-buyer-link-secret");
-      continue;
+      return true;
     }
-    const agent = deps.lookupAgent ? await deps.lookupAgent(person) : await resolveAssignedAgent(person, env);
+    const agentKey = `${person.assignedPondId ?? 0}:${person.assignedUserId ?? 0}`;
+    let agent = agentCache.get(agentKey);
+    if (agent === undefined) {
+      agent = deps.lookupAgent ? await deps.lookupAgent(person) : await resolveAssignedAgent(person, env);
+      agentCache.set(agentKey, agent);
+    }
     const sender = resolveSender(agent, env);
     const rendered = renderRuusterEmail({
       firstName: person.firstName,
@@ -193,7 +241,7 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
       env,
     });
     wouldSend += 1;
-    if (opts.dryRun) continue;
+    if (opts.dryRun) return sent + wouldSend < limit;
 
     const unsubToken = sealBuyerAction(person.email, { action: "unsubscribe" }, { now });
     const headers: Record<string, string> = {
@@ -212,12 +260,55 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
     });
     if (!result.ok) {
       bump(skipped, "send-failed");
-      continue;
+      return sent + wouldSend < limit;
     }
     await store.upsert({ email: person.email, firstName: person.firstName, fubPersonId: person.id });
     await store.recordSend(person.email, now);
     sent += 1;
+    return sent + wouldSend < limit;
+  };
+
+  if (deps.people) {
+    scanned = deps.people.length;
+    for (const person of deps.people) {
+      const keepGoing = await processPerson(person);
+      if (!keepGoing) break;
+    }
+  } else if (!deps.client) {
+    const report = { ok: true, dryRun: opts.dryRun, sent: 0, wouldSend: 0, skipped: { "no-fub": 1 }, cap: capInfo.cap };
+    logRunSummary(report);
+    return report;
+  } else {
+    const scan = await scanBuyerPeople(deps.client, {
+      env,
+      onPage: async (batch) => {
+        for (const person of batch) {
+          const keepGoing = await processPerson(person);
+          if (!keepGoing) return false;
+        }
+        return sent + wouldSend < limit && scanComplete;
+      },
+    });
+    pages = scan.pages;
+    scanned = scan.scanned;
+    if (!scan.complete) {
+      scanComplete = false;
+      scanError = scan.error ?? scanError ?? "incomplete";
+    }
   }
 
-  return { ok: true, dryRun: opts.dryRun, sent, wouldSend, skipped, cap: capInfo.cap };
+  const report: SendReport = {
+    ok: scanComplete,
+    dryRun: opts.dryRun,
+    sent,
+    wouldSend,
+    skipped,
+    cap: capInfo.cap,
+    pages,
+    scanned,
+    scanComplete,
+    scanError,
+  };
+  logRunSummary(report);
+  return report;
 }
