@@ -92,6 +92,35 @@ export function personFromFub(raw: unknown): RuusterPerson | null {
 const BUYER_PEOPLE_FIELDS =
   "id,firstName,lastName,emails,tags,stage,assignedUserId,assignedPondId,price,addresses,customFields";
 
+export type BuyerPeopleScan = {
+  people: RuusterPerson[];
+  pages: number;
+  scanned: number;
+  complete: boolean;
+  error?: string;
+};
+
+/**
+ * Follow Up Boss returns `_metadata.next` as an opaque cursor and
+ * `_metadata.nextLink` as the full next-page URL. Using the cursor as a path
+ * 404s. Prefer nextLink. If only the cursor is present, keep the current
+ * limit, fields, and tag filter and add `next`.
+ */
+export function nextBuyerPeoplePath(currentPath: string, metadata: unknown): string {
+  if (!metadata || typeof metadata !== "object") return "";
+  const meta = metadata as { next?: unknown; nextLink?: unknown };
+  const nextLink = typeof meta.nextLink === "string" ? meta.nextLink.trim() : "";
+  if (nextLink) return nextLink;
+  const next = typeof meta.next === "string" ? meta.next.trim() : "";
+  if (!next) return "";
+  if (/^https?:\/\//i.test(next) || next.startsWith("/")) return next;
+  const url = currentPath.startsWith("http://") || currentPath.startsWith("https://")
+    ? new URL(currentPath)
+    : new URL(currentPath, "https://api.followupboss.com");
+  url.searchParams.set("next", next);
+  return `${url.pathname}${url.search}`;
+}
+
 /** First Follow Up Boss page for the daily send. Tag mode asks FUB for buyers only. */
 export function buyerPeopleListPath(
   env: NodeJS.ProcessEnv = process.env,
@@ -105,40 +134,69 @@ export function buyerPeopleListPath(
   return `/v1/people?${params.toString()}`;
 }
 
-export async function readBuyerPeople(
+export async function scanBuyerPeople(
   client: FubReadClient,
-  opts: { maxPages?: number; env?: NodeJS.ProcessEnv } = {},
-): Promise<RuusterPerson[]> {
+  opts: {
+    maxPages?: number;
+    env?: NodeJS.ProcessEnv;
+    onPage?: (people: RuusterPerson[]) => Promise<boolean | void> | boolean | void;
+  } = {},
+): Promise<BuyerPeopleScan> {
   const env = opts.env ?? process.env;
   const people: RuusterPerson[] = [];
   let path = buyerPeopleListPath(env);
   const seen = new Set<string>();
-  // Match the buyer census. The previous 50-page cap stopped at 5,000 people,
-  // which is a thin slice of this Follow Up Boss account.
   const maxPages = opts.maxPages ?? 2000;
+  let pages = 0;
+  let scanned = 0;
   for (let page = 0; page < maxPages; page++) {
-    if (seen.has(path)) break;
+    if (seen.has(path)) {
+      return { people, pages, scanned, complete: false, error: "repeated-page" };
+    }
     seen.add(path);
-    const res = await client.getJson(path);
-    if (!res.ok && people.length === 0 && path.includes("fields=")) {
+    let res;
+    try {
+      res = await client.getJson(path);
+    } catch {
+      return { people, pages, scanned, complete: false, error: "read-failed" };
+    }
+    if (!res.ok && pages === 0 && path.includes("fields=")) {
       path = buyerPeopleListPath(env, { fields: false });
+      page -= 1;
       continue;
     }
-    if (!res.ok) break;
+    if (!res.ok) {
+      return { people, pages, scanned, complete: false, error: res.reason || `fub_${res.status}` };
+    }
+    pages += 1;
     const body = res.body && typeof res.body === "object" ? (res.body as Record<string, unknown>) : {};
     const batch = Array.isArray(body.people) ? body.people : [];
+    scanned += batch.length;
+    const parsed: RuusterPerson[] = [];
     for (const raw of batch) {
       const person = personFromFub(raw);
-      if (person) people.push(person);
+      if (person) {
+        people.push(person);
+        parsed.push(person);
+      }
     }
-    const next =
-      body._metadata && typeof body._metadata === "object" && typeof (body._metadata as { next?: unknown }).next === "string"
-        ? (body._metadata as { next: string }).next
-        : "";
-    if (!next) break;
+    if (opts.onPage) {
+      const keepGoing = await opts.onPage(parsed);
+      if (keepGoing === false) return { people, pages, scanned, complete: true };
+    }
+    const next = nextBuyerPeoplePath(path, body._metadata);
+    if (!next) return { people, pages, scanned, complete: true };
     path = next;
   }
-  return people;
+  return { people, pages, scanned, complete: false, error: "page-cap" };
+}
+
+export async function readBuyerPeople(
+  client: FubReadClient,
+  opts: { maxPages?: number; env?: NodeJS.ProcessEnv } = {},
+): Promise<RuusterPerson[]> {
+  const scan = await scanBuyerPeople(client, opts);
+  return scan.people;
 }
 
 export async function resolveAssignedAgent(

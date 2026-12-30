@@ -26,6 +26,7 @@ import { memoryRuusterStore, resetMemoryRuusterStore } from "../../src/lib/ruust
 import { runRuusterSend } from "../../src/lib/ruuster/send.ts";
 import { renderPreview } from "../../src/lib/ruuster/preview.ts";
 import { logFubEvent } from "../../src/lib/ruuster/fub.ts";
+
 import { PREVIEW_LISTINGS } from "../../src/lib/ruuster/fixtures.ts";
 import { evaluateSendGate } from "../../src/lib/engine/policy.ts";
 
@@ -893,6 +894,222 @@ test("HomeAlerts routes and Ruuster aliases handle clicks and unsubscribes", asy
     );
     assert.equal(aliasOneClick.status, 200);
   });
+});
+
+function eligibleBuyers(count) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    firstName: "Alex",
+    emails: [{ value: `buyer${index + 1}@example.com` }],
+    tags: ["Buyer"],
+    stage: "Lead",
+  }));
+}
+
+function pagedBuyerClient(people) {
+  return {
+    async getJson(requestPath) {
+      const url = new URL(requestPath, "https://api.followupboss.com");
+      const cursor = url.searchParams.get("next") ?? "";
+      const start = cursor.startsWith("offset-") ? Number(cursor.slice("offset-".length)) : 0;
+      const batch = people.slice(start, start + 100);
+      const nextStart = start + batch.length;
+      const more = nextStart < people.length;
+      const next = more ? `offset-${nextStart}` : "";
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          people: batch,
+          _metadata: more
+            ? {
+                next,
+                nextLink: `https://api.followupboss.com/v1/people?limit=100&tags=Buyer,Buyer+Lead&next=${next}`,
+              }
+            : {},
+        },
+      };
+    },
+  };
+}
+
+async function withSendEnv(fn) {
+  const savedSecret = process.env.BUYER_LINK_SECRET;
+  process.env.BUYER_LINK_SECRET = SECRET;
+  try {
+    return await fn();
+  } finally {
+    if (savedSecret === undefined) delete process.env.BUYER_LINK_SECRET;
+    else process.env.BUYER_LINK_SECRET = savedSecret;
+  }
+}
+
+const SEND_ENV = {
+  BUYER_LINK_SECRET: SECRET,
+  POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101",
+  RUUSTER_EXCLUSION_EMAILS: "keep@example.com",
+  RUUSTER_SEND_ENABLED: "true",
+  RUUSTER_BASE_URL: "https://home.therolandteam.com",
+};
+
+test("a live run mails the full remaining daily cap across pages", async () => {
+  await withSendEnv(async () => {
+    const people = [
+      ...eligibleBuyers(40),
+      ...Array.from({ length: 60 }, (_, index) => ({
+        id: 1000 + index,
+        firstName: "Closed",
+        emails: [{ value: `closed${index}@example.com` }],
+        tags: ["Buyer"],
+        stage: "Closed",
+      })),
+      ...eligibleBuyers(80).map((person, index) => ({
+        ...person,
+        id: 2000 + index,
+        emails: [{ value: `later${index + 1}@example.com` }],
+      })),
+    ];
+    const listings = async () => ({ listings: PREVIEW_LISTINGS, total: PREVIEW_LISTINGS.length, isSampleData: true });
+
+    resetMemoryRuusterStore();
+    const first = [];
+    const full = await runRuusterSend({
+      dryRun: false,
+      deps: {
+        env: SEND_ENV,
+        now: NOW,
+        store: memoryRuusterStore,
+        client: pagedBuyerClient(people),
+        getListings: listings,
+        lookupAgent: async () => null,
+        sendMail: async (message) => {
+          first.push(message.to);
+          return { ok: true };
+        },
+      },
+    });
+    assert.equal(full.sent, 50);
+    assert.equal(first.length, 50);
+    assert.equal(new Set(first).size, 50);
+    assert.ok(full.pages >= 2);
+
+    resetMemoryRuusterStore();
+    for (let i = 0; i < 10; i++) await memoryRuusterStore.recordSend(`already${i}@example.com`, NOW);
+    const rest = [];
+    const partial = await runRuusterSend({
+      dryRun: false,
+      deps: {
+        env: SEND_ENV,
+        now: NOW,
+        store: memoryRuusterStore,
+        client: pagedBuyerClient(people),
+        getListings: listings,
+        lookupAgent: async () => null,
+        sendMail: async (message) => {
+          rest.push(message.to);
+          return { ok: true };
+        },
+      },
+    });
+    assert.equal(partial.sent, 40);
+    assert.equal(rest.length, 40);
+
+    resetMemoryRuusterStore();
+    const dry = await runRuusterSend({
+      dryRun: true,
+      deps: {
+        env: SEND_ENV,
+        now: NOW,
+        store: memoryRuusterStore,
+        client: pagedBuyerClient(people),
+        getListings: listings,
+        lookupAgent: async () => null,
+        sendMail: async () => {
+          throw new Error("dry run mailed");
+        },
+      },
+    });
+    assert.equal(dry.sent, 0);
+    assert.equal(dry.wouldSend, 50);
+  });
+});
+
+test("a live send reads page 2 from a Follow Up Boss nextLink", async () => {
+  resetMemoryRuusterStore();
+  const savedSecret = process.env.BUYER_LINK_SECRET;
+  process.env.BUYER_LINK_SECRET = SECRET;
+  const mailed = [];
+  const cursor = "eyJzaW5jZUlkIjoyfQ";
+  const nextLink = `https://api.followupboss.com/v1/people?limit=100&tags=Buyer,Buyer+Lead&next=${cursor}`;
+  try {
+    const report = await runRuusterSend({
+      dryRun: false,
+      deps: {
+        env: {
+          BUYER_LINK_SECRET: SECRET,
+          POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101",
+          RUUSTER_EXCLUSION_EMAILS: "keep@example.com",
+          RUUSTER_SEND_ENABLED: "true",
+          RUUSTER_BASE_URL: "https://home.therolandteam.com",
+        },
+        now: NOW,
+        store: memoryRuusterStore,
+        client: {
+          async getJson(requestPath) {
+            if (requestPath === cursor) return { ok: false, status: 404, reason: "fub_404" };
+            if (!requestPath.includes("next=")) {
+              return {
+                ok: true,
+                status: 200,
+                body: {
+                  people: [
+                    {
+                      id: 1,
+                      firstName: "Skip",
+                      emails: [{ value: "closed@example.com" }],
+                      tags: ["Buyer"],
+                      stage: "Closed",
+                    },
+                  ],
+                  _metadata: { next: cursor, nextLink },
+                },
+              };
+            }
+            return {
+              ok: true,
+              status: 200,
+              body: {
+                people: [
+                  {
+                    id: 2,
+                    firstName: "Alex",
+                    emails: [{ value: "page2@example.com" }],
+                    tags: ["Buyer"],
+                    stage: "Lead",
+                  },
+                ],
+                _metadata: {},
+              },
+            };
+          },
+        },
+        getListings: async () => ({ listings: PREVIEW_LISTINGS, total: PREVIEW_LISTINGS.length, isSampleData: true }),
+        lookupAgent: async () => null,
+        sendMail: async (message) => {
+          mailed.push(message.to);
+          return { ok: true };
+        },
+      },
+    });
+    assert.equal(report.ok, true);
+    assert.equal(report.sent, 1);
+    assert.equal(report.pages, 2);
+    assert.equal(report.scanned, 2);
+    assert.deepEqual(mailed, ["page2@example.com"]);
+  } finally {
+    if (savedSecret === undefined) delete process.env.BUYER_LINK_SECRET;
+    else process.env.BUYER_LINK_SECRET = savedSecret;
+  }
 });
 
 test("a live send uses HomeAlerts List-Unsubscribe links and never says Ruuster", async () => {

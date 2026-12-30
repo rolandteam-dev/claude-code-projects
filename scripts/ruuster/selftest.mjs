@@ -22,7 +22,13 @@ import {
   excludedStages,
   sellerTagName,
 } from "../../src/lib/engine/eligibility.ts";
-import { buyerPeopleListPath, personFromFub as ruusterPersonFromFub, readBuyerPeople } from "../../src/lib/ruuster/fub.ts";
+import {
+  buyerPeopleListPath,
+  nextBuyerPeoplePath,
+  personFromFub as ruusterPersonFromFub,
+  readBuyerPeople,
+  scanBuyerPeople,
+} from "../../src/lib/ruuster/fub.ts";
 import {
   importExclusionEmails,
   parseExclusionImport,
@@ -627,50 +633,77 @@ test("the census prints counts only", () => {
   assert.ok(!printed.includes("already-on-ylopo@example.com"));
 });
 
-test("the daily send asks Follow Up Boss for buyer-tagged people and pages past 5,000", async () => {
+test("the daily send follows the Follow Up Boss nextLink cursor and keeps page size", async () => {
   const path = buyerPeopleListPath({});
   assert.match(path, /tags=Buyer/);
   assert.match(path, /Buyer(\+|%20)Lead/);
+  assert.match(path, /limit=100/);
+
+  const cursor = "eyJzaW5jZUlkIjoxMDV9";
+  const nextLink =
+    "https://api.followupboss.com/v1/people?limit=100&fields=id,firstName,lastName,emails,tags,stage,assignedUserId,assignedPondId,price,addresses,customFields&tags=Buyer,Buyer+Lead&next=" +
+    cursor;
+  assert.equal(
+    nextBuyerPeoplePath(path, { next: cursor, nextLink }),
+    nextLink,
+  );
+  const cursorOnly = nextBuyerPeoplePath(path, { next: cursor });
+  assert.match(cursorOnly, /limit=100/);
+  assert.match(cursorOnly, /next=eyJzaW5jZUlkIjoxMDV9/);
+  assert.match(cursorOnly, /tags=Buyer/);
+
   const seen = [];
   const client = {
     async getJson(requestPath) {
       seen.push(requestPath);
-      const page = seen.length;
-      if (page === 1) {
+      if (requestPath === cursor || requestPath === `/${cursor}`) {
+        return { ok: false, status: 404, reason: "fub_404" };
+      }
+      if (seen.length === 1) {
         return {
           ok: true,
           status: 200,
           body: {
             people: [{ id: 1, firstName: "Alex", emails: [{ value: "alex@example.com" }], tags: ["Buyer"], stage: "Lead" }],
-            _metadata: { next: "/v1/people?limit=100&offset=100" },
+            _metadata: { next: cursor, nextLink },
           },
         };
       }
+      assert.equal(requestPath, nextLink);
       return {
         ok: true,
         status: 200,
         body: {
-          people: [{ id: page, firstName: "Sam", emails: [{ value: `sam${page}@example.com` }], tags: ["Buyer Lead"], stage: "Lead" }],
+          people: [{ id: 2, firstName: "Sam", emails: [{ value: "sam@example.com" }], tags: ["Buyer Lead"], stage: "Lead" }],
+          _metadata: { next: null, nextLink: null },
         },
       };
     },
   };
-  const people = await readBuyerPeople(client, { maxPages: 60, env: {} });
+  const people = await readBuyerPeople(client, { env: {} });
   assert.equal(seen.length, 2);
   assert.equal(people.length, 2);
-  assert.match(seen[0], /tags=/);
+  assert.equal(seen[1], nextLink);
+  assert.doesNotMatch(seen.join("\n"), new RegExp(`^${cursor}$`, "m"));
 
   const many = [];
   const paging = {
     async getJson(requestPath) {
       many.push(requestPath);
       const page = many.length;
+      const more = page < 51;
+      const token = `cursor-${page}`;
       return {
         ok: true,
         status: 200,
         body: {
           people: [{ id: page, emails: [{ value: `p${page}@example.com` }], tags: ["Buyer"], stage: "Lead" }],
-          _metadata: page < 51 ? { next: `/v1/people?limit=100&offset=${page * 100}` } : {},
+          _metadata: more
+            ? {
+                next: token,
+                nextLink: `https://api.followupboss.com/v1/people?limit=100&tags=Buyer,Buyer+Lead&next=${token}`,
+              }
+            : {},
         },
       };
     },
@@ -678,6 +711,36 @@ test("the daily send asks Follow Up Boss for buyer-tagged people and pages past 
   const scanned = await readBuyerPeople(paging, { env: {} });
   assert.equal(many.length, 51);
   assert.equal(scanned.length, 51);
+  assert.match(many[1], /next=cursor-1/);
+  assert.match(many[1], /limit=100/);
+});
+
+test("a failed Follow Up Boss page is reported instead of treated as a finished scan", async () => {
+  let calls = 0;
+  const client = {
+    async getJson() {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            people: [{ id: 1, emails: [{ value: "one@example.com" }], tags: ["Buyer"], stage: "Lead" }],
+            _metadata: {
+              next: "cursor-2",
+              nextLink: "https://api.followupboss.com/v1/people?limit=100&next=cursor-2",
+            },
+          },
+        };
+      }
+      return { ok: false, status: 404, reason: "fub_404" };
+    },
+  };
+  const scan = await scanBuyerPeople(client, { env: {} });
+  assert.equal(scan.complete, false);
+  assert.equal(scan.error, "fub_404");
+  assert.equal(scan.pages, 1);
+  assert.equal(scan.people.length, 1);
 });
 
 await run();
