@@ -896,6 +896,144 @@ test("HomeAlerts routes and Ruuster aliases handle clicks and unsubscribes", asy
   });
 });
 
+function eligibleBuyers(count) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    firstName: "Alex",
+    emails: [{ value: `buyer${index + 1}@example.com` }],
+    tags: ["Buyer"],
+    stage: "Lead",
+  }));
+}
+
+function pagedBuyerClient(people) {
+  return {
+    async getJson(requestPath) {
+      const url = new URL(requestPath, "https://api.followupboss.com");
+      const cursor = url.searchParams.get("next") ?? "";
+      const start = cursor.startsWith("offset-") ? Number(cursor.slice("offset-".length)) : 0;
+      const batch = people.slice(start, start + 100);
+      const nextStart = start + batch.length;
+      const more = nextStart < people.length;
+      const next = more ? `offset-${nextStart}` : "";
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          people: batch,
+          _metadata: more
+            ? {
+                next,
+                nextLink: `https://api.followupboss.com/v1/people?limit=100&tags=Buyer,Buyer+Lead&next=${next}`,
+              }
+            : {},
+        },
+      };
+    },
+  };
+}
+
+async function withSendEnv(fn) {
+  const savedSecret = process.env.BUYER_LINK_SECRET;
+  process.env.BUYER_LINK_SECRET = SECRET;
+  try {
+    return await fn();
+  } finally {
+    if (savedSecret === undefined) delete process.env.BUYER_LINK_SECRET;
+    else process.env.BUYER_LINK_SECRET = savedSecret;
+  }
+}
+
+const SEND_ENV = {
+  BUYER_LINK_SECRET: SECRET,
+  POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101",
+  RUUSTER_EXCLUSION_EMAILS: "keep@example.com",
+  RUUSTER_SEND_ENABLED: "true",
+  RUUSTER_BASE_URL: "https://home.therolandteam.com",
+};
+
+test("a live run mails the full remaining daily cap across pages", async () => {
+  await withSendEnv(async () => {
+    const people = [
+      ...eligibleBuyers(40),
+      ...Array.from({ length: 60 }, (_, index) => ({
+        id: 1000 + index,
+        firstName: "Closed",
+        emails: [{ value: `closed${index}@example.com` }],
+        tags: ["Buyer"],
+        stage: "Closed",
+      })),
+      ...eligibleBuyers(80).map((person, index) => ({
+        ...person,
+        id: 2000 + index,
+        emails: [{ value: `later${index + 1}@example.com` }],
+      })),
+    ];
+    const listings = async () => ({ listings: PREVIEW_LISTINGS, total: PREVIEW_LISTINGS.length, isSampleData: true });
+
+    resetMemoryRuusterStore();
+    const first = [];
+    const full = await runRuusterSend({
+      dryRun: false,
+      deps: {
+        env: SEND_ENV,
+        now: NOW,
+        store: memoryRuusterStore,
+        client: pagedBuyerClient(people),
+        getListings: listings,
+        lookupAgent: async () => null,
+        sendMail: async (message) => {
+          first.push(message.to);
+          return { ok: true };
+        },
+      },
+    });
+    assert.equal(full.sent, 50);
+    assert.equal(first.length, 50);
+    assert.equal(new Set(first).size, 50);
+    assert.ok(full.pages >= 2);
+
+    resetMemoryRuusterStore();
+    for (let i = 0; i < 10; i++) await memoryRuusterStore.recordSend(`already${i}@example.com`, NOW);
+    const rest = [];
+    const partial = await runRuusterSend({
+      dryRun: false,
+      deps: {
+        env: SEND_ENV,
+        now: NOW,
+        store: memoryRuusterStore,
+        client: pagedBuyerClient(people),
+        getListings: listings,
+        lookupAgent: async () => null,
+        sendMail: async (message) => {
+          rest.push(message.to);
+          return { ok: true };
+        },
+      },
+    });
+    assert.equal(partial.sent, 40);
+    assert.equal(rest.length, 40);
+
+    resetMemoryRuusterStore();
+    const dry = await runRuusterSend({
+      dryRun: true,
+      deps: {
+        env: SEND_ENV,
+        now: NOW,
+        store: memoryRuusterStore,
+        client: pagedBuyerClient(people),
+        getListings: listings,
+        lookupAgent: async () => null,
+        sendMail: async () => {
+          throw new Error("dry run mailed");
+        },
+      },
+    });
+    assert.equal(dry.sent, 0);
+    assert.equal(dry.wouldSend, 50);
+  });
+});
+
 test("a live send reads page 2 from a Follow Up Boss nextLink", async () => {
   resetMemoryRuusterStore();
   const savedSecret = process.env.BUYER_LINK_SECRET;
