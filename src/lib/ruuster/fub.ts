@@ -10,6 +10,7 @@ import { createFubReadClient, type FubReadClient } from "@/lib/engine/fubRead";
 import { fubApiOrigin, fubExchange } from "@/lib/engine/fubExchange";
 import type { Listing } from "@/lib/idx/types";
 import { lookupFubUser } from "@/lib/homeowners/agentAlert";
+import { buyerTagRule } from "@/lib/engine/eligibility";
 import type { AssignedAgent } from "./sender";
 
 export type RuusterPerson = {
@@ -88,21 +89,39 @@ export function personFromFub(raw: unknown): RuusterPerson | null {
   };
 }
 
+const BUYER_PEOPLE_FIELDS =
+  "id,firstName,lastName,emails,tags,stage,assignedUserId,assignedPondId,price,addresses,customFields";
+
+/** First Follow Up Boss page for the daily send. Tag mode asks FUB for buyers only. */
+export function buyerPeopleListPath(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { fields?: boolean } = {},
+): string {
+  const params = new URLSearchParams();
+  params.set("limit", "100");
+  if (opts.fields !== false) params.set("fields", BUYER_PEOPLE_FIELDS);
+  const rule = buyerTagRule(env);
+  if (rule.mode === "tags" && rule.tags.length) params.set("tags", rule.tags.join(","));
+  return `/v1/people?${params.toString()}`;
+}
+
 export async function readBuyerPeople(
   client: FubReadClient,
-  opts: { maxPages?: number } = {},
+  opts: { maxPages?: number; env?: NodeJS.ProcessEnv } = {},
 ): Promise<RuusterPerson[]> {
+  const env = opts.env ?? process.env;
   const people: RuusterPerson[] = [];
-  let path =
-    "/v1/people?limit=100&fields=id,firstName,lastName,emails,tags,stage,assignedUserId,assignedPondId,price,addresses,customFields";
+  let path = buyerPeopleListPath(env);
   const seen = new Set<string>();
-  const maxPages = opts.maxPages ?? 50;
+  // Match the buyer census. The previous 50-page cap stopped at 5,000 people,
+  // which is a thin slice of this Follow Up Boss account.
+  const maxPages = opts.maxPages ?? 2000;
   for (let page = 0; page < maxPages; page++) {
     if (seen.has(path)) break;
     seen.add(path);
     const res = await client.getJson(path);
     if (!res.ok && people.length === 0 && path.includes("fields=")) {
-      path = "/v1/people?limit=100";
+      path = buyerPeopleListPath(env, { fields: false });
       continue;
     }
     if (!res.ok) break;

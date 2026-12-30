@@ -13,6 +13,7 @@ import { findListingsForCriteria, locationLabelFor, selectListings, subjectFor }
 import { resolveSender } from "../../src/lib/ruuster/sender.ts";
 import { cadenceDays, isDue } from "../../src/lib/ruuster/cadence.ts";
 import { renderRuusterEmail } from "../../src/lib/ruuster/template.ts";
+import { greetingFirstName } from "../../src/lib/ruuster/greeting.ts";
 import { buildTemplateLinks, clickUrl, destinationFor, unsubscribeApiUrl } from "../../src/lib/ruuster/links.ts";
 import { listingUrl, searchUrl, sellerUrl, withHomeAlertsUtm } from "../../src/lib/ruuster/brand.ts";
 import { isScannerUserAgent, shouldIgnoreEngagementClick } from "../../src/lib/ruuster/bots.ts";
@@ -263,6 +264,52 @@ test("From name is the assigned agent, with Mike Roland for pond or unassigned",
   assert.equal(pond.replyTo, "mike@therolandteam.com");
   const none = resolveSender(null);
   assert.equal(none.fromName, "Mike Roland");
+});
+
+test("placeholder first names greet as Hi there, and real names are capitalized", async () => {
+  const placeholders = [
+    "",
+    "   ",
+    "No name",
+    "No Name",
+    "unknown",
+    "Unknown",
+    "N/A",
+    "n/a",
+    "Lead",
+    "Buyer",
+    "alex@example.com",
+    "7025550100",
+    "(702) 555-0100",
+  ];
+  for (const name of placeholders) {
+    assert.equal(greetingFirstName(name), "there", name);
+  }
+  assert.equal(greetingFirstName("Alex"), "Alex");
+  assert.equal(greetingFirstName("MARY"), "Mary");
+  assert.equal(greetingFirstName("mary"), "Mary");
+  assert.equal(greetingFirstName("mary-jane"), "Mary-Jane");
+  assert.equal(greetingFirstName("o'neil"), "O'Neil");
+  assert.equal(greetingFirstName("McDonald"), "McDonald");
+
+  await withSecret(() => {
+    const criteria = { cities: ["Henderson"], minPrice: 350_000, maxPrice: 750_000, source: "fallback" };
+    const listings = selectListings(PREVIEW_LISTINGS, criteria, NOW);
+    const sender = resolveSender(null);
+    const links = buildTemplateLinks({ email: "alex@example.com", listings, criteria, now: NOW });
+    assert.ok(links);
+    const env = { POSTAL_ADDRESS: "PO Box 1, Las Vegas, NV 89101" };
+    const missing = renderRuusterEmail({ firstName: "No name", listings, criteria, sender, links, env });
+    assert.match(missing.html, /Hi there,/);
+    assert.match(missing.text, /^Hi there,/);
+    assert.doesNotMatch(missing.html, /Hi No name/i);
+    assert.doesNotMatch(missing.subject, /No name/i);
+    const shouted = renderRuusterEmail({ firstName: "MARY", listings, criteria, sender, links, env });
+    assert.match(shouted.html, /Hi Mary,/);
+    assert.match(shouted.text, /^Hi Mary,/);
+    assert.doesNotMatch(shouted.html, /ruuster/i);
+    assert.doesNotMatch(shouted.text, /ruuster/i);
+  });
 });
 
 test("template matches the approved layout and stays clear of a street office address", async () => {

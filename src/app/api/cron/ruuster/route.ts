@@ -3,7 +3,7 @@ import { runRuusterSend } from "@/lib/ruuster/send";
 import { readClientFromEnv } from "@/lib/ruuster/fub";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 /**
