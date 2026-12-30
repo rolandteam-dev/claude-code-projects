@@ -22,7 +22,7 @@ import {
   excludedStages,
   sellerTagName,
 } from "../../src/lib/engine/eligibility.ts";
-import { personFromFub as ruusterPersonFromFub } from "../../src/lib/ruuster/fub.ts";
+import { buyerPeopleListPath, personFromFub as ruusterPersonFromFub, readBuyerPeople } from "../../src/lib/ruuster/fub.ts";
 import {
   importExclusionEmails,
   parseExclusionImport,
@@ -625,6 +625,59 @@ test("the census prints counts only", () => {
   assert.ok(!printed.includes("702-555-0100"));
   assert.ok(!printed.includes("line-1"));
   assert.ok(!printed.includes("already-on-ylopo@example.com"));
+});
+
+test("the daily send asks Follow Up Boss for buyer-tagged people and pages past 5,000", async () => {
+  const path = buyerPeopleListPath({});
+  assert.match(path, /tags=Buyer/);
+  assert.match(path, /Buyer(\+|%20)Lead/);
+  const seen = [];
+  const client = {
+    async getJson(requestPath) {
+      seen.push(requestPath);
+      const page = seen.length;
+      if (page === 1) {
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            people: [{ id: 1, firstName: "Alex", emails: [{ value: "alex@example.com" }], tags: ["Buyer"], stage: "Lead" }],
+            _metadata: { next: "/v1/people?limit=100&offset=100" },
+          },
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          people: [{ id: page, firstName: "Sam", emails: [{ value: `sam${page}@example.com` }], tags: ["Buyer Lead"], stage: "Lead" }],
+        },
+      };
+    },
+  };
+  const people = await readBuyerPeople(client, { maxPages: 60, env: {} });
+  assert.equal(seen.length, 2);
+  assert.equal(people.length, 2);
+  assert.match(seen[0], /tags=/);
+
+  const many = [];
+  const paging = {
+    async getJson(requestPath) {
+      many.push(requestPath);
+      const page = many.length;
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          people: [{ id: page, emails: [{ value: `p${page}@example.com` }], tags: ["Buyer"], stage: "Lead" }],
+          _metadata: page < 51 ? { next: `/v1/people?limit=100&offset=${page * 100}` } : {},
+        },
+      };
+    },
+  };
+  const scanned = await readBuyerPeople(paging, { env: {} });
+  assert.equal(many.length, 51);
+  assert.equal(scanned.length, 51);
 });
 
 await run();

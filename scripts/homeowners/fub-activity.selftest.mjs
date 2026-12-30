@@ -309,7 +309,7 @@ await test("the Resend webhook still suppresses locally before reflecting bounce
   assert.ok(suppressAt > 0, "local suppressByEmail missing");
   assert.ok(reflectAt > suppressAt, "FUB reflect must stay after local suppression");
   assert.doesNotMatch(src, /\/v1\/events/);
-  assert.match(src, /return NextResponse\.json\(\{ ok: true, event: payload\.type, suppressed, fub: fub\.sent \}\)/);
+  assert.match(src, /return Response\.json\(\{ ok: true, event: payload\.type, suppressed, fub: fub\.sent \}\)/);
 });
 
 await test("bounce and complaint tags stay in the set the seller path and suppression sync read", () => {

@@ -13,6 +13,7 @@ import {
   RUUSTER_LICENSE,
 } from "./brand";
 import type { SenderIdentity } from "./sender";
+import { greetingFirstName } from "./greeting";
 
 export type TemplateLinks = {
   listing: (item: PickedListing) => string;
@@ -101,7 +102,7 @@ export function renderRuusterEmail(args: {
   env?: NodeJS.ProcessEnv;
 }): RenderedEmail {
   const env = args.env ?? process.env;
-  const first = (args.firstName ?? "").trim() || "there";
+  const first = greetingFirstName(args.firstName);
   const subject = subjectFor(args.listings);
   const postal = postalForFooter(env) || "[POSTAL ADDRESS NOT SET]";
   const disclaimer = idxDisclaimer(env);

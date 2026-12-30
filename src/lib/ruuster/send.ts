@@ -126,7 +126,7 @@ export async function runRuusterSend(opts: { dryRun: boolean; limit?: number; de
   let people = deps.people;
   if (!people) {
     if (!deps.client) return { ok: true, dryRun: opts.dryRun, sent: 0, wouldSend: 0, skipped: { "no-fub": 1 }, cap: capInfo.cap };
-    people = await readBuyerPeople(deps.client);
+    people = await readBuyerPeople(deps.client, { env });
   }
 
   let sent = 0;

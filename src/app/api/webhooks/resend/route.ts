@@ -1,10 +1,10 @@
-import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "crypto";
 import { sendHomeownerActivity } from "@/lib/homeowners/fubActivity";
 import { isNavigationEmailClick } from "@/lib/email/clickKind";
 import { forwardEmailClick } from "@/lib/email/forwardClick";
 import { homeownerStore } from "@/lib/homeowners/store";
 import { ruusterStore } from "@/lib/ruuster/store";
+import { isHomeAlertsResendEvent } from "@/lib/ruuster/signals";
 
 export const runtime = "nodejs";
 
@@ -17,9 +17,12 @@ export const runtime = "nodejs";
  *     seller path both gate on `subscribed`), so the recurring send drops them, and
  *   • we tag the existing FUB contact "Bounced" / "Unsubscribed" (plus a note)
  *     so an agent sees why we went quiet and the FUB suppression sync keeps
- *     every system aligned. This does not create a FUB event. An event would
- *     text the team a lead alert ("Email Deliverability") for a bounce or a
- *     spam report, which is not a new lead. If Follow Up Boss has no person
+ *     every system aligned. HomeAlerts bounce and complaint totals, which
+ *     drive that program's auto-pause, count only mail tagged
+ *     email_kind=home-alerts or sent from the HomeAlerts domain. Other
+ *     products still suppress the address. This does not create a FUB event.
+ *     An event would text the team a lead alert ("Email Deliverability") for a
+ *     bounce or a spam report, which is not a new lead. If Follow Up Boss has no person
  *     with that email, the tag is skipped; local suppression still stands.
  * Repeatedly mailing dead/complaining addresses is the fastest way to sink a
  * young sending domain for everyone, so this is the most important signal here.
@@ -87,6 +90,7 @@ type ResendPayload = {
   type?: string;
   data?: {
     to?: string | string[];
+    from?: string;
     subject?: string;
     click?: { link?: string };
     bounce?: { type?: string; subType?: string; message?: string };
@@ -97,26 +101,26 @@ type ResendPayload = {
 export async function POST(req: Request) {
   const secret = process.env.RESEND_WEBHOOK_SECRET;
   if (!secret) {
-    return NextResponse.json({ ok: false, error: "webhook not configured" }, { status: 503 });
+    return Response.json({ ok: false, error: "webhook not configured" }, { status: 503 });
   }
 
   const id = req.headers.get("svix-id");
   const timestamp = req.headers.get("svix-timestamp");
   const signature = req.headers.get("svix-signature");
   if (!id || !timestamp || !signature) {
-    return NextResponse.json({ ok: false, error: "unsigned" }, { status: 401 });
+    return Response.json({ ok: false, error: "unsigned" }, { status: 401 });
   }
 
   const raw = await req.text();
   if (!fresh(timestamp) || !verify(secret, id, timestamp, raw, signature)) {
-    return NextResponse.json({ ok: false, error: "bad signature" }, { status: 401 });
+    return Response.json({ ok: false, error: "bad signature" }, { status: 401 });
   }
 
   let payload: ResendPayload;
   try {
     payload = JSON.parse(raw);
   } catch {
-    return NextResponse.json({ ok: false, error: "invalid json" }, { status: 400 });
+    return Response.json({ ok: false, error: "invalid json" }, { status: 400 });
   }
 
   const to = payload.data?.to;
@@ -124,10 +128,10 @@ export async function POST(req: Request) {
 
   // --- Suppression: hard bounce or spam complaint → stop mailing this address.
   if (payload.type === "email.bounced" || payload.type === "email.complained") {
-    if (!email) return NextResponse.json({ ok: true, skipped: "no recipient" });
+    if (!email) return Response.json({ ok: true, skipped: "no recipient" });
     const complaint = payload.type === "email.complained";
     if (!complaint && !isHardBounce(payload.data?.bounce)) {
-      return NextResponse.json({ ok: true, ignored: "transient bounce" });
+      return Response.json({ ok: true, ignored: "transient bounce" });
     }
     // 1) Local suppression — the digest + seller path both gate on `subscribed`.
     let suppressed = 0;
@@ -145,8 +149,13 @@ export async function POST(req: Request) {
     }
     try {
       const ruuster = ruusterStore();
+      // A hard bounce or complaint means the mailbox is bad, whichever program
+      // mailed it, so HomeAlerts still stops. The daily bounce/complaint totals
+      // that drive auto-pause count HomeAlerts mail only.
       await ruuster.suppress(email, complaint ? "complaint" : "bounce");
-      await ruuster.recordSignal(complaint ? "complaint" : "bounce");
+      if (isHomeAlertsResendEvent(payload.data)) {
+        await ruuster.recordSignal(complaint ? "complaint" : "bounce");
+      }
     } catch {
       // Ruuster suppression is best-effort here; the homeowner path already ran.
     }
@@ -155,12 +164,12 @@ export async function POST(req: Request) {
     //    here must not change the 200 — Resend would retry-storm a 5xx, and
     //    the local unsubscribe above already stopped our own sends.
     const fub = await sendHomeownerActivity(complaint ? "email-complaint" : "email-bounce", { email });
-    return NextResponse.json({ ok: true, event: payload.type, suppressed, fub: fub.sent });
+    return Response.json({ ok: true, event: payload.type, suppressed, fub: fub.sent });
   }
 
   // --- Engagement: only a CLICK is forwarded. Everything else is dropped.
   if (payload.type !== "email.clicked") {
-    return NextResponse.json({ ok: true, ignored: payload.type ?? "unknown" });
+    return Response.json({ ok: true, ignored: payload.type ?? "unknown" });
   }
 
   // Drop navigation clicks that aren't interest in the property: the agent-alert
@@ -168,10 +177,10 @@ export async function POST(req: Request) {
   // the unsubscribe link (handled by its own route).
   const link = (payload.data?.click?.link ?? "").trim();
   if (isNavigationEmailClick(link)) {
-    return NextResponse.json({ ok: true, ignored: "navigation click" });
+    return Response.json({ ok: true, ignored: "navigation click" });
   }
 
-  if (!email) return NextResponse.json({ ok: true, skipped: "no recipient" });
+  if (!email) return Response.json({ ok: true, skipped: "no recipient" });
 
   // Kind comes from the Resend tag stamped at send time, not from the subject.
   const result = await forwardEmailClick({
@@ -181,9 +190,9 @@ export async function POST(req: Request) {
     tags: payload.data?.tags,
   });
   if (result.reason === "internal email") {
-    return NextResponse.json({ ok: true, ignored: "internal email" });
+    return Response.json({ ok: true, ignored: "internal email" });
   }
   // Always 200 on a verified delivery: a non-2xx makes Resend retry, and a CRM
   // outage should not turn into a redelivery storm.
-  return NextResponse.json({ ok: true, forwarded: result.sent, reason: result.reason });
+  return Response.json({ ok: true, forwarded: result.sent, reason: result.reason });
 }
