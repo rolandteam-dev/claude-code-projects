@@ -24,6 +24,7 @@
     "pond-alert:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/pond-alert.selftest.mjs",
     "details-task:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/details-task.selftest.mjs",
     "fub-activity:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/fub-activity.selftest.mjs",
+    "unsub-scanner:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/unsub-scanner.selftest.mjs",
     "admin-links:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/admin-links.selftest.mjs",
     "buyer:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/buyer/selftest.mjs",
     "segment-watch:test": "node --experimental-strip-types --no-warnings --import ./scripts/agent-lead/register.mjs scripts/homeowners/segment-watch-links.selftest.mjs",

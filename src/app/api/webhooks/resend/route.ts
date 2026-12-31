@@ -192,6 +192,9 @@ export async function POST(req: Request) {
   if (result.reason === "internal email") {
     return Response.json({ ok: true, ignored: "internal email" });
   }
+  if (result.reason === "likely scanner") {
+    return Response.json({ ok: true, ignored: "likely scanner" });
+  }
   // Always 200 on a verified delivery: a non-2xx makes Resend retry, and a CRM
   // outage should not turn into a redelivery storm.
   return Response.json({ ok: true, forwarded: result.sent, reason: result.reason });

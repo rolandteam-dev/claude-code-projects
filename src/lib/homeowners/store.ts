@@ -149,7 +149,11 @@ export interface HomeownerStore {
   /** Count of eligible homeowners with no estimate — for a backfill cost preview. */
   countNeedingValue(): Promise<number>;
   upsert(h: Homeowner): Promise<Homeowner>;
-  /** Bulk contact upsert for imports — preserves estimates/views/subscribed on conflict. */
+  /**
+   * Bulk contact upsert for imports — preserves estimates/views on conflict.
+   * Subscription is one-way: an incoming subscribed=false (FUB Unsubscribed
+   * tag) unsubscribes the row; an incoming true never re-subscribes.
+   */
   upsertContacts(records: Homeowner[]): Promise<void>;
   recordView(token: string, at?: string): Promise<void>;
   addEstimate(token: string, point: EstimatePoint): Promise<void>;
@@ -456,7 +460,8 @@ const memoryStore: HomeownerStore = {
         // Preserve engagement + subscription history across re-imports.
         estimates: existing?.estimates ?? h.estimates,
         views: existing?.views ?? h.views,
-        subscribed: existing?.subscribed ?? h.subscribed,
+        // One-way: Unsubscribed tag (subscribed=false) sticks; never auto-resubscribe.
+        subscribed: h.subscribed === false ? false : (existing?.subscribed ?? h.subscribed),
         createdAt: existing?.createdAt ?? h.createdAt,
         lastEmailedAt: existing?.lastEmailedAt ?? h.lastEmailedAt,
         firstEmailedAt: existing?.firstEmailedAt ?? h.firstEmailedAt,

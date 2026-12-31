@@ -133,11 +133,13 @@ await test("each call site posts its own event and skips opens", () => {
   const lead = readFileSync(new URL("../../src/app/api/lead/route.ts", import.meta.url), "utf8");
   const ingest = readFileSync(new URL("../../src/app/api/homeowners/ingest/route.ts", import.meta.url), "utf8");
   const cash = readFileSync(new URL("../../src/app/api/homeowners/cash-offer/route.ts", import.meta.url), "utf8");
-  const view = readFileSync(new URL("../../src/app/api/dashboard/view/route.ts", import.meta.url), "utf8");
+  const view = readFileSync(new URL("../../src/lib/homeowners/dashboardView.ts", import.meta.url), "utf8");
+  const viewRoute = readFileSync(new URL("../../src/app/api/dashboard/view/route.ts", import.meta.url), "utf8");
   assert.match(lead, /eventForLeadTags\(tags\)/);
   assert.match(lead, /notifyGrokbot\(/);
   assert.match(ingest, /event: "home_value_signup"/);
   assert.match(cash, /event: "cash_offer_form"/);
+  assert.match(viewRoute, /handleDashboardView/);
   assert.match(view, /event: "home_value_repeat"/);
   assert.match(view, /shouldNotifyHomeValueRepeat/);
   assert.doesNotMatch(view, /email-opened|email\.opened/);
