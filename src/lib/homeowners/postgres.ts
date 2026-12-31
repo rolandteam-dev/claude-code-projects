@@ -376,8 +376,9 @@ export const postgresStore: HomeownerStore = {
     // Skip permanently-deleted contacts so the FUB import never re-creates them.
     const blockedRows = await s`SELECT token FROM homeowner_blocklist WHERE token = ANY(${records.map((r) => r.token)})`;
     const blocked = new Set(blockedRows.map((r) => r.token as string));
-    // Per-row insert (no read-back) preserving estimates/views/subscribed on
-    // conflict — the bulk import path. New rows get empty history + subscribed.
+    // Per-row insert (no read-back) preserving estimates/views on conflict —
+    // the bulk import path. New rows get empty history. Subscription is
+    // one-way: incoming subscribed=false unsubscribes; true never re-subscribes.
     for (const h of records) {
       if (blocked.has(h.token)) continue;
       await s`
@@ -388,7 +389,7 @@ export const postgresStore: HomeownerStore = {
         ) VALUES (
           ${h.id}, ${h.token}, ${h.firstName}, ${h.lastName}, ${h.email}, ${h.phone ?? null},
           ${h.address}, ${h.city}, ${h.state}, ${storedZip(h.zip)}, ${h.beds ?? null}, ${h.baths ?? null},
-          ${h.sqft ?? null}, true, ${h.source}, ${h.fubPersonId ?? null},
+          ${h.sqft ?? null}, ${h.subscribed}, ${h.source}, ${h.fubPersonId ?? null},
           ${h.createdAt}, now(), ${s.json(h.addresses ?? [])}, '[]'::jsonb, '[]'::jsonb
         )
         ON CONFLICT (token) DO UPDATE SET
@@ -397,6 +398,7 @@ export const postgresStore: HomeownerStore = {
           city = EXCLUDED.city, state = EXCLUDED.state, zip = EXCLUDED.zip,
           beds = EXCLUDED.beds, baths = EXCLUDED.baths, sqft = EXCLUDED.sqft,
           source = EXCLUDED.source, fub_person_id = EXCLUDED.fub_person_id, updated_at = now(),
+          subscribed = CASE WHEN EXCLUDED.subscribed = false THEN false ELSE homeowners.subscribed END,
           addresses = CASE
             WHEN jsonb_array_length(COALESCE(EXCLUDED.addresses, '[]'::jsonb)) > 0 THEN EXCLUDED.addresses
             ELSE homeowners.addresses

@@ -3,6 +3,8 @@ import { homeownerStore, hasEngaged } from "@/lib/homeowners/store";
 import { valueHome } from "@/lib/homeowners/nvValue";
 import { sendValueEmail } from "@/lib/homeowners/email";
 import { isEligible } from "@/lib/homeowners/eligibility";
+import { loadFubUnsubscribedIndex } from "@/lib/homeowners/fubUnsubscribed";
+import { skipFubUnsubscribed } from "@/lib/homeowners/digestSelect";
 import { runAsBackgroundRepliers } from "@/lib/idx/repliersTraffic";
 
 export const runtime = "nodejs";
@@ -94,6 +96,15 @@ async function run(req: Request) {
   if (sources) eligibleList = eligibleList.filter((h) => sources.has(h.source));
   if (engagedOnly) eligibleList = eligibleList.filter((h) => hasEngaged(h));
 
+  // Honor the Follow Up Boss Unsubscribed tag even when the store still has
+  // subscribed=true (the FUB import used to preserve that flag). Read-only:
+  // dry-run and live selection both skip these rows; this path does not write
+  // subscribed and does not post FUB events.
+  const unsubscribed = await loadFubUnsubscribedIndex();
+  const unsubSkip = skipFubUnsubscribed(eligibleList, unsubscribed);
+  eligibleList = unsubSkip.kept;
+  const skippedUnsubscribed = unsubSkip.skipped.length;
+
   // Hold back the chronically-unengaged (engaged OR still within the first
   // coldCap touches survive).
   let skippedCold = 0;
@@ -139,6 +150,8 @@ async function run(req: Request) {
     due: due.length,
     eligible: eligibleList.length,
     skippedIneligible,
+    skippedUnsubscribed,
+    fubUnsubscribedLookup: unsubscribed.ok ? "ok" : unsubscribed.error ?? "failed",
     skippedCold,
     segment: { source: sourceParam || null, engagedOnly, warmFirst, coldCap },
     limit,

@@ -302,7 +302,9 @@ const tests = [
   }),
 
   test("the dashboard view route scores the pre-record views and asks for a task", () => {
-    const src = readFileSync(new URL("../../src/app/api/dashboard/view/route.ts", import.meta.url), "utf8");
+    const route = readFileSync(new URL("../../src/app/api/dashboard/view/route.ts", import.meta.url), "utf8");
+    const src = readFileSync(new URL("../../src/lib/homeowners/dashboardView.ts", import.meta.url), "utf8");
+    assert.match(route, /handleDashboardView/);
     assert.match(src, /const priorViews = \[\.\.\.\(homeowner\?\.views \?\? \[\]\)\]/);
     assert.match(src, /maybeCreateEngagementTask\(\{ \.\.\.homeowner, views: priorViews \}\)/);
     assert.doesNotMatch(src, /notifyAssignedAgent/);

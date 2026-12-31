@@ -10,6 +10,7 @@
 import { createHmac } from "crypto";
 import type { Homeowner, HomeownerAddress } from "./store";
 import { eligibilityBucket, isEligible } from "./eligibility";
+import { hasFubUnsubscribedTag } from "./fubUnsubscribed";
 import { storedZip } from "./zip";
 
 export const FUB_BASE = "https://api.followupboss.com";
@@ -86,7 +87,9 @@ function homeownerFrom(person: any, addresses: HomeownerAddress[]): Homeowner {
     state: primary.state,
     zip: primary.zip,
     addresses,
-    subscribed: true,
+    // Unsubscribed is one-way: the tag stops mail. Absence of the tag does
+    // not re-subscribe anyone — upsertContacts preserves an existing false.
+    subscribed: !hasFubUnsubscribedTag(person),
     source: "fub",
     fubPersonId: String(person.id),
     createdAt: now,
