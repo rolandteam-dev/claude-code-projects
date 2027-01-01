@@ -74,6 +74,7 @@ Variables**.
 | --- | --- |
 | `FUB_API_KEY` | Server-side, **required to store leads** (it's a secret — never commit it). Sends contact-form submissions to the FUB Events API (`src/app/api/lead/route.ts`). Without it, forms still submit but no lead is stored. |
 | `NEXT_PUBLIC_FUB_PIXEL_ID` | **Optional override** for the tracking pixel (`src/components/FollowUpBossPixel.tsx`). Defaults to the live pixel `WT-HKVXTYFU`; set this only to point a non-production environment at a different pixel. |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | GA4 measurement id for public pages on this app (`src/components/GoogleAnalytics.tsx`). Unset, analytics stay off. Admin routes do not load the tag. Set this in Vercel Production to the therolandteam.com measurement id when HomeAlerts seller clicks should show up in that property. |
 
 **Tracking pixel:** live by default — the ID is baked into the component, since a
 pixel ID is a public value that ships in the page HTML (not a secret). It loads

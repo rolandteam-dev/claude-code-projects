@@ -16,6 +16,8 @@ import { renderRuusterEmail } from "../../src/lib/ruuster/template.ts";
 import { greetingFirstName } from "../../src/lib/ruuster/greeting.ts";
 import { buildTemplateLinks, clickUrl, destinationFor, unsubscribeApiUrl } from "../../src/lib/ruuster/links.ts";
 import { listingUrl, searchUrl, sellerUrl, withHomeAlertsUtm } from "../../src/lib/ruuster/brand.ts";
+import { resolveAgentLoftListingUrl } from "../../src/lib/ruuster/listingDestination.ts";
+import { gaMeasurementId } from "../../src/lib/analytics/ga.ts";
 import { isScannerUserAgent, shouldIgnoreEngagementClick } from "../../src/lib/ruuster/bots.ts";
 import { confirmationHtml, handleRuusterClick, landingHtml } from "../../src/lib/ruuster/click.ts";
 import { GET as homeAlertsGoGet, POST as homeAlertsGoPost } from "../../src/app/api/home-alerts/go/route.ts";
@@ -32,6 +34,20 @@ import { evaluateSendGate } from "../../src/lib/engine/policy.ts";
 
 const SECRET = "buyer-link-test-secret";
 const NOW = new Date("2026-06-15T17:00:00Z");
+const UTM = "utm_source=home-alerts&utm_medium=email&utm_campaign=home-alerts";
+
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const href = String(input);
+  if (href.startsWith("https://therolandteam.com/home/")) {
+    const mls = decodeURIComponent(href.slice("https://therolandteam.com/home/".length).split("?")[0] ?? "");
+    return new Response(null, {
+      status: 301,
+      headers: { location: `/home/example-${mls}-henderson-nv-89014-testhash` },
+    });
+  }
+  return originalFetch(input, init);
+};
 
 let passed = 0;
 const cases = [];
@@ -379,7 +395,7 @@ test("action tokens seal with BUYER_LINK_SECRET and identity tokens stay separat
     assert.equal(openBuyerAction(identity, { now: NOW }), null);
     assert.equal(
       destinationFor(opened),
-      "https://therolandteam.com/home/1000001?utm_source=home-alerts&utm_medium=email",
+      `https://therolandteam.com/home/1000001?${UTM}`,
     );
   });
   const saved = process.env.BUYER_LINK_SECRET;
@@ -416,20 +432,11 @@ test("scanner and prefetch clicks do not record engagement", async () => {
     });
     assert.equal(scanner.ok, true);
     assert.equal(scanner.recorded, false);
-    const landing = await handleRuusterClick({
-      token,
-      userAgent: "Mozilla/5.0",
-      headers: headers(),
-      deps: { store: memoryRuusterStore, now: new Date(NOW.getTime() + 60_000), getListing: async () => null, logEvent: async () => ({ ok: true }), alert: async () => ({ sent: false }) },
-    });
-    assert.equal(landing.landing, true);
-    assert.equal(landing.recorded, false);
     let fubWrites = 0;
-    const confirmed = await handleRuusterClick({
+    const humanGet = await handleRuusterClick({
       token,
       userAgent: "Mozilla/5.0",
       headers: headers(),
-      confirm: true,
       deps: {
         store: memoryRuusterStore,
         now: new Date(NOW.getTime() + 60_000),
@@ -442,9 +449,30 @@ test("scanner and prefetch clicks do not record engagement", async () => {
         alert: async () => ({ sent: false }),
       },
     });
+    assert.equal(humanGet.landing, false);
+    assert.equal(humanGet.recorded, true);
+    assert.match(humanGet.destination, /utm_campaign=home-alerts/);
+    const confirmed = await handleRuusterClick({
+      token,
+      userAgent: "Mozilla/5.0",
+      headers: headers(),
+      confirm: true,
+      deps: {
+        store: memoryRuusterStore,
+        now: new Date(NOW.getTime() + 61_000),
+        env: {},
+        getListing: async () => null,
+        logEvent: async () => {
+          fubWrites += 1;
+          return { ok: false, reason: "writes-disabled" };
+        },
+        alert: async () => ({ sent: false }),
+      },
+    });
     assert.equal(confirmed.recorded, true);
     const contact = await memoryRuusterStore.get("alex@example.com");
     assert.equal(contact.clickedListing, true);
+    assert.equal(contact.clicks.length, 1);
     assert.equal(fubWrites, 1);
   });
 });
@@ -483,7 +511,7 @@ test("pause and unsubscribe suppress immediately, and seller clicks stay gated",
     });
     assert.equal(
       confirmed.destination,
-      "https://home.therolandteam.com/?utm_source=home-alerts&utm_medium=email",
+      `https://home.therolandteam.com/home-value?${UTM}`,
     );
     assert.equal(alerts, 1);
   });
@@ -630,6 +658,7 @@ function assertHomeAlertsUtm(href) {
   const url = new URL(href);
   assert.equal(url.searchParams.get("utm_source"), "home-alerts");
   assert.equal(url.searchParams.get("utm_medium"), "email");
+  assert.equal(url.searchParams.get("utm_campaign"), "home-alerts");
   assert.doesNotMatch(href, /ruuster/i);
 }
 
@@ -653,6 +682,7 @@ test("outbound listing, search, and seller URLs carry HomeAlerts UTMs and keep e
   const seller = sellerUrl();
   assertHomeAlertsUtm(seller);
   assert.equal(new URL(seller).origin, "https://home.therolandteam.com");
+  assert.equal(new URL(seller).pathname, "/home-value");
 
   const preserved = withHomeAlertsUtm("https://therolandteam.com/home/1000001?foo=bar&city=Henderson");
   const preservedUrl = new URL(preserved);
@@ -693,7 +723,7 @@ test("email click and unsubscribe links use /api/home-alerts and never leak ruus
 
 test("landing, confirmation, and FUB click copy say HomeAlerts and never Ruuster", async () => {
   const landing = landingHtml(
-    "https://therolandteam.com/home/1000001?utm_source=home-alerts&utm_medium=email",
+    `https://therolandteam.com/home/1000001?${UTM}`,
     "abc",
   );
   assert.match(landing, /\/api\/home-alerts\/go/);
@@ -819,22 +849,24 @@ test("HomeAlerts routes and Ruuster aliases handle clicks and unsubscribes", asy
         headers: { "user-agent": "Mozilla/5.0" },
       }),
     );
-    assert.equal(listingGet.status, 200);
-    const listingHtml = await listingGet.text();
-    assert.match(listingHtml, /Opening your homes/);
-    assert.match(listingHtml, /utm_source=home-alerts/);
-    assert.match(listingHtml, /utm_medium=email/);
-    assert.doesNotMatch(listingHtml, /ruuster/i);
+    assert.equal(listingGet.status, 302);
+    const listingLocation = listingGet.headers.get("location") ?? "";
+    assert.match(listingLocation, /utm_source=home-alerts/);
+    assert.match(listingLocation, /utm_medium=email/);
+    assert.match(listingLocation, /utm_campaign=home-alerts/);
+    assert.match(listingLocation, /\/home\/example-1000001-/);
+    assert.doesNotMatch(listingLocation, /ruuster/i);
+    assert.equal((await memoryRuusterStore.get("alex@example.com"))?.clickedListing, true);
 
     const aliasGet = await ruusterGoGet(
       new Request(`https://home.therolandteam.com/api/ruuster/go?t=${encodeURIComponent(listing)}`, {
         headers: { "user-agent": "Mozilla/5.0" },
       }),
     );
-    assert.equal(aliasGet.status, 200);
-    const aliasHtml = await aliasGet.text();
-    assert.match(aliasHtml, /utm_source=home-alerts/);
-    assert.doesNotMatch(aliasHtml, /ruuster/i);
+    assert.equal(aliasGet.status, 302);
+    const aliasLocation = aliasGet.headers.get("location") ?? "";
+    assert.match(aliasLocation, /utm_source=home-alerts/);
+    assert.doesNotMatch(aliasLocation, /ruuster/i);
 
     const confirmed = await homeAlertsGoPost(
       new Request("https://home.therolandteam.com/api/home-alerts/go", {
@@ -1166,6 +1198,28 @@ test("a live send uses HomeAlerts List-Unsubscribe links and never says Ruuster"
     if (savedSecret === undefined) delete process.env.BUYER_LINK_SECRET;
     else process.env.BUYER_LINK_SECRET = savedSecret;
   }
+});
+
+test("listing MLS redirects are rewritten onto the slug URL with UTMs kept", async () => {
+  const resolved = await resolveAgentLoftListingUrl("2843074", async () =>
+    new Response(null, {
+      status: 301,
+      headers: { location: "/home/617-e-fairway-rd-henderson-nv-89015-249ea555" },
+    }),
+  );
+  assert.equal(
+    resolved,
+    `https://therolandteam.com/home/617-e-fairway-rd-henderson-nv-89015-249ea555?${UTM}`,
+  );
+
+  const missing = await resolveAgentLoftListingUrl("1000001", async () => new Response("nope", { status: 404 }));
+  assert.equal(missing, `https://therolandteam.com/homes?${UTM}`);
+});
+
+test("GA4 stays off without NEXT_PUBLIC_GA_MEASUREMENT_ID", () => {
+  assert.equal(gaMeasurementId({}), null);
+  assert.equal(gaMeasurementId({ NEXT_PUBLIC_GA_MEASUREMENT_ID: "not-a-ga-id" }), null);
+  assert.equal(gaMeasurementId({ NEXT_PUBLIC_GA_MEASUREMENT_ID: "G-ZV0R2KV6JJ" }), "G-ZV0R2KV6JJ");
 });
 
 await run();
