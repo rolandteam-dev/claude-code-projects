@@ -1,6 +1,10 @@
 /**
  * GA4 measurement id for home.therolandteam.com.
  * Unset or invalid, analytics stay off. The value is public by design.
+ *
+ * Call this on the server and pass the result to the client. Next.js inlines
+ * only a direct `process.env.NEXT_PUBLIC_*` reference; reading the name
+ * through an env object stays empty in the browser bundle.
  */
 export function gaMeasurementId(env: NodeJS.ProcessEnv = process.env): string | null {
   const id = (env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "").trim();
