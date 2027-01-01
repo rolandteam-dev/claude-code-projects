@@ -1,0 +1,1156 @@
+{
+  "runId": "2026-12-31-o2ez",
+  "timestamp": "2027-01-01T03:08:00.513Z",
+  "dry": false,
+  "sweeps": [
+    {
+      "personId": 45553,
+      "name": "Nora & Rob Zarate",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 2108,
+      "source": "Company Websites",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 37918,
+      "name": "Cary",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 2108,
+      "source": "Ylopo",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 38426,
+      "name": "Connie Amies",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 2108,
+      "source": "Ylopo",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 38693,
+      "name": "Danielle Buda",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 2108,
+      "source": "Sierra",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 39181,
+      "name": "Dinah Barbara Erasmus",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 2108,
+      "source": "Lexy Lead",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 39756,
+      "name": "Fabiana Gaia",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 2108,
+      "source": "Chris Casiello",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 40663,
+      "name": "Gloria Sykes",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 2108,
+      "source": "Real Geeks",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 41267,
+      "name": "James Eden",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 2108,
+      "source": "Chris Casiello",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 42821,
+      "name": "Kelvin Finkley",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 2108,
+      "source": "Chris Casiello",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 44617,
+      "name": "Michelle Fremount",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 2108,
+      "source": "Ylopo",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 47963,
+      "name": "Tina Kindhart",
+      "previousOwner": "Sylvia Landa",
+      "fromUserId": 45,
+      "fromUserName": "Sylvia Landa",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 2108,
+      "source": "Sierra",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 53013,
+      "name": "Ignacio Stapleton",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 1884,
+      "source": "Realtor.com",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 42131,
+      "name": "Jonathan Aguilar",
+      "previousOwner": "Nik Sharapov",
+      "fromUserId": 69,
+      "fromUserName": "Nik Sharapov",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 1485,
+      "source": "Direct Traffic",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 46144,
+      "name": "Reba Perez",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 1404,
+      "source": "TheRolandTeam.com",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 41413,
+      "name": "Jason Jenkins",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 1287,
+      "source": "TheRolandTeam.com",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 41630,
+      "name": "Jennifer Judkins",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 1197,
+      "source": "Direct Traffic",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 31865,
+      "name": "Katherene Hansberry",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 1093,
+      "source": "Jeffery Dragovich",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 31873,
+      "name": "Kathryn Skjei",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 1093,
+      "source": "Jeffery Dragovich",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 30780,
+      "name": "Douglas Fenzel",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 1093,
+      "source": "Jeffery Dragovich",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 33788,
+      "name": "Tina Marie Mc Millen",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 1060,
+      "source": "Jeffery Dragovich",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 50616,
+      "name": "Christopher Ursino",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 987,
+      "source": "Google PPC",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 65676,
+      "name": "Clinton Shoats",
+      "previousOwner": "Anthony Ma",
+      "fromUserId": 110,
+      "fromUserName": "Anthony Ma",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 904,
+      "source": "Ylopo",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 66917,
+      "name": "Sydney/ Joseph Rasche",
+      "previousOwner": "Nik Sharapov",
+      "fromUserId": 69,
+      "fromUserName": "Nik Sharapov",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 855,
+      "source": "Ylopo",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 48141,
+      "name": "Trisha Keener",
+      "previousOwner": "Jason Shawver",
+      "fromUserId": 82,
+      "fromUserName": "Jason Shawver",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 741,
+      "source": "Facebook",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 49123,
+      "name": "Americus Panitan Calixtro",
+      "previousOwner": "Martine Goldberg",
+      "fromUserId": 9,
+      "fromUserName": "Martine Goldberg",
+      "toPondId": 20,
+      "pondName": "Shark Tank",
+      "daysSinceTouch": 633,
+      "source": "Zillow.com",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 69990,
+      "name": "Walter Lamay",
+      "previousOwner": "Nik Sharapov",
+      "fromUserId": 69,
+      "fromUserName": "Nik Sharapov",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 567,
+      "source": "zBuyer",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 34742,
+      "name": "Kenneth Ramsey",
+      "previousOwner": "Misty Sumner",
+      "fromUserId": 88,
+      "fromUserName": "Misty Sumner",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 541,
+      "source": "Google PPC",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 70369,
+      "name": "Monica Casey",
+      "previousOwner": "Nik Sharapov",
+      "fromUserId": 69,
+      "fromUserName": "Nik Sharapov",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 550,
+      "source": "zbuyer.com",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 50652,
+      "name": "Cindy Herlihy",
+      "previousOwner": "Nik Sharapov",
+      "fromUserId": 69,
+      "fromUserName": "Nik Sharapov",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 545,
+      "source": "Fhaloans.com",
+      "atRiskSince": "2026-12-28"
+    },
+    {
+      "personId": 63433,
+      "name": "Denise Luna",
+      "previousOwner": "Nik Sharapov",
+      "fromUserId": 69,
+      "fromUserName": "Nik Sharapov",
+      "toPondId": 11,
+      "pondName": "Missed Opportunities 😭",
+      "daysSinceTouch": 539,
+      "source": "Direct Connect FB",
+      "atRiskSince": "2026-12-28"
+    }
+  ],
+  "only": null,
+  "nudges": [
+    {
+      "personId": 57645,
+      "name": "Oscar Castillo",
+      "owner": "Karen Valdivia",
+      "source": "Google PPC",
+      "noteId": 1525717,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 65642,
+      "name": "John Brown",
+      "owner": "Kenny Chung",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525718,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 72826,
+      "name": "Tarita Jones",
+      "owner": "Patty Cierley",
+      "source": "zbuyer.com",
+      "noteId": 1525719,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 95301,
+      "name": "DesMonique Glinton",
+      "owner": "Patty Cierley",
+      "source": "Citywide Long Form",
+      "noteId": 1525720,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99802,
+      "name": "Artena Doxie",
+      "owner": "Patty Cierley",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525721,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 71617,
+      "name": "Jo Drake",
+      "owner": "Sylvia Landa",
+      "source": "Zillow Preferred",
+      "noteId": 1525722,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 96845,
+      "name": "Marvin Boyd",
+      "owner": "Patty Cierley",
+      "source": "ISA Transfer",
+      "noteId": 1525723,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101901,
+      "name": "Nubia Gallegos",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1525724,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 40725,
+      "name": "Greg Chambers",
+      "owner": "Quetza Adame",
+      "source": "Ylopo",
+      "noteId": 1525725,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 63018,
+      "name": "Michelle Linares",
+      "owner": "Quetza Adame",
+      "source": "Ylopo",
+      "noteId": 1525726,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 70629,
+      "name": "Al Green",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1525727,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 86017,
+      "name": "Charlotte Mannino",
+      "owner": "Nicole Miller",
+      "source": "Zillow Preferred",
+      "noteId": 1525728,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 88236,
+      "name": "Marilyn M",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1525729,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 97117,
+      "name": "Essex",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1525730,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 98502,
+      "name": "SELINA CHANG",
+      "owner": "Quetza Adame",
+      "source": "Zillow Preferred",
+      "noteId": 1525731,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100142,
+      "name": "Vivian Johnson",
+      "owner": "Anthony Ma",
+      "source": "Zillow Preferred",
+      "noteId": 1525732,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100270,
+      "name": "Anthony Gonzalez",
+      "owner": "Quetza Adame",
+      "source": "Zillow Preferred",
+      "noteId": 1525733,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100666,
+      "name": "David Silas",
+      "owner": "Patty Cierley",
+      "source": "Zillow",
+      "noteId": 1525734,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101328,
+      "name": "Natalie Candido",
+      "owner": "Jason Shawver",
+      "source": "Zillow Preferred",
+      "noteId": 1525735,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101427,
+      "name": "Janai Walker",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1525736,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101487,
+      "name": "Megan Hernandez",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1525737,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101762,
+      "name": "Nicholas",
+      "owner": "Quetza Adame",
+      "source": "Zillow Preferred",
+      "noteId": 1525738,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101782,
+      "name": "David McGehee",
+      "owner": "Shantele Wozniak",
+      "source": "Zillow Preferred",
+      "noteId": 1525739,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 102169,
+      "name": "Lucy Dadourian",
+      "owner": "Nik Sharapov",
+      "source": "ISA Transfer",
+      "noteId": 1525740,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 42950,
+      "name": "Ki Imberi",
+      "owner": "Sylvia Landa",
+      "source": "Google PPC",
+      "noteId": 1525741,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 57821,
+      "name": "Pedro Preciado",
+      "owner": "Sylvia Landa",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525742,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 39087,
+      "name": "Deshanna Graham",
+      "owner": "Sylvia Landa",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525743,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 43900,
+      "name": "Maria Mercado",
+      "owner": "Sylvia Landa",
+      "source": "Upnest",
+      "noteId": 1525744,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 55064,
+      "name": "Laddie Jose",
+      "owner": "Sylvia Landa",
+      "source": "Google PPC",
+      "noteId": 1525745,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 45861,
+      "name": "Penny Creedon",
+      "owner": "Sylvia Landa",
+      "source": "Google PPC",
+      "noteId": 1525746,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 39009,
+      "name": "Deja Goodlow",
+      "owner": "Sylvia Landa",
+      "source": "Google PPC",
+      "noteId": 1525747,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 59640,
+      "name": "Terrence Applegate",
+      "owner": "Sylvia Landa",
+      "source": "Google PPC",
+      "noteId": 1525748,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 38466,
+      "name": "Cory Sardina",
+      "owner": "Sylvia Landa",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525749,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99270,
+      "name": "Eduardo Semoto",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1525750,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 69677,
+      "name": "Sam Wineland",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1525751,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 73596,
+      "name": "Rose Naval",
+      "owner": "Misty Sumner",
+      "source": "zbuyer.com",
+      "noteId": 1525752,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 43669,
+      "name": "Lui Ala",
+      "owner": "Misty Sumner",
+      "source": "Jeffery Dragovich",
+      "noteId": 1525753,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 98224,
+      "name": "Diane",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1525754,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99490,
+      "name": "Tre",
+      "owner": "Misty Sumner",
+      "source": "Zillow Preferred",
+      "noteId": 1525755,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99973,
+      "name": "Kay Mangio",
+      "owner": "Misty Sumner",
+      "source": "zbuyer.com",
+      "noteId": 1525756,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 98544,
+      "name": "George Hitter",
+      "owner": "Misty Sumner",
+      "source": "zbuyer.com",
+      "noteId": 1525757,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 44246,
+      "name": "Mary Arte",
+      "owner": "Nik Sharapov",
+      "source": "Realtor.com",
+      "noteId": 1525758,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101360,
+      "name": "Minjun Seong",
+      "owner": "Nik Sharapov",
+      "source": "Zillow Preferred",
+      "noteId": 1525759,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 62264,
+      "name": "June Coleman",
+      "owner": "Nik Sharapov",
+      "source": "Ylopo",
+      "noteId": 1525760,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 69484,
+      "name": "Carolyn Rossi",
+      "owner": "Nik Sharapov",
+      "source": "zbuyer.com",
+      "noteId": 1525761,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 70424,
+      "name": "Alfredo Hoyos",
+      "owner": "Nik Sharapov",
+      "source": "zBuyer",
+      "noteId": 1525762,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 71158,
+      "name": "Pat Jacobson",
+      "owner": "Nik Sharapov",
+      "source": "zbuyer.com",
+      "noteId": 1525763,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 71288,
+      "name": "Ernest Raguso",
+      "owner": "Nik Sharapov",
+      "source": "zBuyer",
+      "noteId": 1525764,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 71623,
+      "name": "Thomas Bishop",
+      "owner": "Nik Sharapov",
+      "source": "zBuyer",
+      "noteId": 1525765,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 79502,
+      "name": "David Fairey",
+      "owner": "Nik Sharapov",
+      "source": "zBuyer",
+      "noteId": 1525766,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 89304,
+      "name": "Andrea Tavares",
+      "owner": "Martine Goldberg",
+      "source": "Ylopo",
+      "noteId": 1525767,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 31166,
+      "name": "Henrietta Tonata",
+      "owner": "Martine Goldberg",
+      "source": "Jeffery Dragovich",
+      "noteId": 1525768,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 74098,
+      "name": "Louis Guzzi",
+      "owner": "Martine Goldberg",
+      "source": "zbuyer.com",
+      "noteId": 1525769,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101236,
+      "name": "Miranda Steinberg",
+      "owner": "Shantele Wozniak",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525770,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101186,
+      "name": "Becky Smith",
+      "owner": "Shantele Wozniak",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525771,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 98493,
+      "name": "Steve C",
+      "owner": "Patty Cierley",
+      "source": "Zillow Preferred",
+      "noteId": 1525772,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99438,
+      "name": "Wilfredo Velasco",
+      "owner": "Shantele Wozniak",
+      "source": "zbuyer.com",
+      "noteId": 1525773,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100355,
+      "name": "Byron Neal",
+      "owner": "Shantele Wozniak",
+      "source": "HomeLight",
+      "noteId": 1525774,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 100388,
+      "name": "Anthony Csuzi",
+      "owner": "Shantele Wozniak",
+      "source": "Citywide Long Form",
+      "noteId": 1525775,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 99729,
+      "name": "Patrick Collins",
+      "owner": "Martine Goldberg",
+      "source": "zbuyer.com",
+      "noteId": 1525776,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 70749,
+      "name": "Priscilla Casella",
+      "owner": "Martine Goldberg",
+      "source": "zBuyer",
+      "noteId": 1525777,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101255,
+      "name": "Odalis Bustos",
+      "owner": "Shantele Wozniak",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525778,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 101546,
+      "name": "Jen Mingo",
+      "owner": "Shantele Wozniak",
+      "source": "TheRolandTeam.com",
+      "noteId": 1525779,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 53405,
+      "name": "Jasmin Sabaly",
+      "owner": "Karen Valdivia",
+      "source": "Zillow.com",
+      "noteId": 1525780,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 56563,
+      "name": "Minnie",
+      "owner": "Karen Valdivia",
+      "source": "Zillow.com",
+      "noteId": 1525781,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 69875,
+      "name": "Avo Yazgulian",
+      "owner": "Quetza Adame",
+      "source": "zBuyer",
+      "noteId": 1525782,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ]
+    },
+    {
+      "personId": 53990,
+      "name": "John Buchanan",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1525783,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 97120,
+      "name": "Aldo Hernandez",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1525784,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 100907,
+      "name": "Niti",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1525785,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Showing Homes"
+    },
+    {
+      "personId": 59747,
+      "name": "Tiffany Stefanski",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1525786,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Submitting Offers"
+    },
+    {
+      "personId": 102023,
+      "name": "Joel Renk",
+      "owner": "Kenny Chung",
+      "source": "Zillow Preferred",
+      "noteId": 1525787,
+      "fields": [
+        "customBattrAtRiskSince",
+        "customBattrLastNudged"
+      ],
+      "liveStage": "Submitting Offers"
+    }
+  ]
+}
