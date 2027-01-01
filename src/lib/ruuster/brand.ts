@@ -20,6 +20,7 @@ export const AGENTLOFT_ORIGIN = "https://therolandteam.com";
 export const HOMEOWNER_SELLER_ORIGIN = "https://home.therolandteam.com";
 export const HOME_ALERTS_UTM_SOURCE = "home-alerts";
 export const HOME_ALERTS_UTM_MEDIUM = "email";
+export const HOME_ALERTS_UTM_CAMPAIGN = "home-alerts";
 export const HOME_ALERTS_CLICK_PATH = "/api/home-alerts/go";
 export const HOME_ALERTS_UNSUBSCRIBE_PATH = "/api/home-alerts/unsubscribe";
 
@@ -28,6 +29,7 @@ export function withHomeAlertsUtm(href: string): string {
   const url = new URL(href);
   url.searchParams.set("utm_source", HOME_ALERTS_UTM_SOURCE);
   url.searchParams.set("utm_medium", HOME_ALERTS_UTM_MEDIUM);
+  url.searchParams.set("utm_campaign", HOME_ALERTS_UTM_CAMPAIGN);
   return url.toString();
 }
 
@@ -76,5 +78,5 @@ export function searchUrl(criteria: { cities: string[] }): string {
 }
 
 export function sellerUrl(): string {
-  return withHomeAlertsUtm(HOMEOWNER_SELLER_ORIGIN);
+  return withHomeAlertsUtm(`${HOMEOWNER_SELLER_ORIGIN}/home-value`);
 }

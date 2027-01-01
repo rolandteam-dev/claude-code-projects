@@ -15,6 +15,7 @@ import {
 import type { SearchCriteria } from "./criteria";
 import type { PickedListing } from "./listings";
 import type { TemplateLinks } from "./template";
+import { resolveAgentLoftListingUrl } from "./listingDestination";
 
 function signedPathUrl(path: string, token: string, env: NodeJS.ProcessEnv): string {
   const url = new URL(path, `${ruusterBaseUrl(env)}/`);
@@ -93,4 +94,18 @@ export function destinationFor(claims: {
   }
   if (claims.action === "seller") return sellerUrl();
   return withHomeAlertsUtm(ruusterBaseUrl());
+}
+
+/** Click-time destination. Listing URLs are resolved so AgentLoft's MLS redirect cannot strip UTMs. */
+export async function resolveDestination(
+  claims: {
+    action: string;
+    listingId?: string;
+    cities?: string[];
+    city?: string;
+  },
+  resolveListingUrl: (mlsNumber: string) => Promise<string> = resolveAgentLoftListingUrl,
+): Promise<string> {
+  if (claims.action === "listing" && claims.listingId) return resolveListingUrl(claims.listingId);
+  return destinationFor(claims);
 }

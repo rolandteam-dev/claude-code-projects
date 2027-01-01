@@ -2,18 +2,20 @@
  * Handle a signed HomeAlerts click.
  *
  * Listing and search clicks step cadence to weekly and may log a FUB event.
- * Seller clicks redirect to the homeowner host and can alert the agent.
+ * Seller clicks redirect to the home-value page and can alert the agent.
  * Pause and unsubscribe suppress the contact immediately.
+ *
+ * A real browser GET records the click and redirects. Known scanners and
+ * instant prefetch hits still redirect, but they are not stored as engagement.
  */
 import { openBuyerAction, type OpenedBuyerAction } from "@/lib/buyer/link";
 import { notifyAssignedAgent } from "@/lib/homeowners/agentAlert";
 import { getListing } from "@/lib/idx/provider";
-import { destinationFor } from "./links";
+import { resolveDestination } from "./links";
 import { nextCadenceAfterClick } from "./cadence";
 import { shouldIgnoreEngagementClick } from "./bots";
 import { logFubEvent } from "./fub";
-import { ruusterStore, type RuusterStore } from "./store";
-import { listingUrl } from "./brand";
+import { ruusterStore, type RuusterContact, type RuusterStore } from "./store";
 
 export type ClickResult =
   | { ok: false; status: number; message: string }
@@ -33,12 +35,31 @@ export type ClickDeps = {
   getListing?: typeof getListing;
   logEvent?: typeof logFubEvent;
   alert?: typeof notifyAssignedAgent;
+  resolveListingUrl?: (mlsNumber: string) => Promise<string>;
 };
+
+const DUPLICATE_CLICK_MS = 120_000;
 
 function suppressReason(action: OpenedBuyerAction["action"]): "unsubscribe" | "pause" | null {
   if (action === "unsubscribe") return "unsubscribe";
   if (action === "pause") return "pause";
   return null;
+}
+
+function recentDuplicate(
+  contact: RuusterContact | null,
+  click: { action: string; listingId?: string },
+  now: Date,
+): boolean {
+  const clicks = contact?.clicks ?? [];
+  for (let i = clicks.length - 1; i >= 0; i--) {
+    const prev = clicks[i];
+    if (prev.action !== click.action) continue;
+    if ((prev.listingId ?? "") !== (click.listingId ?? "")) continue;
+    const age = now.getTime() - Date.parse(prev.at);
+    return Number.isFinite(age) && age >= 0 && age < DUPLICATE_CLICK_MS;
+  }
+  return false;
 }
 
 export async function handleRuusterClick(args: {
@@ -55,7 +76,7 @@ export async function handleRuusterClick(args: {
   if (!opened) return { ok: false, status: 400, message: "This link is invalid or has expired." };
 
   const store = deps.store ?? ruusterStore();
-  const destination = destinationFor(opened);
+  const destination = await resolveDestination(opened, deps.resolveListingUrl);
   const contact = await store.get(opened.email);
   const lastSentAt = contact?.lastSentAt ? new Date(contact.lastSentAt) : null;
   const optOut = suppressReason(opened.action);
@@ -74,28 +95,22 @@ export async function handleRuusterClick(args: {
     confirmed: args.confirm === true,
   });
 
-  if (!args.confirm && (opened.action === "listing" || opened.action === "search" || opened.action === "seller")) {
-    return {
-      ok: true,
-      action: opened.action,
-      destination,
-      recorded: false,
-      ignored: ignore,
-      landing: !ignore,
-    };
-  }
-
   if (ignore) {
     return { ok: true, action: opened.action, destination, recorded: false, ignored: true, landing: false };
   }
 
-  await store.recordClick(opened.email, {
+  const click = {
     at: now.toISOString(),
     action: opened.action,
     listingId: opened.listingId,
     city: opened.city,
     price: opened.price,
-  });
+  };
+  if (recentDuplicate(contact, click, now)) {
+    return { ok: true, action: opened.action, destination, recorded: true, ignored: false, landing: false };
+  }
+
+  await store.recordClick(opened.email, click);
 
   if (nextCadenceAfterClick(opened.action)) {
     const listing =
@@ -107,7 +122,7 @@ export async function handleRuusterClick(args: {
       type: opened.action === "listing" ? "Viewed Property" : "Visited Website",
       message: opened.action === "listing" ? "HomeAlerts listing click" : "HomeAlerts search click",
       listing: listing ?? undefined,
-      listingUrl: opened.listingId ? listingUrl(opened.listingId) : destination,
+      listingUrl: destination,
       env,
     });
   }
@@ -145,7 +160,7 @@ export function landingHtml(destination: string, token: string): string {
         <p><a href="${safeDest}">Continue</a></p>
       </div>
       <script>
-        fetch("/api/home-alerts/go", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ t: ${JSON.stringify(safeToken)} })}).catch(function(){});
+        fetch("/api/home-alerts/go", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ t: ${JSON.stringify(safeToken)} }), keepalive:true}).catch(function(){});
         setTimeout(function(){ location.replace(${JSON.stringify(safeDest)}); }, 250);
       </script>
     </body></html>`;

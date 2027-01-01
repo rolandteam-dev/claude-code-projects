@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { site } from "@/lib/site";
 import { AddressAutocomplete, type StructuredAddress } from "@/components/AddressAutocomplete";
+import { trackGaEvent } from "@/lib/analytics/ga";
 
 type Estimate = {
   low: number;
@@ -154,6 +155,7 @@ export function HomeEstimator({ showCmaButton = true }: { showCmaButton?: boolea
       });
       const data = await res.json();
       if (data.ok) {
+        trackGaEvent("generate_lead", { method: "home_value" });
         setDashUrl(data.url as string);
         setTrackStatus("done");
       } else {

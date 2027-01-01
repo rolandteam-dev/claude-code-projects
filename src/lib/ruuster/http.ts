@@ -2,7 +2,7 @@
  * Shared HomeAlerts click and unsubscribe HTTP handlers.
  * Public routes live at /api/home-alerts/*; /api/ruuster/* stays as an alias.
  */
-import { confirmationHtml, handleRuusterClick, landingHtml } from "./click";
+import { confirmationHtml, handleRuusterClick } from "./click";
 
 function html(body: string, status = 200): Response {
   return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
@@ -18,7 +18,6 @@ export async function homeAlertsGoGet(req: Request): Promise<Response> {
   if (!result.ok) return html(confirmationHtml(result.message), result.status);
   if (result.action === "pause") return html(confirmationHtml("Alerts are paused. You will not get more of these emails."));
   if (result.action === "unsubscribe") return html(confirmationHtml("You are unsubscribed from these listing emails."));
-  if (result.landing) return html(landingHtml(result.destination, token ?? ""));
   return Response.redirect(result.destination, 302);
 }
 
