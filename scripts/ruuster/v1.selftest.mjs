@@ -18,6 +18,7 @@ import { buildTemplateLinks, clickUrl, destinationFor, unsubscribeApiUrl } from 
 import { listingUrl, searchUrl, sellerUrl, withHomeAlertsUtm } from "../../src/lib/ruuster/brand.ts";
 import { resolveAgentLoftListingUrl } from "../../src/lib/ruuster/listingDestination.ts";
 import { gaMeasurementId } from "../../src/lib/analytics/ga.ts";
+import { readFileSync } from "node:fs";
 import { isScannerUserAgent, shouldIgnoreEngagementClick } from "../../src/lib/ruuster/bots.ts";
 import { confirmationHtml, handleRuusterClick, landingHtml } from "../../src/lib/ruuster/click.ts";
 import { GET as homeAlertsGoGet, POST as homeAlertsGoPost } from "../../src/app/api/home-alerts/go/route.ts";
@@ -1220,6 +1221,22 @@ test("GA4 stays off without NEXT_PUBLIC_GA_MEASUREMENT_ID", () => {
   assert.equal(gaMeasurementId({}), null);
   assert.equal(gaMeasurementId({ NEXT_PUBLIC_GA_MEASUREMENT_ID: "not-a-ga-id" }), null);
   assert.equal(gaMeasurementId({ NEXT_PUBLIC_GA_MEASUREMENT_ID: "G-ZV0R2KV6JJ" }), "G-ZV0R2KV6JJ");
+});
+
+test("GA4 measurement id is read on the server and passed to the client", () => {
+  // Next.js inlines only a direct process.env.NEXT_PUBLIC_* reference.
+  // gaMeasurementId() reads through an env object, which is empty in the browser.
+  const clientEnv = {};
+  assert.equal(gaMeasurementId(clientEnv), null);
+
+  const layout = readFileSync(new URL("../../src/app/layout.tsx", import.meta.url), "utf8");
+  const client = readFileSync(new URL("../../src/components/GoogleAnalytics.tsx", import.meta.url), "utf8");
+  assert.match(layout, /gaMeasurementId\(/);
+  assert.match(layout, /measurementId=\{/);
+  assert.match(client, /measurementId/);
+  assert.doesNotMatch(client, /gaMeasurementId\(/);
+  assert.doesNotMatch(client, /process\.env/);
+  assert.doesNotMatch(client, /NEXT_PUBLIC_GA_MEASUREMENT_ID/);
 });
 
 await run();

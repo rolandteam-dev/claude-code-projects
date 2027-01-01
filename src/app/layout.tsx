@@ -1,5 +1,6 @@
 import "./globals.css";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
+import { gaMeasurementId } from "@/lib/analytics/ga";
 
 /**
  * Shared root layout — provides the document shell and global styles only.
@@ -13,7 +14,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" className="h-full">
       <body className="flex min-h-full flex-col">
         {children}
-        <GoogleAnalytics />
+        <GoogleAnalytics measurementId={gaMeasurementId()} />
       </body>
     </html>
   );

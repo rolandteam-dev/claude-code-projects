@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef } from "react";
-import { GA_LINKER_DOMAINS, gaMeasurementId } from "@/lib/analytics/ga";
+import { GA_LINKER_DOMAINS } from "@/lib/analytics/ga";
 
 function isAdminPath(pathname: string): boolean {
   return pathname === "/admin" || pathname.startsWith("/admin/");
@@ -33,12 +33,12 @@ function GaPageviews({ measurementId }: { measurementId: string }) {
 }
 
 /**
- * GA4 for public pages on this deployment. Off unless
- * NEXT_PUBLIC_GA_MEASUREMENT_ID is set. Admin routes never load the tag.
+ * GA4 for public pages on this deployment. The measurement id is resolved on
+ * the server and passed in, because a client-side env lookup is not inlined.
+ * Off when the id is missing. Admin routes never load the tag.
  */
-export function GoogleAnalytics() {
+export function GoogleAnalytics({ measurementId }: { measurementId: string | null }) {
   const pathname = usePathname();
-  const measurementId = gaMeasurementId();
   if (!measurementId || isAdminPath(pathname)) return null;
 
   return (
